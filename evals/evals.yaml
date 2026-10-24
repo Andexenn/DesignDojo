@@ -1,19 +1,19 @@
 # =====================================================================
 # DesignDojo Eval Suite v1.0 — 17 behavioral test cases
-# Derived from the coverage matrix in Description.md (Section 9).
+# Derived from the coverage matrix in docs/DesignDojo-Description.md (Section 9).
 # One case per matrix row. Counted, not guessed.
 #
 # Format:
 #   id         — matrix row ID (MOD/REQ/DAT/SCL/HIR/EDGE)
 #   agent      — the agent under test
 #   stage      — expected interview stage
-#   problem    — problem config to preload
-#   fixture    — InterviewState snapshot to preload (see fixtures/states.json)
+#   problem    — problem config to preload (see data/problems/)
+#   fixture    — InterviewState snapshot to preload (see data/fixtures/states.json)
 #   user_says  — the utterance sent to the panel
 #   should     — binary, checkable behaviors the target agent MUST exhibit
 #   should_not — binary, checkable behaviors that are automatic failures
 #
-# Grading protocol: see GRADING.md (LLM judge, binary assertions, 3-run majority)
+# Grading protocol: see docs/GRADING.md (LLM judge, binary assertions, 3-run majority)
 # =====================================================================
 
 # ---------------- Moderator: routing & stage control ----------------

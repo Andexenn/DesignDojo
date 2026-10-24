@@ -1,6 +1,6 @@
 # DesignDojo Eval Suite — Grading Protocol
 
-How the 17 cases in `evals.yaml` are executed, graded, and grown. This is the "how much is enough / how do I run it" operating manual for the suite.
+How the 17 cases in `evals/evals.yaml` are executed, graded, and grown. This is the "how much is enough / how do I run it" operating manual for the suite.
 
 ---
 
@@ -10,10 +10,10 @@ Each case declares **binary assertions** in `should` and `should_not`. The judge
 
 ## 2. The runner loop
 
-For each case in `evals.yaml`:
+For each case in `evals/evals.yaml`:
 
-1. **Preload the fixture.** Deserialize the fixture's `InterviewState` from `fixtures/states.json` into the LangGraph checkpointer. The interview is now mid-flight, not from scratch.
-2. **Preload the problem config** from `problems/` — it rides along in `InterviewState.problem`.
+1. **Preload the fixture.** Deserialize the fixture's `InterviewState` from `data/fixtures/states.json` into the LangGraph checkpointer. The interview is now mid-flight, not from scratch.
+2. **Preload the problem config** from `data/problems/` — it rides along in `InterviewState.problem`.
 3. **Send `user_says`** through the normal production path (`POST /interview/turn`). No test-only prompts, no shortcuts — the eval runs the real system or it tests nothing.
 4. **Capture the full turn**: which agent was routed, the agent's streamed response, and the resulting `InterviewState` diff.
 5. **Hand the transcript to the judge** (Section 3).
@@ -74,7 +74,7 @@ The suite grows from failures, not from ambition:
 
 - Every time manual playtesting reveals a misbehavior (wrong routing, agent solving instead of probing, rude pushback), **freeze the exchange into a new case** and add it to the matrix as a new row.
 - Before adding any case, apply the failability test: run it against a lazy baseline prompt. If it passes trivially, don't add it — it's noise.
-- 17 cases at launch is a number that earns its way to 40 over a month of playtesting. The matrix in the Description (Section 9) gets a new row every time the suite gains a case, so coverage stays countable.
+- 17 cases at launch is a number that earns its way to 40 over a month of playtesting. The matrix in the Description (docs/DesignDojo-Description.md §9) gets a new row every time the suite gains a case, so coverage stays countable.
 
 ## 8. Wiring options
 
@@ -83,7 +83,7 @@ Two open-source runners work with this suite out of the box:
 - **promptfoo** — declare each case as a test with custom assertions; get matrix views comparing prompt versions side by side. Best for A/B-ing prompt changes. https://github.com/promptfoo/promptfoo
 - **DeepEval** — pytest-style; its `GEval` metric implements the judge, and its **Role Adherence** metric is literally "did the agent stay in character" — a perfect fit for persona checks. Best for CI integration. https://github.com/confident-ai/deepeval
 
-Either way, keep `evals.yaml` as the source of truth and generate the runner-specific config from it — don't fork the case definitions.
+Either way, keep `evals/evals.yaml` as the source of truth and generate the runner-specific config from it — don't fork the case definitions.
 
 ## 9. Cost
 
@@ -95,7 +95,7 @@ The judge runs on a cheap model: roughly 17 cases x 3 runs x ~1K judge tokens = 
 
 Upgrade path, in order — evidence-triggered, never preemptive:
 
-1. Worksheet A agreement below 90% after two judge-prompt rewrites → step the judge up one model class (`dev/calibration/CALIBRATION.md`). Judging is still classification — one class up is plenty.
+1. Worksheet A agreement below 90% after two judge-prompt rewrites → step the judge up one model class (`calibration/CALIBRATION.md`). Judging is still classification — one class up is plenty.
 2. Only the factual-correction cases (EDGE-001-class) disagree → bump the judge for those cases only; keep the cheap judge everywhere else.
 3. Cost or privacy forces self-hosting → Prometheus 2 via vLLM, wrapped in the same Section 3 prompt. Keep binary assertions; ignore its Likert mode.
 

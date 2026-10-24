@@ -79,6 +79,7 @@ below is built and demonstrated.
 | Interview state machine | Four stages with explicit exit criteria; stage transitions surfaced in the UI |
 | Problem library | 3 fully-configured problems: URL Shortener (white belt), Notification Service (green), News Feed (blue) |
 | Streaming chat UI | Next.js chat with per-agent avatars and colors, token streaming over SSE, whiteboard side panel |
+| Visible-architecture UI | Stage timeline with live exit-criteria checklists + Jev confidence rings; living architecture graph that grows with the design and flashes under attack (§3.1) |
 | Scorecard & belts | Evidence-backed rubric scores, belt ranking, transcript replay |
 | Resumable sessions | LangGraph checkpointer — close the tab mid-interview, resume later |
 | Eval suite | 17 behavioral test cases, automated LLM-judge grading, pass-rate dashboard |
@@ -87,6 +88,39 @@ below is built and demonstrated.
 The scoring rubric is identical across problems — requirements gathering (20),
 data modeling (25), scalability reasoning (30), trade-off articulation (25) —
 so belt rankings are comparable. Only the problem content changes.
+
+### 3.1 The Win Tier — architecture you can see
+
+Judges cannot read LangGraph code, and they never see the dev-set
+discipline. They reward what they can *see working*. Four of this
+project's strongest assets — the stage-gated state machine, shared state
+across five agents, the eval suite, and the Jev decision layer — are
+invisible by default. The win tier converts each into an on-screen moment.
+One design rule holds throughout: **the live-interview hot path stays 2D**
+(legibility under time pressure is the UX); 3D lives in the lobby, where
+the dojo metaphor pays for itself.
+
+**Tier A — committed (folds into the W5 polish budget):**
+
+| # | Addition | Hrs | What the judge sees |
+|---|---|---|---|
+| 1 | Stage timeline | 4-5 | CLARIFYING → WRAP_UP track; each stage's exit criteria as a checklist that lights up as they're met — the state machine thinking in real time |
+| 2 | Jev confidence rings | 1-2 | `p(exit_gate)` as a filling ring on the timeline, live each turn — "stage transitions are calibrated decisions, not vibes" |
+| 3 | Living architecture graph | 6-8 | React Flow diagram auto-grown from `componentsMentioned` + whiteboard; the node under attack flashes when the Skeptic strikes |
+
+**Tier B — conditional, descope-protected (Rung 0 in the build plan):**
+
+| # | Addition | Hrs | What the judge sees |
+|---|---|---|---|
+| 4 | 3D Dojo lobby | 8-10 | Spline scene for problem selection — three belt-tiered arenas; lazy-loaded, `frameloop="demand"`, plain-list fallback if WebGL fails |
+| 5 | Belt record wall | 3 | Home-screen strip of past scorecards — white → green → blue; the dojo metaphor made literal |
+| 6 | Training-plan drills | 2 | One extra call after the belt: drills generated from your weakest rubric dimension, citing the problem config's pitfalls |
+| 7 | Agent presence | 2 | Entrance animations + a distinct "mic take" per agent — the panel feels like people |
+
+Tier B ships only if the build is ahead (the build plan's §2.1 funding
+scenarios decide); every item carries a hard timebox and a 2.5D fallback,
+and the demo script (Section 12) is written to survive Tier B's removal
+intact.
 
 ---
 
@@ -261,6 +295,12 @@ A full run of "Design a URL Shortener," compressed for print:
 **Belt: Green** — "You reason under pressure like a mid-level engineer. Your
 caching story is your weak flank — bring eviction and invalidation next time."
 
+On screen, that same run looks like: the CLARIFYING checklist lighting up as
+the Analyst banks requirements, the gate's confidence ring filling turn by
+turn, and the architecture graph flashing the storage node the moment the
+Skeptic kills US-East. The transcript above is the content; the win-tier UI
+(Section 3.1) is what makes the engineering *visible*.
+
 ---
 
 ## 8. Data Playbook: What To Build and How Much Is Enough
@@ -414,7 +454,10 @@ Citing reality is the hallucination defense — without a vector DB.
 | Agent orchestration | Python + LangGraph (supervisor pattern) | Purpose-built for multi-agent state machines; checkpointer = resumable interviews |
 | Backend API | FastAPI | Async-native, streams cleanly, typed |
 | Frontend | Next.js + Tailwind + shadcn/ui | Fast path to a polished multi-agent chat UI |
+| Voice input (STT) | Web Speech API (`webkitSpeechRecognition`) | Client-side dictation directly into chat input; zero latency added to graph, free, browser-native accessibility |
 | Streaming | Server-Sent Events | Token-by-token output with agent attribution |
+| Diagram UI | React Flow | The living architecture graph — auto-grown from `componentsMentioned` + whiteboard, attack-flash on Skeptic turns (§3.1) |
+| 3D lobby (Tier B) | Spline + `@splinetool/react-spline` | Dojo-lobby problem selection; lazy-loaded via `next/dynamic`, `frameloop="demand"`, plain-list fallback if WebGL fails |
 | Model routing | Jev for Moderator decisions (Haiku fallback) + Sonnet (specialists) | Decisions and generation are different jobs: the per-turn routing/stage calls go to a System One decision model — typed, calibrated, sub-500ms — while Sonnet writes the prose. Haiku's structured-output path stays as the flag-gated fallback (§11.1) |
 | Evals | pytest-style runner + DeepEval (or promptfoo) | LLM judge with binary assertions; pass rate tracked in CI |
 | Observability | LangSmith tracing | Every routing decision is inspectable |
@@ -426,7 +469,9 @@ shared `InterviewState` in a checkpointer. Each client turn POSTs to
 `/interview/turn`; the graph executes one moderation step (pick speaker,
 check stage) and one specialist step; the response streams back over SSE with
 agent attribution. The Next.js frontend renders the panel with per-agent
-avatars and colors, the whiteboard side panel, and the final scorecard view.
+avatars and colors, the whiteboard side panel, the living architecture graph,
+a microphone toggle in the chat box for voice dictation via the browser's
+Web Speech API, and the final scorecard view.
 
 ### 11.1 The decision layer — Jev, with Haiku as the fallback
 
@@ -465,7 +510,7 @@ jev.decide(
   instant.
 * Panel-balance bookkeeping stays arithmetic on `speakingTurns`; Jev flags
   the violation, code owns the counters.
-* Runtime guardrails stay tiered exactly as GRADING.md §10 specifies:
+* Runtime guardrails stay tiered exactly as docs/GRADING.md §10 specifies:
   deterministic rules first (word cap, one-question rule, leak regexes),
   Jev as the behavioral critic tier (tone, solves-for-user), regeneration
   on violation.
@@ -479,8 +524,8 @@ jev.decide(
 2. **Flag-gated, never load-bearing.** `use_jev_moderator` ships **off**.
    On low confidence or API error, the Haiku structured-output path runs
    unchanged — an early-access model is never in the critical path without
-   a parachute. Dropping Jev entirely (descope Rung 0 in the build plan)
-   costs zero because the Haiku path *is* the baseline.
+   a parachute. Dropping Jev entirely is Rung 0.5 on the build plan's
+   descope ladder, and it costs zero because the Haiku path *is* the baseline.
 3. **Promotion is per decision-type, evidence-first.** Jev ships in shadow
    mode (decisions logged alongside the Haiku path's). Stage gates are
    promoted first (a handful of noul questions, hand-checkable against
@@ -488,7 +533,7 @@ jev.decide(
    agreement with the Haiku path reaches ≥90%. Timed in the build plan:
    shadow in Week 2, diff + promotion in Week 3.
 4. **The judge is not Jev.** The eval judge's contract requires a one-line
-   evidence quote per assertion (GRADING.md §3); Jev cannot quote. The
+   evidence quote per assertion (docs/GRADING.md §3); Jev cannot quote. The
    frozen suite keeps its Haiku-class judge — revisit only post-submission.
 
 What Jev does **not** touch: the five agents' generation (it cannot write
@@ -500,25 +545,38 @@ this architecture without disturbing any never-cut line item.
 
 ## 12. Demo Plan and Why This Wins
 
-**The five-minute demo script:**
+**The five-minute demo script (written for the full win tier; every Tier B
+beat has a bracketed fallback, so the script survives Rung 0 intact):**
 
-1. *(0:00)* Select "URL Shortener," white belt. Open with something lazy:
-   "Let's use Postgres and call it a day."
-2. *(0:30)* The Analyst refuses and demands numbers — the judge sees the
-   panel has a spine, not a servile chatbot.
+1. *(0:00)* Enter the dojo — the 3D lobby: three belt-tiered arenas; walk
+   to the white-belt door and start URL Shortener. *(Tier B fallback:
+   polished problem-select screen with the belt-progression strip.)*
+2. *(0:30)* Open with something lazy: "Let's use Postgres and call it a
+   day." The Analyst refuses and demands numbers — and on the stage
+   timeline, the judge sees the CLARIFYING exit-criteria checklist and the
+   gate's confidence ring at a glance.
 3. *(1:30)* Give the numbers. Watch the Moderator route to the Data
-   Architect live, with a visible routing tag.
+   Architect live, with a visible routing tag; checklist items light up as
+   requirements bank and the ring fills.
 4. *(2:30)* Type `@skeptic what happens at 100x?` — the @mention override
-   proves the user can drive the panel.
-5. *(3:30)* The Skeptic kills US-East mid-design. Defend the failover.
-6. *(4:30)* Cut to the scorecard: rubric scores, evidence quotes from actual
-   turns, belt rank. Show the eval dashboard: 17/17 green.
+   proves the user can drive the panel, and the living architecture graph
+   flashes the exact node under attack.
+5. *(3:30)* The Skeptic kills US-East mid-design. Defend the failover —
+   the graph shows the blast radius.
+6. *(4:30)* Cut to the scorecard: rubric scores, evidence quotes from
+   actual turns, belt rank, and the training plan — drills generated from
+   your weakest dimension. *(Tier B fallback: scorecard without drills and
+   belt wall.)* Show the eval dashboard: 17/17 green, plus the Jev
+   confidence-ring panel and one LangSmith trace of a routing decision.
 
 **Why this wins:**
 
-* It is the rare hackathon project where the AI is *architected*, not merely
-  prompted — supervisor pattern, shared state machine, cost-aware model
-  routing.
+* It is the rare hackathon project where the AI is *architected*, not
+  merely prompted — supervisor pattern, shared state machine, cost-aware
+  model routing, and a System One decision model making the per-turn calls.
+* The architecture is *visible*: stage gates as live checklists, calibrated
+  confidence rings, a graph that flinches when the Skeptic strikes. Judges
+  don't have to read the code to see the engineering.
 * The eval suite is the money slide: "our agents have regression tests" is a
   sentence judges almost never hear.
 * The panel is memorable — five opinionated personas, one spine, and a

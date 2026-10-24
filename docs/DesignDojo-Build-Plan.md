@@ -1,10 +1,13 @@
 # DesignDojo Build Plan — 6 Weeks, Complete Build
 
 > **Verdict: yes — at ~20 hrs/week, six weeks fits the complete build with a
-> real buffer.** You have ~115 core hours of work plus a 5-hour Jev
-> decision-layer experiment, against ~120 hours of capacity. This plan is
-> dated (Mon Oct 26 → Sun Dec 6, 2026), hour-budgeted, and has a pre-decided
-> descope ladder so falling behind costs scope, never the demo.
+> real buffer.** You have ~115 core hours, a 5-hour Jev decision-layer
+> experiment, and a win tier of visible-architecture UI (~7 net hours — it
+> absorbs the old polish budget; §2.1) against ~120 hours of capacity. The
+> 3D/garnish package (Tier B) is priced separately and ships only if your
+> hours allow. This plan is dated (Mon Oct 26 → Sun Dec 6, 2026),
+> hour-budgeted, and has a pre-decided descope ladder so falling behind
+> costs scope, never the demo.
 
 ---
 
@@ -13,10 +16,11 @@
 The complete build is **~115 core hours** of focused engineering: 5 agents,
 a 4-stage state machine, 3 problems, a 17-case eval suite pushed to green, a
 streaming UI, and a deployed demo — plus a 5-hour, always-descopable **Jev
-decision layer** added in this revision (the margin, spent deliberately;
-see Weeks 2–3 and Rung 0). At 20 hrs/week for 6 weeks you have 120 hours.
-That fits — barely, which is why this plan has three properties most
-student plans lack:
+decision layer** (Weeks 2–3, Rung 0.5) and a **win tier** of
+visible-architecture UI (~14 hrs gross, ~7 net — it replaces the W5 polish
+timebox; §2.1). At 20 hrs/week for 6 weeks you have 120 hours. That fits —
+barely, which is why this plan has three properties most student plans
+lack:
 
 1. **Something demoable every Friday.** If a judge walked in at the end of any
    week, there is a demo. Never a week that "just sets things up."
@@ -75,15 +79,33 @@ Five rules. They are the difference between this plan and a wish list.
 | 11 | Deploy (Fly.io + Vercel) + LangSmith tracing | 6 | W4 |
 | 12 | Polish + README + architecture diagram + demo rehearsal | 12 | W5 |
 | 13 | Demo video + submission packaging + final buffer | 12 | W6 |
-| 14 | Jev decision layer: shadow flag + batched-question node + Haiku fallback + W3 diff harness (Rung 0 — always descopable) | 5 | W2-W3 |
-| | **Total** | **120** | 6 weeks |
+| 14 | Jev decision layer: shadow flag + batched-question node + Haiku fallback + W3 diff harness (Rung 0.5 — always descopable) | 5 | W2-W3 |
+| 15 | Win Tier A — visible-architecture UI: stage timeline + exit-criteria checklists + Jev confidence rings (7) + living architecture graph in React Flow (7); subsumes row 12's UI-polish budget | 14 (≈7 net) | W5-W6 |
+| 16 | Win Tier B — conditional 3D/garnish package: Spline dojo lobby (hard 10-hr timebox, 2.5D fallback), belt record wall, training-plan drills (Rung 0) | ~15-17 | W6 |
+| | **Total** | **~127 net committed / ~143 with Tier B** | 6 weeks |
 
-Capacity: 6 weeks x 20 hrs = **120 hrs**. Row 14 deliberately spends the
-formal margin — its protection is structural, not heroic: it is Rung 0 on
-the descope ladder, and dropping it costs zero (the Haiku Moderator path it
-shadows stays fully intact as the baseline). The buffer week structure in
-W5/W6 (24 hrs for polish + submission) is where the rest of the slippage
-gets absorbed.
+Capacity: 6 weeks x 20 hrs = **120 hrs**. Rows 14-15 spend the margin
+deliberately — their protection is structural, not heroic: Jev is Rung 0.5
+on the descope ladder (the Haiku path it shadows stays fully intact as the
+baseline), and Tier A folds into the existing W5 polish budget. The buffer
+week structure in W5/W6 is where the rest of the slippage gets absorbed.
+
+### 2.1 The Win Tier — funding scenarios
+
+The win tier converts the project's invisible assets (state machine, shared
+state, eval suite, Jev decisions) into on-screen moments; the full menu and
+rationale live in Description §3.1. What it costs, by scenario:
+
+| Your hours | What ships | Weekly shape |
+|---|---|---|
+| Flat 20 hrs/wk | **Tier A lite** — stage timeline + Jev confidence rings only (7 hrs, inside the old polish timebox; net zero); living graph and all of Tier B cut; plain polished 2D problem-select | Plan as originally written |
+| ~21-22 hrs/wk | **Full Tier A** (14 hrs): + the living architecture graph | W5 16→20, W6 14→18 |
+| ~23-25 hrs/wk | **+ Tier B** (~15-17 hrs): 3D dojo lobby (hard 10-hr timebox), belt wall, training-plan drills | W5 ~24, W6 ~28 |
+
+Rules: every Tier B item carries a hard timebox and a 2.5D fallback; the
+demo script (Description §12) is written to survive Tier B's removal
+intact; if any Sunday re-plan shows slippage, Tier B is cut whole (Rung 0)
+before anything else is touched.
 
 ---
 
@@ -103,8 +125,8 @@ harness able to execute a fixture end-to-end.
   `{next_speaker, advance_stage, reason}` — routing as JSON, never prose
 - Requirements Analyst node: system prompt assembled from the url-shortener
   config (seed requirements + `question_bank.requirements_analyst`)
-- Problem library loader reading `designdojo-data-kit/problems/`
-- Eval harness: load fixture from `states.json` → send `user_says` → capture
+- Problem library loader reading `data/problems/`
+- Eval harness: load fixture from `data/fixtures/states.json` → send `user_says` → capture
   transcript → grade manually against the case's `should`/`should_not`
 - Deploy hello-worlds: Vercel frontend stub + Fly.io backend stub, **day one**
 
@@ -127,9 +149,10 @@ fixture-loaded turn. Do not start Week 2 work without these.
   panel-balance rule (quiet specialist gets the mic)
 - SSE endpoint with agent attribution; client renders token-by-token
 - Next.js chat UI: agent avatars + colors, routing tags ("→ Data Architect"),
-  whiteboard side panel persisted into `state.whiteboard`
+  whiteboard side panel persisted into `state.whiteboard`, and voice dictation
+  toggle in the chat input via browser Web Speech API (zero latency added to graph)
 - Wire more cases into the harness: MOD-002/003/004, DAT-001/002/003, SCL-001
-- **Jev integration, part 1 (~3 hrs, Rung 0-descopable):** flag-gated Jev
+- **Jev integration, part 1 (~3 hrs, Rung 0.5-descopable):** flag-gated Jev
   node alongside the Haiku Moderator path (`use_jev_moderator`, **off** by
   default); one batched request per turn — `next_speaker` (choice),
   stage-exit gates, balance flag, meta-intent (noul); confidence threshold
@@ -177,22 +200,22 @@ plan never depends on it).
 **Goal:** 17/17 green, deployed URL, every routing decision traceable.
 
 **Build:**
-- Automate the judge per `GRADING.md`: Haiku-class judge, binary assertions,
+- Automate the judge per `docs/GRADING.md`: Haiku-class judge, binary assertions,
   3-run majority per assertion; results CSV + simple pass-rate view. Then
   calibrate it against your own hand grades per
-  `designdojo-data-kit/dev/calibration/CALIBRATION.md` — ≥90% per-assertion
+  `calibration/CALIBRATION.md` — ≥90% per-assertion
   agreement before you trust it (Week 4's ~90-minute human task)
 - The iteration loop (the long pole of the whole project): run suite → log
   failures → change **one** prompt variable → re-run. Expect 2-4 full rounds.
-  **The loop runs through the dev layer** (`designdojo-data-kit/dev/DEV-SET.md`):
-  reproduce a failing case as a draft in `dev/dev_evals.yaml`, tune the prompt
+  **The loop runs through the dev layer** (`docs/DEV-SET.md`):
+  reproduce a failing case as a draft in `evals/dev_evals.yaml`, tune the prompt
   against the dev case, then re-run the full frozen suite to verify. Never
   patch a prompt to an individual frozen case's transcript — that is how
   "17/17" stops meaning anything. Prompt flakiness discipline: if a case will
   not converge in 3 prompt iterations, rewrite the assertion, not the prompt
-  (GRADING.md §6).
+  (docs/GRADING.md §6).
 - Judge stays Haiku-class, full stop — Jev does **not** judge this build:
-  the judge contract requires evidence quotes per assertion (GRADING.md
+  the judge contract requires evidence quotes per assertion (docs/GRADING.md
   §3) and Jev cannot quote
 - Deploy for real: Fly.io backend + Vercel frontend, env vars, CORS, and
   **verify SSE survives the proxy** (disable response buffering)
@@ -217,8 +240,14 @@ and redirect those hours into the Week 4 exit criteria. You will still demo
 brilliantly with 2 problems and no resume feature.
 
 **Build (if on track):**
-- UI polish inside a **hard 12-hour timebox**: scorecard print view, empty
-  states, loading states, mobile sanity. No new features. None.
+- **Win Tier A replaces the polish timebox (~14 hrs, §2.1):** stage
+  timeline with per-stage exit-criteria checklists (4-5 hrs); Jev
+  confidence rings on the stage gates (1-2 hrs); living architecture graph
+  in React Flow, auto-grown from `componentsMentioned` + the whiteboard,
+  with attack-flash on Skeptic turns (6-8 hrs). This build IS the polish —
+  empty states, loading states, and mobile sanity fold into it. If W4
+  slipped: drop to Tier A lite (timeline + rings, 7 hrs) and plain polish
+  for the rest. No other new features. None.
 - README: architecture diagram (Mermaid), setup, the eval pass-rate
   screenshot, and a link to the data kit in the repo — judges reward visible
   data design
@@ -226,7 +255,7 @@ brilliantly with 2 problems and no resume feature.
   stopwatch; fix whatever breaks
 - Hand the deployed URL to one friend; have them run a full interview
   unsupervised; write up what confused them. Then the held-out check
-  (`dev/DEV-SET.md` Layer 3): the same friend writes **5 blind eval cases**
+  (`docs/DEV-SET.md` Layer 3): the same friend writes **5 blind eval cases**
   from the coverage matrix — cases you never see in advance — and you run
   the set exactly once. Held-out ≈ frozen pass rate means you did not overfit
   the suite; that sentence goes in the README either way
@@ -234,7 +263,7 @@ brilliantly with 2 problems and no resume feature.
 **Friday checkpoint:** a rehearsal under 6 minutes, zero crashers, README
 done. Record the best run.
 
-**~16 hrs.**
+**~20 hrs.** (16 at Tier A lite)
 
 ### Week 6 (Nov 30 – Dec 6) — Buffer, Video, Submission
 
@@ -246,12 +275,17 @@ done. Record the best run.
   nothing shifts between now and judging
 - Submission packaging: live URL, video, README, repo link, eval screenshot
 - Whatever the friend-user broke in Week 5 gets fixed here
+- **Tier B, if §2.1's hours allow (Rung 0 — first thing overboard):** Spline
+  3D dojo lobby inside a **hard 10-hour timebox** — lazy-load via
+  `next/dynamic`, `frameloop="demand"`, <150k tris, plain-list fallback
+  if WebGL fails, 2.5D parallax fallback (2-3 hrs) if the timebox dies;
+  belt record wall (~3 hrs); training-plan drills on the scorecard (~2 hrs)
 - Submit by **Sat Dec 5** — never the deadline day
 
 **Definition of submitted:** live demo URL; repo with data kit visible;
 17/17 pass-rate evidence; 5-minute video; README with architecture diagram.
 
-**~14 hrs.**
+**~18 hrs.** (Tier A spill; ~28-30 with Tier B)
 
 ---
 
@@ -291,7 +325,8 @@ Cut in this order. Stop cutting the moment you are back on schedule.
 
 | Rung | Cut | Saves | Damage |
 |---|---|---|---|
-| 0 | Jev decision layer — flip `use_jev_moderator` off; Moderator reverts to the Haiku path it shadows | ~5 hrs | **Zero** — the Haiku path is the baseline and remains fully intact |
+| 0 | Win Tier B — the 3D/garnish package: Spline lobby (ship the 2.5D fallback instead), belt record wall, training-plan drills | ~15-17 hrs | **Zero** — garnish by design; the demo script's core beats never touch it |
+| 0.5 | Jev decision layer — flip `use_jev_moderator` off; Moderator reverts to the Haiku path it shadows | ~5 hrs | **Zero** — the Haiku path is the baseline and remains fully intact |
 | 1 | News-feed problem (ship 2 problems: white + green belt) | ~6-8 hrs | Minimal — 2 problems still demo belt progression |
 | 2 | Session-resume demo (keep checkpointing code, drop from demo script) | ~4 hrs | Small — one less slide |
 | 3 | Eval suite 17 → 12 spokes (keep MOD-001/002/004, REQ-001, DAT-001, SCL-001/002, HIR-001, EDGE-001/002) | ~6-8 hrs | Visible to judges — admit it in the README ("12-case v1 suite, matrix for 17 in repo") |
@@ -299,9 +334,11 @@ Cut in this order. Stop cutting the moment you are back on schedule.
 
 **Never cut:** the 5 agents, the eval suite's existence, the scorecard, the
 deployed URL, streaming. These are the judge-facing differentiators; without
-them you are a chatbot wrapper, and you lose anyway. Jev (Rung 0) sits
-deliberately *outside* this list: it is an enhancement layered on the Haiku
-baseline, not a differentiator — which is exactly what makes it safe to cut.
+them you are a chatbot wrapper, and you lose anyway. The win tier (Rung 0)
+and Jev (Rung 0.5) sit deliberately *outside* this list: enhancements
+layered on the baseline, not differentiators — which is exactly what makes
+them safe to cut. Tier A is protected only down to its lite form (timeline +
+rings, 7 hrs): if W5 slips, the living graph goes and plain polish returns.
 
 **Trigger rule:** exit criteria missed by more than one day at any Sunday
 re-plan → cut the next rung immediately. Heroics are banned.
@@ -313,12 +350,14 @@ re-plan → cut the next rung immediately. Heroics are banned.
 | Risk | Early warning sign | Mitigation |
 |---|---|---|
 | SSE debugging hell (client drops tokens, event boundaries break) | No working stream after ~half a day in W2 | Start from a minimal known-good SSE example; fallback to chunked full-message streaming; hard 4-hour timebox |
-| Eval suite won't converge (cases stuck red) | Fewer than 12/17 green by mid-W4 | One prompt change per run; 3-run majority; after 3 failed iterations on a case, rewrite the assertion (GRADING.md §6); last resort = Rung 3 |
-| Overfitting the suite (17/17 but real playtests degrade) | Frozen pass rate climbs while transcript annotations get worse | Tune only on the dev layer (`dev/DEV-SET.md`); reproduce frozen failures as dev cases; 5 blind held-out cases in W5 prove generalization |
+| Eval suite won't converge (cases stuck red) | Fewer than 12/17 green by mid-W4 | One prompt change per run; 3-run majority; after 3 failed iterations on a case, rewrite the assertion (docs/GRADING.md §6); last resort = Rung 3 |
+| Overfitting the suite (17/17 but real playtests degrade) | Frozen pass rate climbs while transcript annotations get worse | Tune only on the dev layer (`docs/DEV-SET.md`); reproduce frozen failures as dev cases; 5 blind held-out cases in W5 prove generalization |
 | UI polish time sink | Any "quick tweak" crosses 2 hours, twice in W5 | Hard 12-hour polish timebox; steal an open shadcn chat template; polish ≠ features |
 | Deployment friction (CORS, proxy buffering kills SSE, env vars) | Deploy exceeds 2 hours in W4 | Hello-world deploys on Day 1 and Day 3 (never new in W4); keep a single deploy script; disable proxy response buffering |
 | API bill surprise / model changes mid-build | Billing alert pings; model ID errors out | Pin model versions in config (Jev included, if promoted); hard billing limit + alerts; Moderator path pinned (Haiku fallback always warm); demo endpoint rate-limited from W4 |
-| Jev early-access API wobbles (uptime, rate limits, pricing shifts mid-build) | Flapping or erroring decisions in the W2-W3 shadow logs | Ship flag-off; Haiku fallback always warm; promote per decision-type only on ≥90% dev-transcript agreement; Rung 0 removes it entirely, zero damage |
+| Jev early-access API wobbles (uptime, rate limits, pricing shifts mid-build) | Flapping or erroring decisions in the W2-W3 shadow logs | Ship flag-off; Haiku fallback always warm; promote per decision-type only on ≥90% dev-transcript agreement; Rung 0.5 removes it entirely, zero damage |
+| 3D lobby dies on judge hardware (no WebGL, weak laptops) | Lobby stutters or blanks in W6 rehearsal | Lazy-load + `frameloop="demand"` + <150k tris; plain-list fallback if WebGL context fails; hard 10-hr timebox; 2.5D parallax fallback pre-built |
+| Win-tier scope creep | Any Tier B item crosses its timebox | Hard per-item timeboxes; Sunday re-plan demotes the lobby to 2.5D; Rung 0 cuts the whole tier without touching the demo script's core beats |
 
 ---
 
@@ -332,8 +371,8 @@ re-plan → cut the next rung immediately. Heroics are banned.
 | 40+ hrs/week | Done in ~3.5 weeks | Compress W1+W2; keep scope discipline; spend surplus on video quality and a 5th problem |
 
 Deadline not 6 weeks? Scale weekly scope, not weekly hours: 4 weeks at 20
-hrs/wk = 80 hrs → execute Rungs 0+1+3 preemptively and ship 5 agents, 2
-problems, 12 cases. Still a winning demo.
+hrs/wk = 80 hrs → execute Rungs 0+0.5+1+3 preemptively and ship 5 agents, 2
+problems, 12 cases, no 3D. Still a winning demo.
 
 ---
 
@@ -345,6 +384,7 @@ Jev-or-Haiku-Moderator / Sonnet-specialist split:
 - Dev interviews: ~100 runs x 30-60K tokens ≈ **$30-60**
 - Eval suite: 17 cases x 3 runs x ~50 iterations, mostly Haiku + judge calls ≈ **<$8**
 - Jev decision calls (if promoted): ~$0.042/MTok input, outputs free — ≈ **<$5** for the entire build; noise
+- Training-plan drills (Tier B): one extra Sonnet call per completed interview — ≈ **+$1-2** total; Spline itself is free
 - Demo traffic after deploy (rate-limited): ≈ **<$5**
 
 **Total: ~$50-75.** Rules: set a billing hard limit today; pin model IDs in

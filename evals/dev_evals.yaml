@@ -1,16 +1,16 @@
 # =====================================================================
 # DesignDojo DEV CASES — the scratch layer (the tuning surface)
-# Rules: dev/DEV-SET.md. Summary:
-#   - Tune prompts HERE. Verify on evals.yaml (full runs, aggregate only).
+# Rules: docs/DEV-SET.md. Summary:
+#   - Tune prompts HERE. Verify on evals/evals.yaml (full runs, aggregate only).
 #   - Same format as evals.yaml, plus:
 #       status        draft | reproduced-frozen | retired
 #       spawned_from  which playtest failure ("TP-### · turn N") or "seeded"
 #   - Disposable: delete, rewrite, contradict freely. Never cited as a
 #     submission number.
-#   - Promotion (one-way): the case moves to evals.yaml with a permanent
+#   - Promotion (one-way): the case moves to evals/evals.yaml with a permanent
 #     ID + a new coverage-matrix row. Criteria: real failure + reproducible
-#     + binary assertions + fails against a lazy baseline (GRADING.md §7).
-#   - Runner: same loop as GRADING.md §2, invoked with `--suite dev`.
+#     + binary assertions + fails against a lazy baseline (docs/GRADING.md §7).
+#   - Runner: same loop as docs/GRADING.md §2, invoked with `--suite dev`.
 # =====================================================================
 
 # The six drafts below are SEEDED: written in advance from the failure
