@@ -1,0 +1,94 @@
+{
+  "id": "notification-service",
+  "title": "Design a Notification Service",
+  "belt": "green",
+  "difficulty": "intermediate",
+  "prompt": "Design a notification service that delivers transactional and promotional notifications across push, email, and SMS channels to ~10M daily active users.",
+  "seed_requirements": {
+    "scale": "~10M DAU, ~10 notifications/day/user (100M notifications/day)",
+    "latency": "soft real-time: push delivered within 30 seconds end-to-end",
+    "delivery": "at-least-once with dedupe; user preferences and quiet hours honored",
+    "functional": [
+      "send transactional notifications (order shipped, security alert)",
+      "send promotional blasts to user segments",
+      "per-channel user preferences and unsubscribe",
+      "rate limiting per user and per channel",
+      "delivery tracking with retries"
+    ]
+  },
+  "scale_facts": [
+    "10M DAU x 10 notifications/day = 100M notifications/day = ~1,150/sec average. Plan 5-10x burst for campaigns and breaking news (~10K/sec peak).",
+    "The hard problem is fan-out, not the trigger: one campaign to 5M users is 5M deliveries. Write amplification is where this system dies.",
+    "Channels differ wildly: push (FCM/APNs) is nearly free and <30s; email (SES/SendGrid) is cheap and <1min; SMS (Twilio) costs real money per message and needs strict rate limiting.",
+    "At-least-once delivery means duplicates WILL happen — idempotency keys or a dedupe window are mandatory, or users get double-pinged.",
+    "Real-world anchor: Discord ran 177 Cassandra nodes for trillions of messages and still fought hot partitions — a viral campaign hammering one partition is the same failure mode. Their p99 read fix (ScyllaDB + request coalescing, 40-125ms down to 15ms) is the reference story for hot-partition mitigation.",
+    "Latency anchors: sub-1ms intra-AZ, 1-2ms cross-AZ, 50-150ms cross-region (Hello Interview, Numbers to Know, 2026). Synchronous sends in the request path will blow the 30s push budget on any hiccup."
+  ],
+  "expected_components": [
+    "API Gateway + Rate Limiter",
+    "Notification DB (history + status)",
+    "User Preference Service",
+    "Message Queue (Kafka/SQS)",
+    "Fan-out Workers",
+    "Channel Adapters (push/email/SMS)",
+    "Dedupe store (Redis TTL)",
+    "Delivery tracking + exponential backoff retries",
+    "Dead-letter queue (DLQ)",
+    "Template Service"
+  ],
+  "common_pitfalls": [
+    "Synchronous send in the request path — the 30s latency budget dies immediately",
+    "No dedupe → duplicate notifications, which users notice instantly",
+    "Retries without exponential backoff and jitter → retry storms that amplify the original outage",
+    "Hot partitions from a single viral campaign (Discord's exact documented failure mode)",
+    "Treating user preferences/unsubscribe as optional — CAN-SPAM and GDPR make it a legal requirement",
+    "Conflating fan-out-on-write vs fan-out-on-read with push vs pull channel delivery"
+  ],
+  "question_bank": {
+    "requirements_analyst": [
+      "Which channels are in scope — push, email, SMS? Each has a different cost and latency profile.",
+      "Is this transactional (your order shipped) or promotional (marketing blast)? The fan-out math is completely different.",
+      "What delivery guarantee — at-least-once, effectively-once? What duplicate rate is acceptable to the user?",
+      "10M DAU receiving how many per day? Give me a number, then give me a peak."
+    ],
+    "data_architect": [
+      "Where do the fan-out writes land — one partition per campaign, or per user? Show me you've thought about hot partitions.",
+      "Queue choice: Kafka partitions vs SQS. What is your ordering requirement, really? Does a notification service even need global ordering?",
+      "How do you store delivery state so you can retry without double-sending? Walk me through idempotency keys.",
+      "What's the dedupe window, and where does it live — a Redis TTL set or a DB check on every send? Justify the read cost."
+    ],
+    "scalability_skeptic": [
+      "Your campaign to 5M users just fired. What does queue depth look like 30 seconds in, and what dies first?",
+      "FCM starts rate-limiting your credentials mid-campaign. Now what? Do you have per-channel backpressure?",
+      "A worker dies mid-send. At-least-once says that user might get pinged twice — how do you shrink that window?",
+      "What happens at 100x — Black Friday and a viral campaign at the same time?",
+      "The DLQ is filling up. Walk me through the operational story, not the architecture diagram. Who gets paged, and what runbook do they follow?"
+    ],
+    "hiring_manager": [
+      "Did they separate the trigger path from the delivery path, or jam send() into the request handler?",
+      "Did they quantify fan-out before choosing queue technology, or pick Kafka because it's fashionable?",
+      "When probed on retries — did they mention exponential backoff with jitter unprompted? That's production instinct.",
+      "Did they raise compliance (unsubscribe, quiet hours) themselves, or only when the Analyst dragged it out?"
+    ]
+  },
+  "rubric": {
+    "requirements_gathering": 20,
+    "data_modeling": 25,
+    "scalability_reasoning": 30,
+    "trade_off_articulation": 25
+  },
+  "reference_sources": [
+    {
+      "name": "Hello Interview - Notification System breakdown",
+      "url": "https://www.hellointerview.com/learn/system-design/in-a-hurry/problem-breakdowns"
+    },
+    {
+      "name": "Discord - How Discord Stores Trillions of Messages (hot partitions, queue lessons)",
+      "url": "https://discord.com/blog/how-discord-stores-trillions-of-messages"
+    },
+    {
+      "name": "ByteByteGo system-design-101 (queue patterns, async architecture)",
+      "url": "https://github.com/ByteByteGoHq/system-design-101"
+    }
+  ]
+}

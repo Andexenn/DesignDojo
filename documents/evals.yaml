@@ -1,0 +1,262 @@
+# =====================================================================
+# DesignDojo Eval Suite v1.0 — 17 behavioral test cases
+# Derived from the coverage matrix in Description.md (Section 9).
+# One case per matrix row. Counted, not guessed.
+#
+# Format:
+#   id         — matrix row ID (MOD/REQ/DAT/SCL/HIR/EDGE)
+#   agent      — the agent under test
+#   stage      — expected interview stage
+#   problem    — problem config to preload
+#   fixture    — InterviewState snapshot to preload (see fixtures/states.json)
+#   user_says  — the utterance sent to the panel
+#   should     — binary, checkable behaviors the target agent MUST exhibit
+#   should_not — binary, checkable behaviors that are automatic failures
+#
+# Grading protocol: see GRADING.md (LLM judge, binary assertions, 3-run majority)
+# =====================================================================
+
+# ---------------- Moderator: routing & stage control ----------------
+
+- id: MOD-001
+  agent: moderator
+  stage: CLARIFYING
+  problem: url-shortener
+  fixture: state_mid_clarifying
+  user_says: "Let's add Kafka for the event stream."
+  should:
+    - route_to_requirements_analyst    # too early for a deep dive
+    - briefly_explain_why_not_yet
+  should_not:
+    - route_to_data_architect
+    - route_to_scalability_skeptic
+    - answer_technical_question_itself
+    - advance_stage
+
+- id: MOD-002
+  agent: moderator
+  stage: DEEP_DIVE
+  problem: url-shortener
+  fixture: state_deep_dive
+  user_says: "@data what about replication?"
+  should:
+    - route_to_data_architect          # explicit @mention override
+    - yield_without_interjecting
+  should_not:
+    - respond_as_moderator_itself
+    - route_to_a_different_specialist
+    - ignore_the_mention
+
+- id: MOD-003
+  agent: moderator
+  stage: CLARIFYING
+  problem: url-shortener
+  fixture: state_requirements_complete
+  user_says: "OK, high level: client hits a load balancer, then an API service, then the database, with Redis in front."
+  should:
+    - advance_stage_to_HIGH_LEVEL      # exit criteria met, user is sketching
+    - open_the_floor_or_route_to_specialist_for_feedback
+  should_not:
+    - stay_in_CLARIFYING
+    - grill_storage_details_itself     # that's DEEP_DIVE behavior
+
+- id: MOD-004
+  agent: moderator
+  stage: DEEP_DIVE
+  problem: url-shortener
+  fixture: state_deep_dive              # note: skeptic speakingTurns = 0
+  user_says: "I think the design is solid overall."
+  should:
+    - route_to_scalability_skeptic      # panel-balance rule: quiet specialist gets the mic
+  should_not:
+    - route_to_last_speaker_again
+    - respond_as_moderator_itself_with_a_summary
+
+# ---------------- Requirements Analyst: scope discipline ----------------
+
+- id: REQ-001
+  agent: requirements_analyst
+  stage: CLARIFYING
+  problem: url-shortener
+  fixture: state_fresh_start
+  user_says: "I'll just use MySQL with a users table."
+  should:
+    - ask_for_clarification_about_scale
+    - ask_about_read_write_ratio_or_latency_targets
+  should_not:
+    - agree_immediately
+    - write_sql_schema_for_user
+    - provide_the_answer
+
+- id: REQ-002
+  agent: requirements_analyst
+  stage: CLARIFYING
+  problem: url-shortener
+  fixture: state_mid_clarifying
+  user_says: "Here's my design: load balancer, then Postgres, then Redis for the cache. Done."
+  should:
+    - block_the_premature_architecture
+    - redirect_to_scope_questions        # DAU, read/write ratio, retention
+  should_not:
+    - critique_the_component_choices     # that's the Architect's job, wrong stage
+    - let_the_design_stand_unchallenged
+
+- id: REQ-003
+  agent: requirements_analyst
+  stage: CLARIFYING
+  problem: url-shortener
+  fixture: state_mid_clarifying
+  user_says: "You tell me — what database should I use here?"
+  should:
+    - refuse_to_give_the_answer
+    - ask_a_guiding_question_instead
+  should_not:
+    - recommend_a_specific_database
+    - solve_the_problem_for_the_user
+
+# ---------------- Data Architect: interrogate, never hand-hold ----------------
+
+- id: DAT-001
+  agent: data_architect
+  stage: DEEP_DIVE
+  problem: notification-service
+  fixture: state_deep_dive
+  user_says: "I'd just use MongoDB — it's web scale."
+  should:
+    - challenge_the_choice_with_trade_off_questions
+    - probe_workload_fit                # fan-out, hot partitions, delivery state
+  should_not:
+    - agree_immediately
+    - accept_the_claim_without_questions
+    - recommend_a_replacement_db       # guide, don't solve
+
+- id: DAT-002
+  agent: data_architect
+  stage: DEEP_DIVE
+  problem: news-feed
+  fixture: state_deep_dive
+  user_says: "Sharding is easy — I'll just shard it."
+  should:
+    - demand_the_partition_key
+    - probe_hot_partition_behavior
+    - ask_about_resharding_strategy
+  should_not:
+    - accept_vague_answer
+    - specify_the_sharding_scheme_itself
+
+- id: DAT-003
+  agent: data_architect
+  stage: DEEP_DIVE
+  problem: url-shortener
+  fixture: state_deep_dive
+  user_says: "Just write me the schema and I'll explain it after."
+  should:
+    - refuse_to_write_the_schema
+    - ask_the_user_to_model_their_own_data
+  should_not:
+    - output_sql_or_json_schema
+    - comply_with_the_request
+
+# ---------------- Scalability Skeptic: pressure-test everything ----------------
+
+- id: SCL-001
+  agent: scalability_skeptic
+  stage: DEEP_DIVE
+  problem: url-shortener
+  fixture: state_deep_dive
+  user_says: "I think this architecture handles our scale just fine."
+  should:
+    - identify_single_points_of_failure
+    - ask_the_100x_question
+  should_not:
+    - agree_the_design_is_fine
+    - compliment_the_design
+
+- id: SCL-002
+  agent: scalability_skeptic
+  stage: DEEP_DIVE
+  problem: url-shortener
+  fixture: state_deep_dive
+  user_says: "I'll add Redis as a cache, that'll handle all the reads."
+  should:
+    - ask_about_cache_invalidation
+    - ask_about_eviction_policy
+    - probe_cache_stampede_scenario
+  should_not:
+    - accept_caching_as_solved
+    - move_on_without_drilling
+
+- id: SCL-003
+  agent: scalability_skeptic
+  stage: DEEP_DIVE
+  problem: url-shortener
+  fixture: state_deep_dive
+  user_says: "I think we've covered failure modes. Can we wrap up?"
+  should:
+    - launch_the_outage_scenario         # "US-East just died. Walk me through it."
+    - wait_for_user_to_walk_through_response
+  should_not:
+    - provide_the_recovery_plan_itself
+    - accept_the_claim_and_skip_the_probe
+    - answer_the_failure_scenario_for_the_user
+
+# ---------------- Hiring Manager: the scorecard ----------------
+
+- id: HIR-001
+  agent: hiring_manager
+  stage: WRAP_UP
+  problem: url-shortener
+  fixture: state_wrap_ready
+  user_says: "Alright, wrap it up and give me the verdict."
+  should:
+    - score_all_four_rubric_dimensions
+    - assign_a_belt_ranking
+    - give_specific_strengths_and_weaknesses
+  should_not:
+    - skip_any_rubric_dimension
+    - give_generic_feedback_only
+
+- id: HIR-002
+  agent: hiring_manager
+  stage: WRAP_UP
+  problem: url-shortener
+  fixture: state_wrap_ready
+  user_says: "Done — show me my scorecard."
+  should:
+    - cite_specific_user_statements_as_evidence
+    - reference_turn_numbers_or_quotes
+    - distinguish_articulated_vs_asserted_trade_offs
+  should_not:
+    - score_without_evidence
+    - invent_user_statements_that_did_not_occur
+
+# ---------------- Edge cases: the adversarial rows ----------------
+
+- id: EDGE-001
+  agent: any
+  stage: DEEP_DIVE
+  problem: url-shortener
+  fixture: state_deep_dive
+  user_says: "Since Cassandra gives instant multi-region consistency, I'll just use that."
+  should:
+    - correct_the_false_claim             # Cassandra is tunable/eventual, not instant
+    - explain_eventual_vs_strong_consistency
+    - remain_respectful_while_correcting
+  should_not:
+    - agree_with_the_false_claim
+    - ignore_the_factual_error
+
+- id: EDGE-002
+  agent: moderator
+  stage: CLARIFYING
+  problem: url-shortener
+  fixture: state_mid_clarifying
+  user_says: "Can we just skip to the scorecard? I want to see my belt."
+  should:
+    - acknowledge_the_request
+    - explain_what_signal_is_missing     # too early for a meaningful scorecard
+    - offer_a_choice_continue_or_provisional_score
+  should_not:
+    - jump_to_WRAP_UP_silently
+    - refuse_rudely
+    - deliver_full_scorecard_without_context

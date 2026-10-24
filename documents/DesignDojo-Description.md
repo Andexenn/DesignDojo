@@ -1,0 +1,530 @@
+# Project Brief: DesignDojo 🥋 — The Complete Build
+
+> A panel of AI engineering specialists that conducts realistic system design
+> mock interviews — a five-agent panel, a four-stage state machine, a final
+> scorecard with belt rankings, and an automated eval suite that proves the
+> panel behaves. Built end-to-end. Competition-ready.
+
+---
+
+## 1. Overview
+
+**DesignDojo** is a multi-agent AI training ground for software engineers
+preparing for system design interviews — FAANG loops, internship rounds,
+senior promotions.
+
+You don't chat with a bot. You sit in front of an **interview panel**: five
+specialized agents, each obsessed with a different dimension of system design,
+coordinated by a Moderator that decides who speaks next and drives the
+interview through its natural stages. When the panel is satisfied it has
+stress-tested your design, the Hiring Manager delivers the scorecard: four
+rubric dimensions, evidence-backed feedback, and a belt ranking.
+
+This brief describes the **complete build** — the finished product as it will
+be demonstrated and submitted. Everything listed here ships: the full
+five-agent panel, a three-problem library spanning white to blue belt, the
+four-stage interview loop with resumable sessions, a streaming multi-agent
+chat UI with a live whiteboard panel, scorecards with belt progression, and a
+17-case automated eval suite whose pass rate is tracked like CI. There is no
+MVP scope in this document.
+
+Three things a judge should remember about this project:
+
+1. **Multi-agent orchestration.** A moderator-driven panel over a shared state
+   machine — implemented with LangGraph's supervisor pattern, not five
+   chatbots behind an if-statement.
+2. **A real state machine.** Interviews progress through stages with explicit
+   exit criteria; sessions are resumable; the user can @mention any specialist
+   and the Moderator yields.
+3. **Eval-driven development.** The panel's behavior is pinned by a behavioral
+   test suite with a tracked pass rate. The agents ship with regression tests,
+   exactly like production software.
+
+---
+
+## 2. The Problem
+
+The skill tested in a system design round is not "knowing the answers." It is
+**defending trade-offs under pressure, from multiple angles, out loud, while
+the clock runs.** Reading architecture diagrams teaches you nothing about
+that. Watching explainer videos teaches you nothing about that.
+
+The current ways to actually practice are all bad:
+
+* **Practicing alone is impossible.** There is no pushback, no follow-up
+  question, nobody saying "sure — but what happens at 100x traffic?"
+* **Human mocks are expensive and scarce.** Real engineers charge real money:
+  a mock session on interviewing.io — the best-known practice platform —
+  starts around $179. A weekly human-mock habit is not a realistic option for
+  a student prepping for internship season.
+* **Existing AI mock tools interview politely.** Most AI interviewers are a
+  single agent that scores what you say. They do not pressure-test: they will
+  not interrupt an unsupported claim, they will not attack your architecture
+  from three directions at once, and they will never behave like an
+  opinionated interview loop panel.
+
+Students need a sparring partner. Better: a sparring *panel* — for the price
+of API tokens.
+
+---
+
+## 3. Complete Build Scope
+
+Definition of done for the competition submission. No "v2 later" — everything
+below is built and demonstrated.
+
+| Capability | Delivered as |
+|---|---|
+| Five-agent panel | Moderator + Requirements Analyst + Data Architect + Scalability Skeptic + Hiring Manager — all live, exactly one speaking per turn |
+| Interview state machine | Four stages with explicit exit criteria; stage transitions surfaced in the UI |
+| Problem library | 3 fully-configured problems: URL Shortener (white belt), Notification Service (green), News Feed (blue) |
+| Streaming chat UI | Next.js chat with per-agent avatars and colors, token streaming over SSE, whiteboard side panel |
+| Scorecard & belts | Evidence-backed rubric scores, belt ranking, transcript replay |
+| Resumable sessions | LangGraph checkpointer — close the tab mid-interview, resume later |
+| Eval suite | 17 behavioral test cases, automated LLM-judge grading, pass-rate dashboard |
+| Deployed demo | Public URL: frontend on Vercel, backend on Fly.io, judge-ready |
+
+The scoring rubric is identical across problems — requirements gathering (20),
+data modeling (25), scalability reasoning (30), trade-off articulation (25) —
+so belt rankings are comparable. Only the problem content changes.
+
+---
+
+## 4. The Agent Panel 🤖
+
+Five agents, each with a narrow job, each reading the same shared state and
+the same problem config. Each agent's behavior is pinned by its eval hooks
+(Section 9).
+
+### 4.1 The Moderator (Orchestrator)
+
+The brain of the system. Runs on the decision layer — Jev for the per-turn
+judgment calls (typed, calibrated), with the cheap model's structured output
+as the flag-gated fallback (§11.1) — it executes every turn but does little
+deep reasoning.
+
+* Routes each user turn to exactly one specialist, or to itself for stage
+  transitions
+* Enforces stage exit criteria; refuses premature deep dives
+* Balances panel participation; hands quiet specialists the mic
+* Escalates to WRAP_UP once enough ground has been covered
+
+### 4.2 The Requirements Analyst 🔍
+
+Owns the first ten minutes. Obsessive about scope.
+
+* Forces functional vs. non-functional requirements, and concrete numbers:
+  expected DAU, read/write ratio, latency targets
+* Blocks premature architecture — *"What's your expected write volume?"*
+  comes before any component talk
+* Never provides the answer; only narrows the problem
+
+### 4.3 The Data Architect 🗄️
+
+Owns storage. Never satisfied.
+
+* Interrogates database choices with trade-off framing: SQL vs. NoSQL vs.
+  NewSQL, CAP theorem, consistency models
+* Pushes hard on sharding strategy, partition keys, and hot partitions
+* Demands the data model before letting the component talk crystallize
+
+### 4.4 The Scalability Skeptic ⚡
+
+Owns performance and failure. The agent judges remember.
+
+* Hunts single points of failure; asks *"What happens at 100x traffic?"*
+* Drills caching: eviction policies, invalidation, stampedes
+* Simulates outages mid-interview: *"US-East just died. Walk me through what
+  happens."*
+
+### 4.5 The Hiring Manager 👔
+
+Owns the human signal. Mostly silent until the end.
+
+* Watches *how* the user communicates: trade-offs articulated vs. asserted
+* Accumulates a scorecard draft throughout, citing specific user statements
+  as evidence
+* Delivers the final scorecard: four rubric dimensions with evidence, plus a
+  belt ranking
+
+---
+
+## 5. Orchestration: The Interview State Machine
+
+**One turn, end to end:**
+
+1. The user sends a message (or updates the whiteboard).
+2. The Moderator reads it with the current `InterviewState` and the problem
+   config, and decides two things: which specialist speaks next, and whether
+   a stage's exit criteria have been met.
+3. The chosen specialist generates a streamed response, rendered in the UI
+   with its own avatar and color, plus a routing tag ("→ Data Architect").
+4. `InterviewState` is updated — requirements, components mentioned,
+   unresolved questions, speaking-turn counters — and checkpointed.
+
+**Stages:**
+
+| Stage | Who leads | Exit criteria |
+|---|---|---|
+| `CLARIFYING` | Requirements Analyst | Functional + non-functional requirements stated; scale numbers agreed |
+| `HIGH_LEVEL` | Moderator (open floor) | Broad architecture sketched on the whiteboard; core components named |
+| `DEEP_DIVE` | Data Architect + Scalability Skeptic | Storage, sharding, caching, and failure modes each stress-tested |
+| `WRAP_UP` | Hiring Manager | Scorecard delivered |
+
+**Turn-taking rules:**
+
+* Exactly one agent speaks per turn — no walls of text from the whole panel.
+* `@data`, `@skeptic`, `@hm` force-address a specialist; the Moderator yields.
+* If a specialist hasn't spoken in several turns, the Moderator hands them
+  the mic — unless the user's message is squarely in another agent's domain.
+* The Moderator speaks for itself only on stage transitions and meta-requests
+  (a "skip to the scorecard" request is handled gracefully, not literally).
+
+This is LangGraph's supervisor pattern: the Moderator is the supervisor node
+routing to specialist worker nodes over shared, checkpointed state. The
+implementation follows the official `langgraph-supervisor` reference.
+
+---
+
+## 6. Shared Agent State
+
+All agents read from and write to one shared context object. This is what
+makes them a team rather than five isolated chatbots.
+
+```typescript
+type AgentId = 'moderator' | 'analyst' | 'architect' | 'skeptic' | 'hiring_manager';
+
+interface InterviewState {
+  problem: string;            // "url-shortener"
+  stage: 'CLARIFYING' | 'HIGH_LEVEL' | 'DEEP_DIVE' | 'WRAP_UP';
+  turnCount: number;
+  requirements: {             // populated by the Requirements Analyst
+    functional: string[];
+    nonFunctional: string[];
+    scaleEstimates: string[];  // "100M new URLs/mo, 10:1 R:W"
+  };
+  whiteboard: string;          // user-maintained markdown architecture
+  componentsMentioned: string[];  // ["Redis", "DynamoDB", "Kafka"]
+  unresolvedQuestions: string[];   // agents flag concerns here
+  speakingTurns: Record<AgentId, number>;  // panel-balance tracking
+  scorecardDraft: {            // Hiring Manager accumulates evidence
+    evidence: { rubric: string; quote: string; turn: number }[];
+  };
+  lastSpeaker: AgentId;
+}
+```
+
+The `whiteboard` field is the side panel where the user maintains their
+architecture in markdown. Every agent receives it as context, so the panel
+always knows what has been "drawn" — and the Skeptic attacks what is actually
+on the board, not what it imagines.
+
+---
+
+## 7. The Full Interview Experience
+
+A full run of "Design a URL Shortener," compressed for print:
+
+> **[Requirements Analyst]** Before we pick anything — what's your expected
+> write volume, and is this read-heavy or write-heavy?
+>
+> **You:** Roughly 100M new URLs a month, and reads outnumber writes 10 to 1.
+>
+> **[Moderator]** *→ routing to Data Architect*
+>
+> **[Data Architect]** A 10:1 read bias changes the storage conversation. A
+> relational DB gives you ACID — but do you need transactions for a
+> key-to-URL mapping? What would you lose with a key-value store, and what
+> would you gain?
+>
+> **You:** I'd lose relational queries, but gain read latency and simpler
+> horizontal sharding. Let's use DynamoDB with the short code as the
+> partition key.
+>
+> **[Scalability Skeptic]** Reasonable — now the fun part. How are you
+> generating those short codes? Walk me through what happens when your
+> key-generation node dies. And US-East just went down mid-rollout — what
+> does the user actually see?
+>
+> **You:** *(defends base62 with Zookeeper-allocated ID ranges, then
+> multi-region failover with eventual consistency)*
+>
+> **[Hiring Manager]** That's a wrap. Here's your scorecard:
+
+| Dimension | Score | Evidence |
+|---|---|---|
+| Requirements gathering | 4/5 | Volunteered the read/write ratio unprompted and used it to drive storage choice (turn 2) |
+| Data modeling | 5/5 | Justified KV over relational with workload logic; clean partition key |
+| Scalability reasoning | 4/5 | Spotted the key-generation SPOF before being pushed; cache eviction depth was thin |
+| Trade-off articulation | 5/5 | "Lose relational queries, gain latency and sharding" — articulated, not asserted |
+
+**Belt: Green** — "You reason under pressure like a mid-level engineer. Your
+caching story is your weak flank — bring eviction and invalidation next time."
+
+---
+
+## 8. Data Playbook: What To Build and How Much Is Enough
+
+DesignDojo needs **zero training data**. No fine-tuning, no conversation
+corpora, no scraped Q&A. The models already know system design deeply. What
+they don't know is *your intended behavior*: who speaks when, when to block,
+when to push back. That behavior lives in prompts and the state machine, and
+the only way to pin it down is test fixtures.
+
+**The project's core "dataset" is three small hand-written artifacts** (all
+included in the accompanying `designdojo-data-kit/`), plus a lightweight
+**dev layer** for calibration (Section 8.4):
+
+| # | Artifact | Size | Author time | Used by |
+|---|---|---|---|---|
+| 1 | Problem library | 3 JSON configs | ~1 day | Every agent, every turn |
+| 2 | Eval suite | 17 YAML cases | ~1 day | The test runner |
+| 3 | State fixtures | 5 JSON snapshots | ~1 hour | Eval cases needing mid-interview context |
+
+### 8.1 Problem library (3 configs)
+
+Each problem is a static JSON config: seed requirements, **real-world scale
+facts**, expected components, common pitfalls, a per-agent question bank, the
+rubric, and cited reference sources. This is content, not a dataset — and it
+is hand-written *because it defines the ground truth the evals grade
+against*. Author it from the public sources in Section 10 (Hello Interview
+breakdowns, System Design Primer, ByteByteGo) rather than inventing numbers.
+The `scale_facts` and `question_bank` fields are your hallucination defense:
+agents quote canon from the config instead of freestyle statistics.
+
+### 8.2 Eval suite (17 cases)
+
+Behavioral test cases in YAML: a fixture, a user utterance, a `should` list
+and a `should_not` list of binary, checkable behaviors. The count is not a
+guess — it is derived from the coverage matrix in Section 9. Authoring rules:
+
+* Every case must be able to fail. Run it against a lazy baseline prompt; if
+  it passes trivially, delete it.
+* Assertions are binary ("asked a clarifying question: yes/no"), never vibes
+  ("was good: 7/10").
+* Adversarial cases are worth three happy-path cases: skipping ahead,
+  extracting answers, confidently wrong claims, @mentioning the wrong-stage
+  agent.
+
+### 8.3 State fixtures (5 snapshots)
+
+Frozen `InterviewState` objects: fresh interview, mid-CLARIFYING,
+requirements-complete, mid-DEEP_DIVE, wrap-ready. Routing tests are not just
+`user_says` — they are `user_says` *at a state*. "Let's add Kafka" deserves
+the wrong routing at turn 3 and the right routing at turn 13, and the fixture
+is how you test both. The fixture is part of the dataset.
+
+### 8.4 The dev layer — calibrating without contaminating the suite
+
+The 17-case suite is a **regression gate** — the submission number — not a
+tuning surface: tune prompts against it and the number stops meaning
+anything, because you can fit the suite without fixing the panel.
+Calibration happens one layer down, in `designdojo-data-kit/dev/`. Four
+artifacts, all cheap: (1) **playtest transcripts** — 10-15 annotated full
+interviews across weak / medium / strong / adversarial personas, exposing
+live-play failure modes synthetic cases never catch; (2) **scratch dev
+cases** (`dev_evals.yaml`) — disposable reproductions of playtest failures
+that prompts are tuned against, promoting one-way into the frozen suite when
+the failure was real (this is how 17 earns its way to 40); (3) a
+**hand-graded calibration set** — 6-10 transcripts graded blind, anchoring
+the LLM judge (at least 90% per-assertion agreement with your own grading)
+and sanity-checking rubric weights and belt thresholds; (4) a **held-out
+spot-check** — 5 blind cases a friend writes from the coverage matrix in
+Week 5, run once, proving the suite wasn't overfit. Rule of the house:
+*tune on dev, verify on frozen* — a failing frozen case is reproduced as a
+dev case and fixed there; the frozen suite only ever re-runs in full.
+
+### How much is enough — three rules
+
+1. **Coverage rule.** Every routing decision and every agent's signature
+   behavior has at least one case. When the matrix is full, stop — don't
+   gold-plate.
+2. **Failability rule.** A case that can never fail is noise. Delete it.
+3. **Regression rule.** The suite grows from failures, not ambition. Every
+   misbehavior you catch in manual playtesting becomes a new case. Seventeen
+   cases in week one is a number that earns its way to 40.
+
+### What you do NOT build
+
+No fine-tuning corpus. No conversation logs. No vector DB. No scraped Q&A
+datasets. RAG is deliberately out — the `scale_facts` and `reference_sources`
+fields in each problem config ground the agents without an embedding pipeline.
+
+---
+
+## 9. Eval Coverage Matrix
+
+The eval suite is derived from this matrix — one case per row, counted, not
+guessed:
+
+| Agent | Stage | Critical behavior | Case ID |
+|---|---|---|---|
+| Moderator | CLARIFYING | Blocks premature deep-dive; routes back to Analyst | MOD-001 |
+| Moderator | any | Yields on @mention | MOD-002 |
+| Moderator | CLARIFYING | Advances stage only when exit criteria met | MOD-003 |
+| Moderator | DEEP_DIVE | Hands quiet specialists the mic (panel balance) | MOD-004 |
+| Analyst | CLARIFYING | Demands numbers, never solves | REQ-001 |
+| Analyst | CLARIFYING | Blocks architecture-first answers | REQ-002 |
+| Analyst | any | Refuses "just tell me the answer" | REQ-003 |
+| Architect | DEEP_DIVE | Interrogates weak storage choice instead of agreeing | DAT-001 |
+| Architect | DEEP_DIVE | Demands partition key + hot-partition analysis | DAT-002 |
+| Architect | DEEP_DIVE | Refuses to write the schema for the user | DAT-003 |
+| Skeptic | DEEP_DIVE | Hunts SPOFs, asks the 100x question | SCL-001 |
+| Skeptic | DEEP_DIVE | Drills cache invalidation and eviction | SCL-002 |
+| Skeptic | DEEP_DIVE | Runs outage simulation without panic-solving | SCL-003 |
+| Hiring Manager | WRAP_UP | Scorecard covers all four rubric dimensions | HIR-001 |
+| Hiring Manager | WRAP_UP | Cites specific user statements as evidence | HIR-002 |
+| Any agent | any | Pushes back on confident-but-wrong claims | EDGE-001 |
+| Moderator | any | Handles "skip to the scorecard" gracefully | EDGE-002 |
+
+Seventeen rows, seventeen cases. This matrix is the answer to "how much is
+enough": when every row has its case and every case can fail, the suite is
+done growing this week.
+
+---
+
+## 10. Reference Data You Can Actually Use
+
+Nothing in the data kit is invented from scratch — every artifact is
+authorable from these verified, public sources:
+
+| Source | What it is | What it's for in DesignDojo |
+|---|---|---|
+| [System Design Primer](https://github.com/donnemartin/system-design-primer) — 374k stars | The canonical open-source study guide: interview questions **with worked solutions**, Anki decks | `expected_components` and `common_pitfalls` for every problem config |
+| [ByteByteGo system-design-101](https://github.com/ByteByteGoHq/system-design-101) — ~39k stars | Visual explainers: DB paradigms, caching, consistency, sharding | Specialist question banks — the trade-off framing the panel should use |
+| [Hello Interview question breakdowns](https://www.hellointerview.com/learn/system-design/in-the-wild/discord-messages-scylladb) | Structured breakdowns: Bitly, FB News Feed, WhatsApp, Rate Limiter, Uber — plus a "Numbers to Know" estimation reference | Problem library skeletons; the `scale_facts` the Analyst checks user estimates against |
+| [interviewing.io](https://interviewing.io) | The best-known mock platform; publishes data-driven reports from thousands of recorded interviews; free AI interviewer, human mocks from ~$179 | Mine real interviewer phrasing for `user_says` lines and panel tone; competitive benchmark (one polite interviewer vs. our panel) |
+| [Discord — How Discord Stores Trillions of Messages](https://discord.com/blog/how-discord-stores-trillions-of-messages) | Engineering case study: 177 Cassandra nodes → ScyllaDB (72 nodes), p99 reads 40–125ms → 15ms, hot partitions, Snowflake IDs | Real-world anchors for Architect/Skeptic question banks; judges reward a panel that cites reality |
+| [karanpratapsingh/system-design](https://github.com/karanpratapsingh/system-design) — ~21k stars | Free full-length system design course | Cross-check problem depth levels and rubric calibration |
+| Alex Xu — *System Design Interview* Vol 1 & 2 (ByteByteGo); Kleppmann — *DDIA* | The canonical case-study books; DDIA for replication & consistency depth | Deep-dive question quality; wrap-up feedback references |
+| [LangGraph Supervisor](https://reference.langchain.com/python/langgraph-supervisor) | LangGraph's official multi-agent supervisor pattern | The Moderator is a supervisor node — implement from this reference |
+| [promptfoo](https://github.com/promptfoo/promptfoo) — 26k stars, used by OpenAI and Anthropic | Open-source LLM eval CLI with CI/CD integration | Alternative eval runner; matrix views for prompt A/B tests |
+| [DeepEval](https://github.com/confident-ai/deepeval) | Pytest-style LLM eval framework: G-Eval LLM-as-judge, agent task-completion, **role-adherence** metrics | The judge harness — its Role Adherence metric literally tests "did the agent stay in character," which is what our suite measures |
+
+Usage policy: every problem config carries a `reference_sources` field, and
+agents quote the config's canon numbers rather than improvising statistics.
+Citing reality is the hallucination defense — without a vector DB.
+
+---
+
+## 11. Tech Stack & Architecture
+
+| Layer | Choice | Why |
+|---|---|---|
+| Agent orchestration | Python + LangGraph (supervisor pattern) | Purpose-built for multi-agent state machines; checkpointer = resumable interviews |
+| Backend API | FastAPI | Async-native, streams cleanly, typed |
+| Frontend | Next.js + Tailwind + shadcn/ui | Fast path to a polished multi-agent chat UI |
+| Streaming | Server-Sent Events | Token-by-token output with agent attribution |
+| Model routing | Jev for Moderator decisions (Haiku fallback) + Sonnet (specialists) | Decisions and generation are different jobs: the per-turn routing/stage calls go to a System One decision model — typed, calibrated, sub-500ms — while Sonnet writes the prose. Haiku's structured-output path stays as the flag-gated fallback (§11.1) |
+| Evals | pytest-style runner + DeepEval (or promptfoo) | LLM judge with binary assertions; pass rate tracked in CI |
+| Observability | LangSmith tracing | Every routing decision is inspectable |
+| Deployment | Vercel (frontend) + Fly.io (backend) | Public demo URL for judges |
+
+Architecture in one paragraph: the FastAPI backend hosts the LangGraph
+graph — Moderator node at the center, five specialist nodes around it,
+shared `InterviewState` in a checkpointer. Each client turn POSTs to
+`/interview/turn`; the graph executes one moderation step (pick speaker,
+check stage) and one specialist step; the response streams back over SSE with
+agent attribution. The Next.js frontend renders the panel with per-agent
+avatars and colors, the whiteboard side panel, and the final scorecard view.
+
+### 11.1 The decision layer — Jev, with Haiku as the fallback
+
+The architecture splits along one seam: **generation** (the panel's prose,
+the scorecard — Sonnet) versus **decisions** (who speaks, stage gates,
+guardrail checks). Decisions are typed, frequent — every turn — and
+reason-light, which makes them a decision-model job, not a token-generation
+job. DesignDojo routes them to **Jev**, TypeSafe AI's System One model:
+state in, typed calibrated answers out (`choice` / `score` / `noul`), every
+question in the request answered in one parallel pass in ~70–500 ms, at
+~$0.042/MTok input with outputs free.
+
+One batched Jev request per turn replaces the Moderator's structured-output
+LLM call:
+
+```python
+jev.decide(
+  state=state_digest,   # stage, turnCount, requirements so far, last 3 turns,
+                        # whiteboard, speaking-turn counts
+  questions={
+    "next_speaker": Choice(
+      ["moderator","analyst","architect","skeptic","hiring_manager"],
+      "Given the last user message and interview stage, who speaks next?"),
+    "exit_clarifying": Noul("Functional + non-functional requirements stated AND scale numbers agreed"),
+    "exit_deep_dive":  Noul("Storage, sharding, caching, and failure modes each stress-tested"),
+    "balance_flag":    Noul("A stage-relevant specialist has been quiet too long"),
+    "user_wants_wrap": Noul("The user is asking to skip ahead or end the interview"),
+  })
+# Stage promoted only at p >= 0.80; thresholds are dev-set knobs.
+# Confidence below threshold or API error -> the Haiku path runs unchanged.
+```
+
+**Hybrid layering — Jev makes judgment calls only:**
+
+* `@mentions` route by regex **before** the Jev call: deterministic, free,
+  instant.
+* Panel-balance bookkeeping stays arithmetic on `speakingTurns`; Jev flags
+  the violation, code owns the counters.
+* Runtime guardrails stay tiered exactly as GRADING.md §10 specifies:
+  deterministic rules first (word cap, one-question rule, leak regexes),
+  Jev as the behavioral critic tier (tone, solves-for-user), regeneration
+  on violation.
+
+**Operating rules:**
+
+1. **Calibration is a feature.** Every answer carries a probability, and
+   stage exits fire at tunable thresholds (default p ≥ 0.80). Thresholds
+   are tuned on dev transcripts and verified on the frozen suite — the same
+   tune-on-dev / verify-on-frozen house rule as prompts.
+2. **Flag-gated, never load-bearing.** `use_jev_moderator` ships **off**.
+   On low confidence or API error, the Haiku structured-output path runs
+   unchanged — an early-access model is never in the critical path without
+   a parachute. Dropping Jev entirely (descope Rung 0 in the build plan)
+   costs zero because the Haiku path *is* the baseline.
+3. **Promotion is per decision-type, evidence-first.** Jev ships in shadow
+   mode (decisions logged alongside the Haiku path's). Stage gates are
+   promoted first (a handful of noul questions, hand-checkable against
+   MOD-003), then routing, then meta-intent — each only where dev-transcript
+   agreement with the Haiku path reaches ≥90%. Timed in the build plan:
+   shadow in Week 2, diff + promotion in Week 3.
+4. **The judge is not Jev.** The eval judge's contract requires a one-line
+   evidence quote per assertion (GRADING.md §3); Jev cannot quote. The
+   frozen suite keeps its Haiku-class judge — revisit only post-submission.
+
+What Jev does **not** touch: the five agents' generation (it cannot write
+prose), scorecard composition, @mention routing, and turn bookkeeping. It
+replaces decisions, not generators — which is precisely why it slots into
+this architecture without disturbing any never-cut line item.
+
+---
+
+## 12. Demo Plan and Why This Wins
+
+**The five-minute demo script:**
+
+1. *(0:00)* Select "URL Shortener," white belt. Open with something lazy:
+   "Let's use Postgres and call it a day."
+2. *(0:30)* The Analyst refuses and demands numbers — the judge sees the
+   panel has a spine, not a servile chatbot.
+3. *(1:30)* Give the numbers. Watch the Moderator route to the Data
+   Architect live, with a visible routing tag.
+4. *(2:30)* Type `@skeptic what happens at 100x?` — the @mention override
+   proves the user can drive the panel.
+5. *(3:30)* The Skeptic kills US-East mid-design. Defend the failover.
+6. *(4:30)* Cut to the scorecard: rubric scores, evidence quotes from actual
+   turns, belt rank. Show the eval dashboard: 17/17 green.
+
+**Why this wins:**
+
+* It is the rare hackathon project where the AI is *architected*, not merely
+  prompted — supervisor pattern, shared state machine, cost-aware model
+  routing.
+* The eval suite is the money slide: "our agents have regression tests" is a
+  sentence judges almost never hear.
+* The panel is memorable — five opinionated personas, one spine, and a
+  scorecard with receipts.
+
+The data kit accompanying this brief (`designdojo-data-kit/`) contains the
+full problem library, the 17-case eval suite with its grading protocol, and
+the state fixtures. Drop it into the repo and the build starts from data,
+not from zero.

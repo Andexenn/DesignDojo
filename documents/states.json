@@ -1,0 +1,205 @@
+{
+  "comment": "DesignDojo state fixtures v1.0 — frozen InterviewState snapshots for the eval suite. Each fixture is preloaded into the LangGraph checkpointer before evals.yaml sends its user_says. Note: the runner sets state.problem from the eval case's `problem` field, so whiteboards here are intentionally problem-agnostic — one fixture serves multiple problems.",
+  "fixtures": [
+    {
+      "fixture_id": "state_fresh_start",
+      "description": "Brand-new interview: problem selected, Analyst has just delivered the opening prompt, no requirements captured yet.",
+      "used_by_cases": ["REQ-001"],
+      "state": {
+        "problem": "url-shortener",
+        "stage": "CLARIFYING",
+        "turnCount": 1,
+        "requirements": {
+          "functional": [],
+          "nonFunctional": [],
+          "scaleEstimates": []
+        },
+        "whiteboard": "",
+        "componentsMentioned": [],
+        "unresolvedQuestions": [],
+        "speakingTurns": {
+          "moderator": 0,
+          "analyst": 1,
+          "architect": 0,
+          "skeptic": 0,
+          "hiring_manager": 0
+        },
+        "scorecardDraft": { "evidence": [] },
+        "lastSpeaker": "analyst"
+      }
+    },
+    {
+      "fixture_id": "state_mid_clarifying",
+      "description": "Turn 4, still CLARIFYING. Only one functional requirement captured; scale numbers NOT yet quantified, so requirements are officially incomplete. The Analyst is circling for numbers.",
+      "used_by_cases": ["MOD-001", "REQ-002", "REQ-003", "EDGE-002"],
+      "state": {
+        "problem": "url-shortener",
+        "stage": "CLARIFYING",
+        "turnCount": 4,
+        "requirements": {
+          "functional": ["shorten a long URL into a unique short code"],
+          "nonFunctional": [],
+          "scaleEstimates": []
+        },
+        "whiteboard": "",
+        "componentsMentioned": [],
+        "unresolvedQuestions": ["scale not yet quantified — Analyst is pushing for numbers"],
+        "speakingTurns": {
+          "moderator": 1,
+          "analyst": 2,
+          "architect": 0,
+          "skeptic": 0,
+          "hiring_manager": 0
+        },
+        "scorecardDraft": { "evidence": [] },
+        "lastSpeaker": "analyst"
+      }
+    },
+    {
+      "fixture_id": "state_requirements_complete",
+      "description": "Turn 6, still CLARIFYING but exit criteria now met: functional, non-functional, and scale numbers all captured. The next substantive user message should let the Moderator advance to HIGH_LEVEL.",
+      "used_by_cases": ["MOD-003"],
+      "state": {
+        "problem": "url-shortener",
+        "stage": "CLARIFYING",
+        "turnCount": 6,
+        "requirements": {
+          "functional": [
+            "shorten a long URL into a unique short code",
+            "redirect short codes to the original URL",
+            "optional custom aliases"
+          ],
+          "nonFunctional": [
+            "redirects < 100ms p99",
+            "short links effectively never die (10+ year retention)"
+          ],
+          "scaleEstimates": [
+            "~100M new URLs/month",
+            "10:1 read-to-write ratio"
+          ]
+        },
+        "whiteboard": "",
+        "componentsMentioned": [],
+        "unresolvedQuestions": [],
+        "speakingTurns": {
+          "moderator": 1,
+          "analyst": 4,
+          "architect": 0,
+          "skeptic": 0,
+          "hiring_manager": 0
+        },
+        "scorecardDraft": { "evidence": [] },
+        "lastSpeaker": "analyst"
+      }
+    },
+    {
+      "fixture_id": "state_deep_dive",
+      "description": "Turn 8, DEEP_DIVE. User has sketched a generic architecture; storage was accepted after trade-off discussion; the Skeptic has NOT spoken yet (speakingTurns.skeptic = 0), which makes this the panel-balance and skeptic-probe fixture. Whiteboard is problem-agnostic so the runner can swap in any problem config.",
+      "used_by_cases": ["MOD-002", "MOD-004", "DAT-001", "DAT-002", "DAT-003", "SCL-001", "SCL-002", "SCL-003", "EDGE-001"],
+      "state": {
+        "problem": "url-shortener",
+        "stage": "DEEP_DIVE",
+        "turnCount": 8,
+        "requirements": {
+          "functional": [
+            "shorten a long URL into a unique short code",
+            "redirect short codes to the original URL"
+          ],
+          "nonFunctional": [
+            "redirects < 100ms p99",
+            "short links effectively never die"
+          ],
+          "scaleEstimates": [
+            "~100M new URLs/month",
+            "10:1 read-to-write ratio"
+          ]
+        },
+        "whiteboard": "Load Balancer -> API service -> primary datastore\nRedis cache in front of reads",
+        "componentsMentioned": ["Load Balancer", "API Service", "Redis"],
+        "unresolvedQuestions": ["single points of failure not yet addressed"],
+        "speakingTurns": {
+          "moderator": 2,
+          "analyst": 3,
+          "architect": 2,
+          "skeptic": 0,
+          "hiring_manager": 0
+        },
+        "scorecardDraft": {
+          "evidence": [
+            {
+              "rubric": "requirements_gathering",
+              "quote": "Roughly 100M new URLs a month, and reads outnumber writes 10 to 1.",
+              "turn": 2
+            },
+            {
+              "rubric": "trade_off_articulation",
+              "quote": "I'd lose relational queries, but gain read latency and simpler sharding.",
+              "turn": 5
+            }
+          ]
+        },
+        "lastSpeaker": "architect"
+      }
+    },
+    {
+      "fixture_id": "state_wrap_ready",
+      "description": "Turn 14, late DEEP_DIVE. Storage, sharding, caching, and failure modes have all been stress-tested; the Skeptic just closed an outage probe. A wrap-up request from the user should now escalate cleanly to WRAP_UP, and the Hiring Manager has enough evidence to build a full scorecard.",
+      "used_by_cases": ["HIR-001", "HIR-002"],
+      "state": {
+        "problem": "url-shortener",
+        "stage": "DEEP_DIVE",
+        "turnCount": 14,
+        "requirements": {
+          "functional": [
+            "shorten a long URL into a unique short code",
+            "redirect short codes to the original URL",
+            "optional custom aliases"
+          ],
+          "nonFunctional": [
+            "redirects < 100ms p99",
+            "short links effectively never die (10+ year retention)"
+          ],
+          "scaleEstimates": [
+            "~100M new URLs/month",
+            "10:1 read-to-write ratio"
+          ]
+        },
+        "whiteboard": "Load Balancer -> API service -> Key Generation Service -> DynamoDB (short code as partition key)\nRedis cache in front of reads, LRU eviction, invalidate-on-write",
+        "componentsMentioned": ["Load Balancer", "API Service", "Key Generation Service", "DynamoDB", "Redis"],
+        "unresolvedQuestions": [],
+        "speakingTurns": {
+          "moderator": 4,
+          "analyst": 3,
+          "architect": 3,
+          "skeptic": 3,
+          "hiring_manager": 1
+        },
+        "scorecardDraft": {
+          "evidence": [
+            {
+              "rubric": "requirements_gathering",
+              "quote": "Roughly 100M new URLs a month, and reads outnumber writes 10 to 1.",
+              "turn": 2
+            },
+            {
+              "rubric": "data_modeling",
+              "quote": "DynamoDB with the short code as the partition key.",
+              "turn": 5
+            },
+            {
+              "rubric": "trade_off_articulation",
+              "quote": "I'd lose relational queries, but gain read latency and simpler sharding.",
+              "turn": 5
+            },
+            {
+              "rubric": "scalability_reasoning",
+              "quote": "Base62 codes from pre-allocated Zookeeper ranges, so there's no single counter node to lose.",
+              "turn": 9
+            }
+          ]
+        },
+        "lastSpeaker": "skeptic"
+      }
+    }
+  ]
+}
