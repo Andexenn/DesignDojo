@@ -126,36 +126,30 @@ jobs:
         with:
           authkey: ${{ secrets.TAILSCALE_AUTHKEY }}
 
-      - name: Deploy container with Podman via SSH
-        uses: appleboy/ssh-action@v1.0.3
+      - name: Deploy container with Podman via native SSH
         env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_KEY || secrets.SSH_PRIVATE_KEY }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          host: 100.94.57.125
-          username: ryan
-          key: ${{ secrets.SSH_KEY }}
-          port: 22
-          envs: GHCR_TOKEN
-          script: |
-            echo "--> Authenticating Podman with GHCR..."
-            echo "$GHCR_TOKEN" | podman login ghcr.io -u ${{ github.actor }} --password-stdin
+        run: |
+          if [ -z "$SSH_PRIVATE_KEY" ]; then
+            echo "::error::Neither SSH_KEY nor SSH_PRIVATE_KEY secret is configured in GitHub Repository Secrets!"
+            exit 1
+          fi
 
-            echo "--> Pulling latest multi-arch backend image..."
-            podman pull ghcr.io/${{ github.repository }}/backend:latest
+          mkdir -p ~/.ssh
+          echo "$SSH_PRIVATE_KEY" | tr -d '\r' > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
 
-            echo "--> Stopping existing designdojo-backend container..."
-            podman stop designdojo-backend || true
-            podman rm designdojo-backend || true
-
-            echo "--> Starting new container on port 8000..."
-            podman run -d \
-              --name designdojo-backend \
-              --restart always \
-              -p 8000:8000 \
-              -e PORT=8000 \
-              ghcr.io/${{ github.repository }}/backend:latest
-
-            echo "--> Verifying health check on port 8000..."
-            sleep 4
-            curl -f http://127.0.0.1:8000/health || exit 1
-            echo "--> Deployment successful! Backend is running and healthy on port 8000."
+          echo "--> Connecting to 100.94.57.125 via SSH over Tailscale..."
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no -o ConnectTimeout=20 ryan@100.94.57.125 \
+            "echo '$GHCR_TOKEN' | podman login ghcr.io -u ${{ github.actor }} --password-stdin && \
+             echo '--> Pulling latest backend image...' && \
+             podman pull ghcr.io/${{ github.repository }}/backend:latest && \
+             echo '--> Restarting designdojo-backend container...' && \
+             podman stop designdojo-backend || true && \
+             podman rm designdojo-backend || true && \
+             podman run -d --name designdojo-backend --restart always -p 8000:8000 -e PORT=8000 ghcr.io/${{ github.repository }}/backend:latest && \
+             sleep 4 && \
+             echo '--> Verifying health probe...' && \
+             curl -f http://127.0.0.1:8000/health && \
+             echo '--> Deployment successful! Backend is running and healthy on port 8000.'"
