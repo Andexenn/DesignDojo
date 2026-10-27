@@ -75,6 +75,28 @@
     "scalability_reasoning": 30,
     "trade_off_articulation": 25
   },
+  "rubric_anchors": {
+    "requirements_gathering": {
+      "1": "Accepts the problem as given; no scale numbers, no non-functional requirements",
+      "3": "States core functional and non-functional requirements; agrees scale numbers when prompted",
+      "5": "Volunteers requirements with concrete numbers and uses them to drive design choices"
+    },
+    "data_modeling": {
+      "1": "Names a database with no workload justification",
+      "3": "Justifies the storage choice by access pattern; proposes a sane key/partition scheme",
+      "5": "Justifies storage and partitioning against the workload; handles indexing and hot-key risks unprompted"
+    },
+    "scalability_reasoning": {
+      "1": "No capacity numbers; ignores failure modes",
+      "3": "Estimates load; defends one scale path; responds to a basic failure scenario",
+      "5": "Reasons about bottlenecks with numbers; volunteers single points of failure; survives multi-region drills"
+    },
+    "trade_off_articulation": {
+      "1": "Asserts choices ('we'll use X') with no costs or alternatives",
+      "3": "States costs and alternatives when asked",
+      "5": "Prices every major choice unprompted — articulated, not asserted"
+    }
+  },
   "reference_sources": [
     {
       "name": "Hello Interview - Design a URL Shortener Like Bitly",
