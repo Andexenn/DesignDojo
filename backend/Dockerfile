@@ -1,24 +1,48 @@
-FROM python:3.11-slim
+# ------------------------------------------------------------------------------
+# Stage 1: Build dependencies in an isolated builder environment
+# ------------------------------------------------------------------------------
+FROM python:3.11-slim AS builder
 
-WORKDIR /app
+WORKDIR /build
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
-    curl \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy backend requirements and install
-COPY backend/requirements.txt requirements.txt
-RUN pip install --no-cache-dir -r requirements.txt
+COPY backend/requirements.txt .
+RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
 
-# Copy backend application and shared data directory
-COPY backend/app/ ./app/
-COPY data/ ./data/
+# ------------------------------------------------------------------------------
+# Stage 2: Minimal runtime image without compilers or build artifacts
+# ------------------------------------------------------------------------------
+FROM python:3.11-slim AS runtime
 
-# Default port (Render overrides PORT at runtime)
+WORKDIR /app
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PATH="/install/bin:$PATH" \
+    PYTHONPATH="/install/lib/python3.11/site-packages:$PYTHONPATH"
+
+# Install curl strictly for container health check probes and create non-root user
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd -m -u 1000 appuser
+
+# Copy installed Python packages from builder stage
+COPY --from=builder /install /install
+
+# Copy backend application and shared problem dataset
+COPY --chown=appuser:appuser backend/app/ ./app/
+COPY --chown=appuser:appuser data/ ./data/
+
+# Switch to non-root user for security hardening
+USER appuser
+
 ENV PORT=8000
 EXPOSE 8000
 
