@@ -116,8 +116,38 @@ def cmd_interview(args: argparse.Namespace) -> None:
     cli_loop.main()
 
 
+def cmd_web(args: argparse.Namespace) -> None:
+    """Starts the web interface and automatically launches the browser."""
+    import threading
+    import time
+    import webbrowser
+
+    import uvicorn
+
+    host = getattr(args, "host", "127.0.0.1")
+    port = getattr(args, "port", 8000)
+    no_browser = getattr(args, "no_browser", False)
+
+    url_host = "localhost" if host in ("0.0.0.0", "127.0.0.1") else host
+    url = f"http://{url_host}:{port}"
+
+    print("\n🥋 \033[1mDesignDojo — AI System Design Interview Arena\033[0m")
+    print(f"🚀 Serving web app on \033[4m{url}\033[0m")
+
+    if not no_browser:
+        def open_browser() -> None:
+            time.sleep(1.2)
+            print(f"🌐 Opening web browser at {url}...")
+            webbrowser.open(url)
+
+        threading.Thread(target=open_browser, daemon=True).start()
+
+    print("🥋 Press \033[1mCtrl+C\033[0m to stop the server.\n")
+    uvicorn.run("app.main:app", host=host, port=port, log_level="info")
+
+
 def cmd_serve(args: argparse.Namespace) -> None:
-    """Starts the FastAPI backend server."""
+    """Starts the FastAPI backend server (headless API mode)."""
     import uvicorn
 
     print(f"\n🥋 Starting DesignDojo API server on {args.host}:{args.port}...")
@@ -130,6 +160,15 @@ def main() -> None:
         description="DesignDojo 🥋 — Multi-Agent System Design Interview Panel",
     )
     subparsers = parser.add_subparsers(dest="command", help="Available subcommands")
+
+    # `designdojo web [--port 8000] [--no-browser]`
+    p_web = subparsers.add_parser("web", help="Launch in-browser chat arena (default)")
+    p_web.add_argument("--host", default="127.0.0.1", help="Host interface (default: 127.0.0.1)")
+    p_web.add_argument("--port", type=int, default=8000, help="Port to bind (default: 8000)")
+    p_web.add_argument(
+        "--no-browser", action="store_true", help="Do not automatically open browser"
+    )
+    p_web.set_defaults(func=cmd_web)
 
     # `designdojo interview [problem]`
     p_interview = subparsers.add_parser("interview", help="Start terminal sparring kata")
@@ -150,7 +189,7 @@ def main() -> None:
     p_probs.set_defaults(func=cmd_problems)
 
     # `designdojo serve`
-    p_serve = subparsers.add_parser("serve", help="Run FastAPI backend service")
+    p_serve = subparsers.add_parser("serve", help="Run FastAPI backend service (headless)")
     p_serve.add_argument("--host", default="0.0.0.0", help="Host interface")
     p_serve.add_argument("--port", type=int, default=8000, help="Port to bind")
     p_serve.add_argument("--reload", action="store_true", help="Enable live auto-reload")
@@ -158,8 +197,12 @@ def main() -> None:
 
     args = parser.parse_args()
     if not args.command:
-        parser.print_help()
-        sys.exit(0)
+        # Default behavior: launch the web UI and open browser!
+        args.host = "127.0.0.1"
+        args.port = 8000
+        args.no_browser = False
+        cmd_web(args)
+        return
 
     args.func(args)
 

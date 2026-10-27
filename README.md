@@ -92,36 +92,48 @@ DesignDojo/
 
 ## 🚀 Quickstart
 
-### 1. Install & Run via uv or pip
-DesignDojo is packaged as a standalone Python CLI and SDK:
+### 1. Install & Launch (Web Browser Experience)
+DesignDojo is packaged as a standalone Python distribution. When installed via `pip` or `uv`, running `designdojo` launches the local server and **automatically opens your web browser** into the interactive Tatami sparring arena:
 
 ```bash
-# Run directly without manual git clone or environment setup:
-uv tool run designdojo interview url-shortener
+# Run directly without cloning or Node.js:
+uv tool run designdojo
 
-# Or install globally with pip / uv:
+# Or install globally:
 pip install designdojo
-# or: uv tool install designdojo
+# Then simply run:
+designdojo
 ```
 
-#### Choose Provider & Configure Key (BYOK)
-Users can choose their preferred provider independently:
+🌐 **Your browser opens automatically at `http://localhost:8000`** — featuring:
+* **Interactive Multi-Agent Arena:** Real-time chat with the Requirements Analyst, Moderator, Data Architect, Scalability Skeptic, and Hiring Manager.
+* **Kata Switcher:** Jump between White/Yellow, Green, and Blue Belt katas with one click.
+* **Live Whiteboard Scratchpad:** Draft ASCII architecture diagrams, API contracts, and schema designs that agents inspect during answers.
+* **BYOK Settings in Browser:** Configure your API key & LLM provider directly in the web UI.
+
+---
+
+### 2. Choose Provider & Configure Key (BYOK)
+Users can configure their AI provider directly via the web UI Settings modal, or through the CLI:
 ```bash
 designdojo config
 # Select provider:
-# [1] Anthropic (Claude 3.5 Sonnet / Haiku)
-# [2] OpenAI (GPT-4o / 4o-mini)
-# [3] Google Gemini (1.5 Pro / Flash)
-# [4] Groq (LPU Ultra-fast Llama 3.3)
-# [5] OpenRouter (Unified multi-model wallet)
-# [6] Ollama (Local & 100% free — e.g., Qwen 2.5 7B, Llama 3.1 8B)
+# [1] OpenRouter (Default — Unified multi-model wallet)
+# [2] Anthropic (Claude 3.5 Sonnet / Haiku)
+# [3] OpenAI (GPT-4o / GPT-4o-mini)
+# [4] Google Gemini (1.5 Pro / Flash)
+# [5] Groq (LPU Ultra-fast Llama 3.3)
+# [6] Ollama (100% Free & Local — e.g. Qwen 2.5 7B, Llama 3.1 8B)
 ```
 
-#### Available CLI Commands
+---
+
+### 3. Available CLI Commands
+* `designdojo` (or `designdojo web [--port 8000] [--no-browser]`) — Starts the single-port server and automatically opens the interactive web app in your browser (default).
 * `designdojo interview [problem_id]` — Starts an interactive terminal interview kata with the AI panel.
-* `designdojo serve [--port 8000]` — Launches the FastAPI backend and web server.
-* `designdojo problems` — Lists canonical benchmark problems and their belt levels.
-* `designdojo eval` — Executes the 17-case behavioral regression suite.
+* `designdojo config` — Interactively configures LLM provider credentials and model choices.
+* `designdojo problems` — Lists canonical benchmark problem katas and their belt levels.
+* `designdojo serve [--host 0.0.0.0] [--port 8000]` — Runs the FastAPI backend in headless service mode (e.g., Docker / Kubernetes).
 
 ---
 

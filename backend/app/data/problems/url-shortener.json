@@ -1,0 +1,114 @@
+{
+  "id": "url-shortener",
+  "title": "Design a URL Shortener (TinyURL / Bitly)",
+  "belt": "white",
+  "difficulty": "beginner",
+  "prompt": "Design a URL shortener service like TinyURL or Bitly. Users submit a long URL and receive a short code; visiting the short URL redirects to the original destination.",
+  "seed_requirements": {
+    "scale": "~100M new URLs/month, 10:1 read-to-write",
+    "latency": "redirects must be < 100ms p99",
+    "durability": "shortened links effectively never die (10+ year retention)",
+    "functional": [
+      "shorten a long URL into a unique short code",
+      "redirect short codes to the original URL",
+      "optional custom aliases",
+      "optional link expiry",
+      "basic click analytics"
+    ]
+  },
+  "scale_facts": [
+    "100M new URLs/month = ~40 writes/sec average; plan for 2-4x peak (~80-160 writes/sec).",
+    "10:1 read-to-write = ~400 redirects/sec average, ~1-1.6K/sec at peak.",
+    "Storage: a record (short code + long URL + metadata) is ~100-500 bytes. At 100M/month and 500B each, growth is ~50GB/month, ~600GB/year.",
+    "Key space: base62 with 7 characters = 62^7 = ~3.5 trillion codes — decades of runway at 1.2B URLs/year.",
+    "Latency anchors (Hello Interview, Numbers to Know, 2026): sub-1ms intra-AZ, 1-2ms cross-AZ, 50-150ms cross-region. A cached redirect well under 100ms p99 is achievable; uncached DB lookups are where p99 dies.",
+    "This is the canonical first case study in Alex Xu's System Design Interview Vol 1 — interviewers expect the 301/302 and key-generation discussions to be crisp."
+  ],
+  "expected_components": [
+    "Load Balancer",
+    "API Gateway",
+    "Key Generation Service",
+    "Base62 Encoding",
+    "Cache Layer (Redis/Memcached)",
+    "Relational or KV Store (Postgres / DynamoDB / Cassandra)",
+    "301 vs 302 redirect decision",
+    "Rate Limiter"
+  ],
+  "common_pitfalls": [
+    "Naive central counter for ID generation — single point of failure plus enumerable codes",
+    "Forgetting the 301 vs 302 trade-off (301 gets cached by browsers, killing click analytics)",
+    "No caching layer for a heavily read-biased workload",
+    "Hash-of-URL key generation without collision handling",
+    "Sharding by short code without discussing hot partitions on viral links"
+  ],
+  "question_bank": {
+    "requirements_analyst": [
+      "Before we pick storage: what's your expected write volume, and is this read-heavy or write-heavy?",
+      "Do short links ever expire, or are they effectively permanent? Retention changes the storage math.",
+      "Do you need custom aliases? What does that do to your key space and collision handling?",
+      "Is analytics in scope for v1 — click counts, referrer, geo — or just the redirect?"
+    ],
+    "data_architect": [
+      "A relational DB gives you ACID. Do you actually need transactions for a code-to-URL mapping? What do you lose with a KV store, and what do you gain?",
+      "Walk me through the data model. What is the primary key — and why the short code as partition key?",
+      "Compare key generation strategies: central auto-increment vs pre-allocated ID ranges vs hash-with-collision-check. Which do you pick and why?",
+      "If you shard, what is the partition key — and how do you avoid a hot partition on a viral link?",
+      "301 or 302? One of them makes your analytics quietly wrong. Which, and why?"
+    ],
+    "scalability_skeptic": [
+      "What happens at 100x traffic? What breaks first: the key service, the DB, or the cache?",
+      "Your key-generation node just died. Walk me through what happens. Do writes stop?",
+      "10:1 read bias — what's your caching strategy, your eviction policy, and what happens on a cache stampede over one viral link?",
+      "US-East just died. What does the user see? Is multi-region active-active worth it for a redirect service?",
+      "Do you cache negative lookups (expired or never-existing codes)? If not, what happens under a scanner hammering random codes?"
+    ],
+    "hiring_manager": [
+      "Did the candidate volunteer the read/write ratio before choosing storage, or wait to be asked?",
+      "Did they articulate the ACID trade-off — 'I lose relational queries, I gain latency and simple sharding' — or just assert 'DynamoDB scales'?",
+      "Did they spot the key-generation SPOF themselves, or only after the Skeptic pushed?",
+      "Under the outage simulation: panicked redesign, or a structured walk-through of failure semantics?"
+    ]
+  },
+  "rubric": {
+    "requirements_gathering": 20,
+    "data_modeling": 25,
+    "scalability_reasoning": 30,
+    "trade_off_articulation": 25
+  },
+  "rubric_anchors": {
+    "requirements_gathering": {
+      "1": "Accepts the problem as given; no scale numbers, no non-functional requirements",
+      "3": "States core functional and non-functional requirements; agrees scale numbers when prompted",
+      "5": "Volunteers requirements with concrete numbers and uses them to drive design choices"
+    },
+    "data_modeling": {
+      "1": "Names a database with no workload justification",
+      "3": "Justifies the storage choice by access pattern; proposes a sane key/partition scheme",
+      "5": "Justifies storage and partitioning against the workload; handles indexing and hot-key risks unprompted"
+    },
+    "scalability_reasoning": {
+      "1": "No capacity numbers; ignores failure modes",
+      "3": "Estimates load; defends one scale path; responds to a basic failure scenario",
+      "5": "Reasons about bottlenecks with numbers; volunteers single points of failure; survives multi-region drills"
+    },
+    "trade_off_articulation": {
+      "1": "Asserts choices ('we'll use X') with no costs or alternatives",
+      "3": "States costs and alternatives when asked",
+      "5": "Prices every major choice unprompted — articulated, not asserted"
+    }
+  },
+  "reference_sources": [
+    {
+      "name": "Hello Interview - Design a URL Shortener Like Bitly",
+      "url": "https://www.hellointerview.com/learn/system-design/problem-breakdowns/bitly"
+    },
+    {
+      "name": "System Design Primer (donnemartin) - worked solutions",
+      "url": "https://github.com/donnemartin/system-design-primer"
+    },
+    {
+      "name": "Hello Interview - Numbers to Know (modern hardware reference)",
+      "url": "https://www.hellointerview.com/learn/system-design/core-concepts/numbers-to-know"
+    }
+  ]
+}

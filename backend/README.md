@@ -1,0 +1,192 @@
+# DesignDojo 🥋
+
+> **The AI System Design Interview Panel that Fights Back.**  
+> A 5-agent panel simulating a rigorous FAANG-style system design interview with opinionated specialists, live whiteboard stress-testing, and an evidence-backed belt ranking.
+
+---
+
+## 🌟 Overview
+
+Most AI interview tools act as compliant chatbots that shower users with generic praise. **DesignDojo** breaks that mold:
+* **Packaged CLI & SDK (`pip` / `uv`):** Shipped as an installable Python package. Zero clone friction: launch terminal sparring katas or local web servers instantly via `uv tool run designdojo` or `pip install designdojo`.
+* **Multi-Provider BYOK Engine:** Candidates choose their LLM provider independently — **Anthropic** (Claude 3.5 Sonnet/Haiku), **OpenAI** (GPT-4o/mini), **Google Gemini** (1.5 Pro/Flash), **Groq** (LPU Llama 3.3), **OpenRouter**, or **Ollama** (100% private, free local execution on 10GB machines with Qwen 2.5 7B).
+* **Opinionated Multi-Agent Panel:** Five personas (Moderator, Requirements Analyst, Data Architect, Scalability Skeptic, and Hiring Manager) collaborate and disagree in a shared interview state.
+* **Stage-Gated State Machine:** Enforces interview milestones (`CLARIFYING` → `HIGH_LEVEL` → `DEEP_DIVE` → `WRAP_UP`). Candidates cannot bypass requirements into databases without meeting explicit exit criteria.
+* **System One Decision Engine:** Integrates **Jev** (TypeSafe AI's sub-500ms, non-autoregressive decision model) to handle per-turn routing, gate exits, and guardrail enforcement, with Claude Haiku as a warmed fallback.
+* **Living Architecture Graph & Attack Flash:** Auto-generates a dynamic component diagram that visibly flashes when the Skeptic attacks failure modes.
+* **Voice Dictation & Text Input:** Browser-native Web Speech API allows hands-free speech-to-text dictation directly into the chat input, seamlessly integrated alongside `@mentions` and keyboard input.
+* **Countable Eval Discipline:** 17-case frozen behavioral regression suite evaluated with binary assertions by an LLM-as-a-judge, backed by an isolated dev layer and human calibration.
+
+---
+
+## 🏗️ The Agent Panel
+
+```mermaid
+graph TD
+    User([Candidate]) <--> Moderator[🥋 Moderator<br/>Routing & Stage Gates<br/>Jev / Haiku]
+    Moderator --> Analyst[📋 Requirements Analyst<br/>Probes scale & constraints]
+    Moderator --> Architect[🏛️ Data Architect<br/>Data models & consistency]
+    Moderator --> Skeptic[⚡ Scalability Skeptic<br/>Attacks SPOFs & failure modes]
+    Moderator --> HM[👔 Hiring Manager<br/>Evidence quotes & scorecard]
+```
+
+| Agent | Role | Style & Personality |
+|---|---|---|
+| **Moderator** | Floor controller & gatekeeper | Firm, neutral referee. Enforces the one-agent-per-turn rule, handles `@mentions`, and triggers stage promotions. |
+| **Requirements Analyst** | Clarifying stage lead | Socratic, numeric, stubborn. Rejects hand-wavy assumptions and insists on concrete numbers (QPS, storage, latency). |
+| **Data Architect** | High-level & deep dive | Pragmatic, opinionated. Challenges candidates on storage engines, partition keys, caching, and trade-offs. |
+| **Scalability Skeptic** | Stress-tester & adversary | Sharp, direct. Simulates catastrophic failures (e.g., kills US-East, injects 100x traffic burst, forces split-brain). |
+| **Hiring Manager** | Rubric evaluator | Objective, calibrating. Collects verbatim quotes across turns and issues a scorecard with a belt rank. |
+
+---
+
+## 🥋 Belt Progression System
+
+The panel awards five belt rankings based on composite scores across four weighted rubric dimensions: **Requirements Gathering (20%)**, **Data Modeling (25%)**, **Scalability Reasoning (30%)**, and **Trade-Off Articulation (25%)**:
+
+| Belt | Score Range | Seniority Benchmark | Benchmark Arena / Kata |
+|---|---|---|---|
+| **White Belt** ⚪ (白帯) | $< 60\%$ | Intern / Foundation | Baseline Diagnostic (Needs guided scope & fundamentals) |
+| **Yellow Belt** 🟡 (黄帯) | $60\% - 74\%$ | Junior Engineer (L3) | [Design a URL Shortener](file:///data/problems/url-shortener.json) (White Belt Kata) |
+| **Green Belt** 🟢 (緑帯) | $75\% - 84\%$ | Mid-Level Engineer (L4) | [Design a Notification Service](file:///data/problems/notification-service.json) (Green Belt Kata) |
+| **Blue Belt** 🔵 (青帯) | $85\% - 94\%$ | Senior / Staff (L5) | [Design a Twitter-Scale News Feed](file:///data/problems/news-feed.json) (Blue Belt Kata) |
+| **Black Belt** ⚫ (黒帯) | $\ge 95\%$ | Principal / Master (L6+) | Full Sparring Run (Survives multi-region failover & chaos drills) |
+
+---
+
+## 📁 Repository Structure
+
+```text
+DesignDojo/
+├── docs/                           # Architecture, specifications, and methodologies
+│   ├── DesignDojo-Description.md   # Core design specification, personas & win tier
+│   ├── DesignDojo-Build-Plan.md    # 6-week roadmap, descope ladder, risk matrix & budget
+│   ├── GRADING.md                  # LLM-as-judge contract, binary assertions & runner loop
+│   └── DEV-SET.md                  # Dev calibration layer (L1 Dev / L2 Frozen / L3 Held-out)
+│
+├── data/
+│   ├── problems/                   # Problem configurations with question banks & scale facts
+│   │   ├── url-shortener.json      # White belt problem definition
+│   │   ├── notification-service.json # Green belt problem definition
+│   │   └── news-feed.json          # Blue belt problem definition
+│   └── fixtures/                   # Pre-seeded InterviewState snapshots
+│       └── states.json             # Snapshots for testing mid-flight interview states
+│
+├── evals/                          # Evaluation suites & playtest calibration
+│   ├── evals.yaml                  # Frozen 17-case behavioral regression suite (L2)
+│   ├── dev_evals.yaml              # Scratch dev test cases for prompt tuning (L1)
+│   └── transcripts/                # Playtest transcript repository & protocol
+│       └── README.md               # JSONL schema, persona guidelines & 24h reading protocol
+│
+├── calibration/                    # Human-in-the-loop anchor worksheets
+│   └── CALIBRATION.md              # Worksheet A (judge agreement) & Worksheet B (scorecard audit)
+│
+├── scripts/                        # Automation & testing utilities
+│   └── validate_data.py            # Dataset and cross-reference validation tool
+│
+├── .gitignore                      # Git ignore rules for Python, Node, Vite/Next.js, and env
+└── README.md                       # Project entry point & overview
+```
+
+---
+
+## 🚀 Quickstart
+
+### 1. Install & Launch (Web Browser Experience)
+DesignDojo is packaged as a standalone Python distribution. When installed via `pip` or `uv`, running `designdojo` launches the local server and **automatically opens your web browser** into the interactive Tatami sparring arena:
+
+```bash
+# Run directly without cloning or Node.js:
+uv tool run designdojo
+
+# Or install globally:
+pip install designdojo
+# Then simply run:
+designdojo
+```
+
+🌐 **Your browser opens automatically at `http://localhost:8000`** — featuring:
+* **Interactive Multi-Agent Arena:** Real-time chat with the Requirements Analyst, Moderator, Data Architect, Scalability Skeptic, and Hiring Manager.
+* **Kata Switcher:** Jump between White/Yellow, Green, and Blue Belt katas with one click.
+* **Live Whiteboard Scratchpad:** Draft ASCII architecture diagrams, API contracts, and schema designs that agents inspect during answers.
+* **BYOK Settings in Browser:** Configure your API key & LLM provider directly in the web UI.
+
+---
+
+### 2. Choose Provider & Configure Key (BYOK)
+Users can configure their AI provider directly via the web UI Settings modal, or through the CLI:
+```bash
+designdojo config
+# Select provider:
+# [1] OpenRouter (Default — Unified multi-model wallet)
+# [2] Anthropic (Claude 3.5 Sonnet / Haiku)
+# [3] OpenAI (GPT-4o / GPT-4o-mini)
+# [4] Google Gemini (1.5 Pro / Flash)
+# [5] Groq (LPU Ultra-fast Llama 3.3)
+# [6] Ollama (100% Free & Local — e.g. Qwen 2.5 7B, Llama 3.1 8B)
+```
+
+---
+
+### 3. Available CLI Commands
+* `designdojo` (or `designdojo web [--port 8000] [--no-browser]`) — Starts the single-port server and automatically opens the interactive web app in your browser (default).
+* `designdojo interview [problem_id]` — Starts an interactive terminal interview kata with the AI panel.
+* `designdojo config` — Interactively configures LLM provider credentials and model choices.
+* `designdojo problems` — Lists canonical benchmark problem katas and their belt levels.
+* `designdojo serve [--host 0.0.0.0] [--port 8000]` — Runs the FastAPI backend in headless service mode (e.g., Docker / Kubernetes).
+
+---
+
+### 2. Validate Datasets & Eval Suites (Repo Mode)
+Ensure all problem definitions, test fixtures, and YAML evaluation cases are structurally consistent and valid:
+
+```bash
+python scripts/validate_data.py
+```
+
+Expected output:
+```text
+============================================================
+DesignDojo - Dataset & Eval Suite Validation
+============================================================
+--> Checking problem configs in data/problems/...
+    Loaded 3 problem configs: ['news-feed', 'notification-service', 'url-shortener']
+--> Checking state fixtures in data/fixtures/states.json...
+    Loaded 5 fixtures: ['state_fresh_start', 'state_mid_clarifying', 'state_requirements_complete', 'state_deep_dive', 'state_wrap_ready']
+--> Checking Frozen Eval Suite in evals/evals.yaml...
+    Loaded 17 cases in Frozen Eval Suite
+--> Checking Dev Scratch Suite in evals/dev_evals.yaml...
+    Loaded 6 cases in Dev Scratch Suite
+------------------------------------------------------------
+SUCCESS: All datasets, fixtures, and eval suites are consistent and valid!
+Summary: 3 problems | 5 fixtures | 17 frozen cases | 6 dev cases
+============================================================
+```
+
+### 2. Inspect Problem Configs
+Problem files located in [`data/problems/`](file:///data/problems/) include comprehensive domain knowledge:
+* `seed_requirements`: Initial scale, latency, durability, and functional requirements.
+* `scale_facts`: Real-world numerical anchors (e.g., Hello Interview 2026 numbers, Discord Cassandra lessons).
+* `expected_components` & `common_pitfalls`: Core architectural criteria for each challenge.
+* `question_bank`: Specific probing questions for the Analyst, Architect, and Skeptic personas.
+
+---
+
+## 🎯 The Three-Layer Calibration Strategy
+
+To prevent overfitting prompts to the test suite, DesignDojo implements a 3-layer data partition:
+1. **L1 — Dev Layer (`evals/dev_evals.yaml` & `evals/transcripts/`):** Scratch cases and annotated playtest logs used to iterate prompts and guardrails.
+2. **L2 — Frozen Suite (`evals/evals.yaml`):** The 17-case regression suite locked for benchmark reporting.
+3. **L3 — Held-Out Set (`docs/DEV-SET.md` Layer 3):** 5 blind cases written independently to verify true generalization before final submission.
+
+---
+
+## 📜 Build Plan & Descope Ladder
+
+Designed for sustainable execution across 6 weeks with a formal **descope ladder** to guarantee an on-time demo:
+* **Rung 0:** Win Tier B (Spline 3D lobby, belt record wall) — *Saves ~15–17 hrs, zero damage*.
+* **Rung 0.5:** Jev decision layer — Flip `use_jev_moderator` off; reverts to Haiku fallback — *Saves ~5 hrs, zero damage*.
+* **Rung 1:** News-feed problem — Demo 2 problems (White & Green belts) — *Saves ~6–8 hrs*.
+* **Rung 2:** Session resume demo — *Saves ~4 hrs*.
+* **Rung 3:** Eval suite 17 → 12 cases — *Saves ~6–8 hrs*.
+* **Never Cut:** 5 agents, eval suite existence, evidence-based scorecard, deployed URL, SSE streaming.

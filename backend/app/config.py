@@ -1,4 +1,21 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def _load_user_config() -> dict[str, Any]:
+    config_file = Path.home() / ".designdojo" / "config.json"
+    if config_file.exists():
+        try:
+            with open(config_file, encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            return {}
+    return {}
 
 
 class Settings(BaseSettings):
@@ -7,6 +24,11 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
     )
+
+    def __init__(self, **values: Any) -> None:
+        user_cfg = _load_user_config()
+        merged = {**user_cfg, **values}
+        super().__init__(**merged)
 
     # API Keys & Providers
     # Options: "auto", "anthropic", "openai", "openrouter", "gemini", "ollama", "mock"

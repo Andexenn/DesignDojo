@@ -6,6 +6,7 @@ from typing import Any
 
 # Resolve data path whether executing from repo root or backend directory
 POSSIBLE_DATA_DIRS = [
+    Path(__file__).resolve().parent.parent / "data" / "problems",
     Path.cwd() / "data" / "problems",
     Path.cwd().parent / "data" / "problems",
     Path(__file__).resolve().parent.parent.parent.parent / "data" / "problems",

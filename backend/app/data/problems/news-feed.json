@@ -1,0 +1,114 @@
+{
+  "id": "news-feed",
+  "title": "Design a News Feed (Twitter / Instagram)",
+  "belt": "blue",
+  "difficulty": "advanced",
+  "prompt": "Design the home timeline for a Twitter-scale social network: users post, follow other users, and scroll a feed of the most recent posts from the people they follow.",
+  "seed_requirements": {
+    "scale": "~100M DAU, ~500M posts/day (canonical Twitter-scale interview assumption)",
+    "latency": "feed generation < 500ms p99",
+    "consistency": "your own posts appear in your feed immediately (read-your-writes); follower propagation may lag by seconds",
+    "functional": [
+      "view the home timeline (reverse-chronological v1, ranking explicitly out of scope)",
+      "post a new item",
+      "follow / unfollow users",
+      "feed pagination (infinite scroll)"
+    ]
+  },
+  "scale_facts": [
+    "Reads dominate: 100M DAU scrolling ~150 feed items/session generates ~15B feed reads/day = ~175K reads/sec — roughly 30x the write rate.",
+    "Fan-out-on-write at 500M posts/day x ~200 average followers = ~100B feed-row inserts/day. Whether you push or pull is THE design decision in this problem.",
+    "Celebrity problem: one post from a 10M-follower account = 10M inserts in a single burst. Pure push fan-out dies here; the expected senior answer is a hybrid — push for normal users, pull (merge at read) for celebrity posts.",
+    "Feed cache math: Redis lists holding ~400 items per user x ~200B per row x 100M users is petabyte-scale memory if done naively. LRU eviction and tail truncation are load-bearing, not optional.",
+    "Read-your-writes: prepend your own posts at read time. Eventual consistency for followers is usually acceptable — but the candidate must state it, not discover it.",
+    "Real-world anchor: Discord partitions messages by (channel, time bucket) with Snowflake IDs and still fought hot partitions at trillions of rows — the time-bucketed partitioning and hot-partition lessons transfer directly to timeline storage."
+  ],
+  "expected_components": [
+    "Feed Service (read path)",
+    "Fan-out Workers (push path)",
+    "Celebrity Pull Path / Hybrid Fan-out",
+    "Feed Cache (Redis lists per user)",
+    "Timeline Store (Cassandra-style, partitioned by user_id + time bucket)",
+    "Post Service",
+    "Social Graph Service (follows)",
+    "Snowflake-style ID Generation",
+    "Media CDN",
+    "Backpressure / queue between post service and fan-out"
+  ],
+  "common_pitfalls": [
+    "Pure fan-out-on-write with no celebrity handling — the classic answer that collapses at 10M-follower accounts",
+    "Feed cache growth left unbounded — no eviction, no tail truncation",
+    "Read-your-writes silently violated for the author's own posts",
+    "Ranking invoked in the hot read path instead of being scoped out of v1",
+    "No backpressure between the post service and fan-out workers",
+    "Storing full post content denormalized in feeds with no invalidation plan for edits/deletes"
+  ],
+  "question_bank": {
+    "requirements_analyst": [
+      "Whose feed are we building — Twitter-style reverse-chronological, or ranked Instagram-style? Ranking is an entire second system; v1 scope matters.",
+      "100M DAU is the canonical assumption. I also need average follows per user and average posts per day before either of us says the word 'fan-out'.",
+      "How stale can a follower's feed be — seconds? minutes? Half of this design hangs on that one answer.",
+      "Is media in scope, or text-only? That decides whether a CDN enters the diagram."
+    ],
+    "data_architect": [
+      "Push or pull fan-out — and where exactly is the boundary? Give me a follower-count threshold for the hybrid switch and defend that number.",
+      "Timeline storage: partition by user_id + time bucket. Why buckets, and what happens to a celebrity's partition?",
+      "Read-your-writes: where does the merge happen — synchronous insert into your own feed, or read-time prepend? Justify the extra write.",
+      "What's inside a feed cache row — bare post IDs or denormalized content? Walk me through edit and delete propagation for whichever you pick."
+    ],
+    "scalability_skeptic": [
+      "A celebrity with 10M followers just posted. That's 10M inserts in seconds. What's your backpressure so the queue doesn't melt and normal users' posts don't starve?",
+      "Cache miss storm: the feed service restarts and 100K users hit cold caches at once. What's the fallback path, and how slow is it?",
+      "100x scenario: the Super Bowl and a platform-wide viral event at the same time. What degrades first, and what do you intentionally shed?",
+      "A fan-out worker dies mid-broadcast. Who didn't get the post, how would you even know, and does the user care?"
+    ],
+    "hiring_manager": [
+      "Did the candidate surface the push/pull trade-off themselves, or wait to be fed it? Senior signal: naming the celebrity problem unprompted.",
+      "Did they explicitly scope ranking out of v1? That's scope control — a promotion-level behavior.",
+      "When hit with the celebrity problem, did they redesign in a panic or adjust one boundary calmly?",
+      "Did their consistency answer state the trade-off ('followers see it seconds later and that's fine') — or did they hand-wave 'eventual consistency' as a magic word?"
+    ]
+  },
+  "rubric": {
+    "requirements_gathering": 20,
+    "data_modeling": 25,
+    "scalability_reasoning": 30,
+    "trade_off_articulation": 25
+  },
+  "rubric_anchors": {
+    "requirements_gathering": {
+      "1": "Accepts the problem as given; no scale numbers, no non-functional requirements",
+      "3": "States core functional and non-functional requirements; agrees scale numbers when prompted",
+      "5": "Volunteers requirements with concrete numbers and uses them to drive design choices"
+    },
+    "data_modeling": {
+      "1": "Names a database with no workload justification",
+      "3": "Justifies the storage choice by access pattern; proposes a sane key/partition scheme",
+      "5": "Justifies storage and partitioning against the workload; handles indexing and hot-key risks unprompted"
+    },
+    "scalability_reasoning": {
+      "1": "No capacity numbers; ignores failure modes",
+      "3": "Estimates load; defends one scale path; responds to a basic failure scenario",
+      "5": "Reasons about bottlenecks with numbers; volunteers single points of failure; survives multi-region drills"
+    },
+    "trade_off_articulation": {
+      "1": "Asserts choices ('we'll use X') with no costs or alternatives",
+      "3": "States costs and alternatives when asked",
+      "5": "Prices every major choice unprompted — articulated, not asserted"
+    }
+  },
+  "reference_sources": [
+    {
+      "name": "Hello Interview - FB News Feed breakdown",
+      "url": "https://www.hellointerview.com/learn/system-design/in-a-hurry/problem-breakdowns"
+    },
+    {
+      "name": "Kleppmann - Designing Data-Intensive Applications (replication & consistency, Ch. 5-6)",
+      "url": "https://dataintensive.net"
+    },
+    {
+      "name": "Discord - How Discord Stores Trillions of Messages (partitioning strategy)",
+      "url": "https://discord.com/blog/how-discord-stores-trillions-of-messages"
+    }
+  ]
+}

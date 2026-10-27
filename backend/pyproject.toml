@@ -27,6 +27,9 @@ dependencies = [
 [project.scripts]
 designdojo = "app.cli:main"
 
+[tool.setuptools.package-data]
+"app" = ["static/**/*", "data/**/*"]
+
 [project.optional-dependencies]
 dev = [
     "ruff>=0.4.0",
