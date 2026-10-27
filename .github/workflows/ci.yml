@@ -76,16 +76,13 @@ jobs:
           npm run build
 
   build-and-push-docker:
-    name: Build & Push Docker Image (GHCR)
+    name: Build & Push Docker Image (Native ARM64 Runner)
     needs: [validate-data, backend-check, frontend-check]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     if: github.event_name == 'push'
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
-      - name: Set up QEMU for multi-arch build
-        uses: docker/setup-qemu-action@v3
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -107,12 +104,11 @@ jobs:
             type=sha,prefix=sha-
             type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
 
-      - name: Build and push Docker image (Multi-arch)
+      - name: Build and push native ARM64 Docker image
         uses: docker/build-push-action@v5
         with:
           context: .
           file: ./backend/Dockerfile
-          platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
