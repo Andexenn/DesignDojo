@@ -53,8 +53,7 @@ def test_interview_lifecycle_and_checkpointer():
 
     # 3. Submit a user turn
     turn_msg = (
-        "We expect 100M URLs per month with a 10:1 read/write ratio. "
-        "Let's use Redis for caching."
+        "We expect 100M URLs per month with a 10:1 read/write ratio. Let's use Redis for caching."
     )
     turn_resp = client.post(
         "/interview/turn",

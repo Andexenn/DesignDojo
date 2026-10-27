@@ -35,9 +35,7 @@ class ProblemLoader:
 
         if not problem_file.exists():
             available = [p.stem for p in problems_dir.glob("*.json")]
-            raise ValueError(
-                f"Problem '{problem_id}' not found. Available problems: {available}"
-            )
+            raise ValueError(f"Problem '{problem_id}' not found. Available problems: {available}")
 
         with open(problem_file, encoding="utf-8") as f:
             data = json.load(f)

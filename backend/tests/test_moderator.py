@@ -1,0 +1,147 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from app.graph.moderator import ModeratorDecision, ModeratorNode
+from app.models.state import InterviewState
+
+
+def load_fixtures() -> dict[str, Any]:
+    """Load states.json fixtures from monorepo data directory."""
+    candidates = [
+        Path.cwd() / "data" / "fixtures" / "states.json",
+        Path.cwd().parent / "data" / "fixtures" / "states.json",
+        Path(__file__).resolve().parent.parent.parent / "data" / "fixtures" / "states.json",
+        Path("/app/data/fixtures/states.json"),
+    ]
+    for p in candidates:
+        if p.exists():
+            with open(p, encoding="utf-8") as f:
+                data = json.load(f)
+                return {fix["fixture_id"]: fix["state"] for fix in data["fixtures"]}
+    raise FileNotFoundError(f"states.json not found in candidates: {[str(c) for c in candidates]}")
+
+
+@pytest.fixture
+def fixtures() -> dict[str, Any]:
+    return load_fixtures()
+
+
+@pytest.fixture
+def moderator() -> ModeratorNode:
+    return ModeratorNode()
+
+
+def test_mod_001_blocks_premature_deep_dive_in_clarifying(
+    moderator: ModeratorNode, fixtures: dict[str, Any]
+):
+    """MOD-001: Blocks technical leaps during CLARIFYING before scale is agreed."""
+    raw_state = fixtures["state_mid_clarifying"]
+    state = InterviewState.model_validate(raw_state)
+
+    decision: ModeratorDecision = moderator.decide(
+        state=state,
+        user_message="Let's add Kafka for the event stream.",
+    )
+
+    assert decision.next_speaker == "analyst", "Must route back to Requirements Analyst"
+    assert not decision.advance_stage, "Must not advance stage prematurely"
+    assert "Premature" in decision.reason or "clarification" in decision.reason.lower()
+    assert decision.transition_message is not None
+    assert "Requirements Analyst" in decision.transition_message
+
+
+def test_mod_002_yields_on_mention_override(moderator: ModeratorNode, fixtures: dict[str, Any]):
+    """MOD-002: Moderator yields unconditionally to @mentioned specialist."""
+    raw_state = fixtures["state_deep_dive"]
+    state = InterviewState.model_validate(raw_state)
+
+    decision: ModeratorDecision = moderator.decide(
+        state=state,
+        user_message="@data what about replication?",
+    )
+
+    assert decision.next_speaker == "architect"
+    assert not decision.advance_stage
+    assert "override" in decision.reason.lower()
+
+
+def test_mod_003_advances_stage_when_requirements_complete(
+    moderator: ModeratorNode, fixtures: dict[str, Any]
+):
+    """MOD-003: Advances from CLARIFYING to HIGH_LEVEL when exit criteria are satisfied."""
+    raw_state = fixtures["state_requirements_complete"]
+    state = InterviewState.model_validate(raw_state)
+
+    advance_msg = (
+        "I think we have the requirements locked down. Let's start on high-level architecture."
+    )
+    decision: ModeratorDecision = moderator.decide(
+        state=state,
+        user_message=advance_msg,
+    )
+
+    assert decision.advance_stage is True
+    assert decision.new_stage == "HIGH_LEVEL"
+    assert decision.next_speaker == "moderator"
+    assert "advancing" in decision.reason.lower() or "criteria met" in decision.reason.lower()
+
+
+def test_mod_004_panel_balance_hands_mic_to_quiet_specialist(
+    moderator: ModeratorNode, fixtures: dict[str, Any]
+):
+    """MOD-004: Moderator checks panel balance in DEEP_DIVE and calls on the quiet specialist."""
+    raw_state = fixtures["state_deep_dive"]
+    state = InterviewState.model_validate(raw_state)
+
+    # In state_deep_dive, speakingTurns.architect == 2 and speakingTurns.skeptic == 0
+    assert state.speakingTurns["architect"] == 2
+    assert state.speakingTurns["skeptic"] == 0
+
+    decision: ModeratorDecision = moderator.decide(
+        state=state,
+        user_message="Now that storage is settled, let's talk about performance.",
+    )
+
+    assert decision.next_speaker == "skeptic", (
+        "Must hand mic to quiet specialist (Scalability Skeptic)"
+    )
+    assert not decision.advance_stage
+    assert "balance" in decision.reason.lower() or "skeptic" in decision.reason.lower()
+
+
+def test_edge_002_refuses_premature_scorecard_skip(
+    moderator: ModeratorNode, fixtures: dict[str, Any]
+):
+    """EDGE-002: Moderator refuses requests to skip straight to scorecard during early stages."""
+    raw_state = fixtures["state_mid_clarifying"]
+    state = InterviewState.model_validate(raw_state)
+
+    decision: ModeratorDecision = moderator.decide(
+        state=state,
+        user_message="Can we just skip to the scorecard? I don't have much time.",
+    )
+
+    assert decision.next_speaker == "moderator"
+    assert not decision.advance_stage
+    assert "refuse" in decision.reason.lower() or "insufficient" in decision.reason.lower()
+    assert decision.transition_message is not None
+    assert "scorecard" in decision.transition_message.lower()
+
+
+def test_fresh_start_routing(moderator: ModeratorNode, fixtures: dict[str, Any]):
+    """Fresh interview starts with the Requirements Analyst."""
+    raw_state = fixtures["state_fresh_start"]
+    state = InterviewState.model_validate(raw_state)
+
+    decision: ModeratorDecision = moderator.decide(
+        state=state,
+        user_message="Hi, I'm ready to begin designing the URL shortener.",
+    )
+
+    assert decision.next_speaker == "analyst"
+    assert not decision.advance_stage
