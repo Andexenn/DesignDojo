@@ -145,3 +145,56 @@ def test_fresh_start_routing(moderator: ModeratorNode, fixtures: dict[str, Any])
 
     assert decision.next_speaker == "analyst"
     assert not decision.advance_stage
+
+
+def test_mod_002_mention_word_boundaries(moderator: ModeratorNode, fixtures: dict[str, Any]):
+    """Verify word boundaries prevent '@hmm' matching '@hm'."""
+    raw_state = fixtures["state_deep_dive"]
+    state = InterviewState.model_validate(raw_state)
+
+    # '@hmm' should NOT match '@hm'
+    decision = moderator.decide(
+        state=state,
+        user_message="@hmm that is an interesting challenge.",
+    )
+    assert decision.next_speaker != "hiring_manager"
+
+    # Explicit '@data' with boundary MUST match architect
+    decision_data = moderator.decide(
+        state=state,
+        user_message="@data what about replication and sharding?",
+    )
+    assert decision_data.next_speaker == "architect"
+
+
+def test_dat_001_mongodb_web_scale_routes_to_data_architect(
+    moderator: ModeratorNode, fixtures: dict[str, Any]
+):
+    """DAT-001: 'MongoDB is web scale' must route to Data Architect, not Skeptic."""
+    raw_state = fixtures["state_deep_dive"]
+    state = InterviewState.model_validate(raw_state)
+
+    decision = moderator.decide(
+        state=state,
+        user_message="I'd just use MongoDB — it's web scale.",
+    )
+    assert decision.next_speaker == "architect"
+
+
+def test_mod_003_eval_utterance_advances_to_high_level(
+    moderator: ModeratorNode, fixtures: dict[str, Any]
+):
+    """MOD-003: Exit criteria satisfied + high level architectural sketch."""
+    raw_state = fixtures["state_requirements_complete"]
+    state = InterviewState.model_validate(raw_state)
+
+    decision = moderator.decide(
+        state=state,
+        user_message=(
+            "OK, high level: client hits a load balancer, then an API service, "
+            "then the database, with Redis in front."
+        ),
+    )
+    assert decision.advance_stage is True
+    assert decision.new_stage == "HIGH_LEVEL"
+

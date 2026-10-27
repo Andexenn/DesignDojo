@@ -122,3 +122,47 @@ def test_analyst_extracts_functional_and_non_functional_requirements(
 
     assert len(updated_state.requirements.functional) >= 2
     assert len(updated_state.requirements.nonFunctional) >= 1
+
+
+def test_analyst_spec_demo_line_scale_extraction(fresh_state, url_shortener_problem):
+    """Verifies exact demo line from spec: '100M new URLs a month… 10 to 1'."""
+    user_msg = "We need to support 100M new URLs a month with a 10 to 1 read-to-write ratio."
+    _, updated_state = analyst_node.process(
+        state=fresh_state,
+        user_message=user_msg,
+        problem_data=url_shortener_problem,
+    )
+
+    scale_text = " ".join(updated_state.requirements.scaleEstimates).lower()
+    assert "100m new urls a month" in scale_text
+    assert "10 to 1" in scale_text
+
+
+def test_analyst_avoids_keyword_false_positives(fresh_state, url_shortener_problem):
+    """Verifies that 'push back', 'feedback', 'follow up' do not trigger false requirements."""
+    user_msg = "I'd like to push back on that, ask for feedback, and follow up next week."
+    _, updated_state = analyst_node.process(
+        state=fresh_state,
+        user_message=user_msg,
+        problem_data=url_shortener_problem,
+    )
+
+    assert "Mobile push notifications" not in updated_state.requirements.functional
+    assert "Timeline feed view" not in updated_state.requirements.functional
+    assert "Social graph & follow" not in updated_state.requirements.functional
+
+
+def test_analyst_does_not_hallucinate_fake_sla_numbers(fresh_state, url_shortener_problem):
+    """HIR-002 / Claude review: never invent numbers like 99.99% candidate did not utter."""
+    user_msg = "We need high availability and data durability."
+    _, updated_state = analyst_node.process(
+        state=fresh_state,
+        user_message=user_msg,
+        problem_data=url_shortener_problem,
+    )
+
+    assert "High availability" in updated_state.requirements.nonFunctional
+    all_nf = " ".join(updated_state.requirements.nonFunctional)
+    assert "99.99%" not in all_nf
+    assert "multi-year" not in all_nf
+

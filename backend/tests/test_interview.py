@@ -71,9 +71,52 @@ def test_interview_lifecycle_and_checkpointer():
     assert "Redis" in updated_state.componentsMentioned
     assert "Client -> Load Balancer" in updated_state.whiteboard
 
-    # 4. Verify checkpointer updated to turn 2
+    # 4. Verify checkpointer updated to turn 2 and messages transcript populated
     resume_resp = client.get(f"/interview/{session_id}")
     assert resume_resp.status_code == 200
     resumed_data = resume_resp.json()
     assert resumed_data["state"]["turnCount"] == 2
     assert len(resumed_data["checkpoints"]) == 2
+
+    # Verify conversation transcript history
+    saved_messages = resumed_data["state"]["messages"]
+    assert len(saved_messages) >= 3
+    assert saved_messages[0]["sender"] == "analyst"
+    assert saved_messages[1]["sender"] == "candidate"
+    assert saved_messages[1]["content"] == turn_msg
+
+
+def test_specialist_question_bank_rotates():
+    """Verifies that Architect and Skeptic do not repeat the same question on every turn."""
+    from app.graph.builder import process_turn
+
+    state = InterviewState(
+        problem="url-shortener",
+        stage="DEEP_DIVE",
+        turnCount=5,
+        speakingTurns={
+            "moderator": 1,
+            "analyst": 2,
+            "architect": 0,
+            "skeptic": 0,
+            "hiring_manager": 0,
+        },
+    )
+
+    # First architect turn via @data
+    speaker1, text1, state1 = process_turn(
+        state=state,
+        user_message="@data what should the schema look like?",
+    )
+    assert speaker1 == "architect"
+
+    # Second architect turn via @data
+    speaker2, text2, state2 = process_turn(
+        state=state1,
+        user_message="@data how does sharding work for hot keys?",
+    )
+    assert speaker2 == "architect"
+
+    # They must not repeat the exact same canned question!
+    assert text1 != text2
+    assert state2.speakingTurns["architect"] == 2

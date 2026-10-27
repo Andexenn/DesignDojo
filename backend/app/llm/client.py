@@ -11,6 +11,18 @@ from app.config import settings
 logger = logging.getLogger("designdojo.llm")
 
 
+def _normalize_usage(data_usage: dict[str, Any]) -> dict[str, int]:
+    """Normalizes token usage schema across OpenAI, Anthropic, Gemini, and Ollama."""
+    p_tokens = data_usage.get("prompt_tokens") or data_usage.get("input_tokens") or 0
+    c_tokens = data_usage.get("completion_tokens") or data_usage.get("output_tokens") or 0
+    t_tokens = data_usage.get("total_tokens") or (p_tokens + c_tokens)
+    return {
+        "prompt_tokens": int(p_tokens),
+        "completion_tokens": int(c_tokens),
+        "total_tokens": int(t_tokens),
+    }
+
+
 class LLMMessage(BaseModel):
     role: str  # "system", "user", "assistant"
     content: str
@@ -20,11 +32,11 @@ class LLMResponse(BaseModel):
     content: str
     model: str
     provider: str
-    usage: dict[str, Any] = Field(default_factory=dict)
+    usage: dict[str, int] = Field(default_factory=dict)
 
 
 class UniversalLLMClient:
-    """Universal LLM client supporting OpenRouter, OpenAI, Anthropic, Gemini, Ollama, and Mock."""
+    """Universal LLM client supporting OpenRouter, OpenAI, Anthropic, Gemini, Groq, Ollama, Mock."""
 
     def __init__(
         self,
@@ -34,29 +46,86 @@ class UniversalLLMClient:
         model: str | None = None,
         timeout: float = 30.0,
     ):
-        self.provider = (provider or settings.llm_provider).lower()
-        self.api_key = api_key or settings.openai_api_key or settings.anthropic_api_key
-        self.base_url = base_url or settings.openai_base_url
-        self.model = model or settings.openai_model
+        raw_provider = (provider or settings.llm_provider).lower()
         self.timeout = timeout
 
-        # Auto-resolve provider
-        if self.provider == "auto":
-            if "openrouter.ai" in self.base_url:
+        # Auto-resolve provider based on available credentials
+        if raw_provider == "auto":
+            if settings.openai_base_url and "openrouter.ai" in settings.openai_base_url:
                 self.provider = "openrouter"
-            elif self.api_key.startswith("sk-or-v1-"):
+                self.api_key = api_key or settings.openai_api_key
+                self.model = model or settings.openai_model or "openai/gpt-4o-mini"
+                self.base_url = base_url or "https://openrouter.ai/api/v1"
+            elif settings.openai_api_key and settings.openai_api_key.startswith("sk-or-v1-"):
                 self.provider = "openrouter"
-                self.base_url = "https://openrouter.ai/api/v1"
+                self.api_key = api_key or settings.openai_api_key
+                self.model = model or settings.openai_model or "openai/gpt-4o-mini"
+                self.base_url = base_url or "https://openrouter.ai/api/v1"
             elif settings.openai_api_key:
                 self.provider = "openai"
+                self.api_key = api_key or settings.openai_api_key
+                self.model = model or settings.openai_model or "gpt-4o-mini"
+                self.base_url = base_url or settings.openai_base_url or "https://api.openai.com/v1"
             elif settings.anthropic_api_key:
                 self.provider = "anthropic"
-                self.model = settings.anthropic_model
+                self.api_key = api_key or settings.anthropic_api_key
+                self.model = model or settings.anthropic_model or "claude-3-5-sonnet-20241022"
+                self.base_url = base_url or "https://api.anthropic.com/v1"
             elif settings.gemini_api_key:
                 self.provider = "gemini"
-                self.model = settings.gemini_model
+                self.api_key = api_key or settings.gemini_api_key
+                self.model = model or settings.gemini_model or "gemini-1.5-flash"
+                self.base_url = (
+                    base_url or "https://generativelanguage.googleapis.com/v1beta"
+                )
             else:
                 self.provider = "mock"
+                self.api_key = ""
+                self.model = "mock-analyst"
+                self.base_url = ""
+        else:
+            self.provider = raw_provider
+            if self.provider == "anthropic":
+                self.api_key = api_key if api_key is not None else settings.anthropic_api_key
+                self.model = model or settings.anthropic_model or "claude-3-5-sonnet-20241022"
+                self.base_url = base_url or "https://api.anthropic.com/v1"
+            elif self.provider == "gemini":
+                self.api_key = api_key if api_key is not None else settings.gemini_api_key
+                self.model = model or settings.gemini_model or "gemini-1.5-flash"
+                self.base_url = (
+                    base_url or "https://generativelanguage.googleapis.com/v1beta"
+                )
+            elif self.provider == "groq":
+                self.api_key = api_key if api_key is not None else settings.openai_api_key
+                self.model = model or "llama-3.3-70b-versatile"
+                self.base_url = base_url or "https://api.groq.com/openai/v1"
+            elif self.provider == "ollama":
+                # Ollama does not require an API key; defaults to local host
+                self.api_key = api_key or "ollama"
+                self.model = model or settings.ollama_model or "qwen2.5-coder:7b"
+                self.base_url = (
+                    base_url or settings.ollama_host or "http://localhost:11434/v1"
+                )
+            elif self.provider == "openrouter":
+                self.api_key = api_key if api_key is not None else settings.openai_api_key
+                self.model = model or settings.openai_model or "openai/gpt-4o-mini"
+                self.base_url = base_url or "https://openrouter.ai/api/v1"
+            elif self.provider == "openai":
+                self.api_key = api_key if api_key is not None else settings.openai_api_key
+                self.model = model or settings.openai_model or "gpt-4o-mini"
+                self.base_url = base_url or settings.openai_base_url or "https://api.openai.com/v1"
+            else:
+                self.provider = "mock"
+                self.api_key = ""
+                self.model = "mock-analyst"
+                self.base_url = ""
+
+        # Validate credential requirements
+        if self.provider not in ("mock", "ollama") and not self.api_key:
+            logger.warning(
+                "API key missing for provider '%s'. Calls will fail or require mock mode.",
+                self.provider,
+            )
 
         logger.info(
             "Initialized LLMClient: provider=%s, model=%s, base_url=%s",
@@ -73,8 +142,14 @@ class UniversalLLMClient:
         max_tokens: int = 500,
     ) -> LLMResponse:
         """Synchronously calls the configured LLM provider."""
-        if self.provider == "mock" or not self.api_key:
+        if self.provider == "mock":
             return self._mock_response(messages, system_prompt)
+
+        if not self.api_key and self.provider != "ollama":
+            raise ValueError(
+                f"API key missing for provider '{self.provider}'. "
+                f"Please set your key or configure llm_provider='mock'."
+            )
 
         formatted_msgs: list[dict[str, str]] = []
         if system_prompt:
@@ -87,6 +162,10 @@ class UniversalLLMClient:
             )
         elif self.provider == "anthropic":
             return self._call_anthropic(
+                formatted_msgs, temperature=temperature, max_tokens=max_tokens
+            )
+        elif self.provider == "gemini":
+            return self._call_gemini(
                 formatted_msgs, temperature=temperature, max_tokens=max_tokens
             )
         else:
@@ -112,22 +191,18 @@ class UniversalLLMClient:
             "max_tokens": max_tokens,
         }
 
-        try:
-            with httpx.Client(timeout=self.timeout) as client:
-                resp = client.post(endpoint, headers=headers, json=payload)
-                resp.raise_for_status()
-                data = resp.json()
-                choice = data["choices"][0]
-                content = choice.get("message", {}).get("content", "").strip()
-                return LLMResponse(
-                    content=content,
-                    model=data.get("model", self.model),
-                    provider=self.provider,
-                    usage=data.get("usage", {}),
-                )
-        except Exception as e:
-            logger.warning("OpenAI-compatible LLM call failed (%s). Falling back to mock.", e)
-            return self._mock_response(messages, None)
+        with httpx.Client(timeout=self.timeout) as client:
+            resp = client.post(endpoint, headers=headers, json=payload)
+            resp.raise_for_status()
+            data = resp.json()
+            choice = data["choices"][0]
+            content = choice.get("message", {}).get("content", "").strip()
+            return LLMResponse(
+                content=content,
+                model=data.get("model", self.model),
+                provider=self.provider,
+                usage=_normalize_usage(data.get("usage", {})),
+            )
 
     def _call_anthropic(
         self,
@@ -135,7 +210,7 @@ class UniversalLLMClient:
         temperature: float,
         max_tokens: int,
     ) -> LLMResponse:
-        endpoint = "https://api.anthropic.com/v1/messages"
+        endpoint = f"{self.base_url.rstrip('/')}/messages"
         headers = {
             "x-api-key": self.api_key,
             "anthropic-version": "2023-06-01",
@@ -159,28 +234,70 @@ class UniversalLLMClient:
         if system_msg:
             payload["system"] = system_msg
 
-        try:
-            with httpx.Client(timeout=self.timeout) as client:
-                resp = client.post(endpoint, headers=headers, json=payload)
-                resp.raise_for_status()
-                data = resp.json()
-                content = "".join(
-                    block.get("text", "") for block in data.get("content", [])
-                ).strip()
-                return LLMResponse(
-                    content=content,
-                    model=data.get("model", self.model),
-                    provider="anthropic",
-                    usage=data.get("usage", {}),
-                )
-        except Exception as e:
-            logger.warning("Anthropic API call failed (%s). Falling back to mock.", e)
-            return self._mock_response(messages, None)
+        with httpx.Client(timeout=self.timeout) as client:
+            resp = client.post(endpoint, headers=headers, json=payload)
+            resp.raise_for_status()
+            data = resp.json()
+            content = "".join(
+                block.get("text", "") for block in data.get("content", [])
+            ).strip()
+            return LLMResponse(
+                content=content,
+                model=data.get("model", self.model),
+                provider="anthropic",
+                usage=_normalize_usage(data.get("usage", {})),
+            )
+
+    def _call_gemini(
+        self,
+        messages: list[dict[str, str]],
+        temperature: float,
+        max_tokens: int,
+    ) -> LLMResponse:
+        endpoint = (
+            f"{self.base_url.rstrip('/')}/models/{self.model}:generateContent?key={self.api_key}"
+        )
+        headers = {"Content-Type": "application/json"}
+
+        contents = []
+        for msg in messages:
+            role = "user" if msg["role"] in ("user", "system") else "model"
+            contents.append({"role": role, "parts": [{"text": msg["content"]}]})
+
+        payload = {
+            "contents": contents,
+            "generationConfig": {
+                "temperature": temperature,
+                "maxOutputTokens": max_tokens,
+            },
+        }
+
+        with httpx.Client(timeout=self.timeout) as client:
+            resp = client.post(endpoint, headers=headers, json=payload)
+            resp.raise_for_status()
+            data = resp.json()
+            candidates = data.get("candidates", [])
+            if not candidates:
+                raise RuntimeError(f"Gemini API returned no candidates: {data}")
+            parts = candidates[0].get("content", {}).get("parts", [])
+            content = "".join(p.get("text", "") for p in parts).strip()
+            usage_meta = data.get("usageMetadata", {})
+            raw_usage = {
+                "prompt_tokens": usage_meta.get("promptTokenCount", 0),
+                "completion_tokens": usage_meta.get("candidatesTokenCount", 0),
+                "total_tokens": usage_meta.get("totalTokenCount", 0),
+            }
+            return LLMResponse(
+                content=content,
+                model=self.model,
+                provider="gemini",
+                usage=_normalize_usage(raw_usage),
+            )
 
     def _mock_response(
         self, messages: list[dict[str, str]], system_prompt: str | None
     ) -> LLMResponse:
-        """Deterministic mock response for offline testing, CI, or when API is unavailable."""
+        """Deterministic mock response for offline testing, CI, or when provider='mock'."""
         last_user_msg = ""
         for m in reversed(messages):
             if m["role"] == "user":
@@ -226,5 +343,5 @@ class UniversalLLMClient:
             )
 
 
-def get_llm_client() -> UniversalLLMClient:
-    return UniversalLLMClient()
+def get_llm_client(provider: str | None = None) -> UniversalLLMClient:
+    return UniversalLLMClient(provider=provider)

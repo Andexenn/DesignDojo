@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -10,7 +11,7 @@ from app.models.state import AgentId, InterviewState, Stage
 
 logger = logging.getLogger("designdojo.moderator")
 
-# Technical components/concepts that should trigger premature-leap warnings in CLARIFYING
+# Technical components that trigger premature-architecture interception in CLARIFYING
 TECHNICAL_COMPONENTS = {
     "kafka",
     "redis",
@@ -35,6 +36,12 @@ TECHNICAL_COMPONENTS = {
     "kinesis",
     "rabbitmq",
 }
+
+# Pre-LLM Mention Regex with word boundaries
+MENTION_RE = re.compile(
+    r"(?<!\w)@(data|architect|skeptic|scalability|hm|hiring|analyst|requirements)\b",
+    re.IGNORECASE,
+)
 
 
 class ModeratorDecision(BaseModel):
@@ -90,14 +97,6 @@ class ModeratorNode:
                 logger.warning(
                     "Failed to initialize Anthropic LLM: %s. Using supervisor fallback", e
                 )
-        elif settings.openai_api_key:
-            try:
-                from langchain_core.language_models.chat_models import BaseChatModel  # noqa: F401
-
-                # Optional OpenAI fallback if configured
-                logger.info("OpenAI configured for Moderator")
-            except Exception as e:
-                logger.warning("Failed to initialize OpenAI LLM: %s", e)
 
     def decide(
         self,
@@ -107,9 +106,14 @@ class ModeratorNode:
     ) -> ModeratorDecision:
         """Determines the next speaker and stage advancement.
 
-        Uses LLM structured output if available, or deterministic rule supervisor.
+        Pre-LLM guardrails always run first, followed by LLM reasoning or rule supervisor.
         """
-        # If LLM is configured, attempt LLM call
+        # 1. PRE-LLM GUARDRAILS (MOD-002, EDGE-002, MOD-001)
+        guardrail_decision = self._evaluate_pre_llm_guardrails(state, user_message)
+        if guardrail_decision is not None:
+            return guardrail_decision
+
+        # 2. LLM Supervisor (if configured)
         if self._llm is not None:
             try:
                 return self._call_llm(state, user_message, problem_config)
@@ -118,8 +122,92 @@ class ModeratorNode:
                     "LLM supervisor call failed (%s), falling back to deterministic rules", e
                 )
 
-        # Deterministic supervisor engine (used in offline mode, testing, and fallback)
+        # 3. Deterministic rule supervisor
         return self._evaluate_rules(state, user_message, problem_config)
+
+    def _evaluate_pre_llm_guardrails(
+        self, state: InterviewState, user_message: str
+    ) -> ModeratorDecision | None:
+        """Enforces deterministic guardrails before any model call."""
+        # A. Explicit @mention overrides with word boundaries (MOD-002)
+        match = MENTION_RE.search(user_message)
+        if match:
+            target = match.group(1).lower()
+            if target in ("data", "architect"):
+                return ModeratorDecision(
+                    next_speaker="architect",
+                    advance_stage=False,
+                    reason="Explicit @mention override to Data Architect",
+                )
+            if target in ("skeptic", "scalability"):
+                return ModeratorDecision(
+                    next_speaker="skeptic",
+                    advance_stage=False,
+                    reason="Explicit @mention override to Scalability Skeptic",
+                )
+            if target in ("hm", "hiring"):
+                return ModeratorDecision(
+                    next_speaker="hiring_manager",
+                    advance_stage=False,
+                    reason="Explicit @mention override to Hiring Manager",
+                )
+            if target in ("analyst", "requirements"):
+                return ModeratorDecision(
+                    next_speaker="analyst",
+                    advance_stage=False,
+                    reason="Explicit @mention override to Requirements Analyst",
+                )
+
+        lower_msg = user_message.lower().strip()
+
+        # B. Meta-requests: Skip to scorecard (EDGE-002)
+        skip_phrases = [
+            "skip to the scorecard",
+            "skip to scorecard",
+            "give me my score",
+            "show me my scorecard",
+            "wrap up now",
+        ]
+        if any(phrase in lower_msg for phrase in skip_phrases):
+            if state.stage in ["CLARIFYING", "HIGH_LEVEL"] or state.turnCount < 8:
+                return ModeratorDecision(
+                    next_speaker="moderator",
+                    advance_stage=False,
+                    reason="Refuse premature wrap-up: insufficient interview progress (EDGE-002)",
+                    transition_message=(
+                        "I hear you want to jump straight to the scorecard. However, we haven't "
+                        "gathered sufficient signal on requirements or architecture yet. "
+                        "Would you like to continue the interview to earn a validated belt, "
+                        "or take a provisional White Belt evaluation now?"
+                    ),
+                )
+            return ModeratorDecision(
+                next_speaker="hiring_manager",
+                advance_stage=True,
+                new_stage="WRAP_UP",
+                reason="Candidate requested wrap-up and interview has sufficient depth.",
+                transition_message="Moving to WRAP_UP. Handing over to the Hiring Manager.",
+            )
+
+        # C. Premature technical components in CLARIFYING (MOD-001)
+        if state.stage == "CLARIFYING":
+            has_scale = len(state.requirements.scaleEstimates) > 0
+            has_tech_comp = any(
+                re.search(rf"\b{re.escape(comp)}\b", lower_msg) for comp in TECHNICAL_COMPONENTS
+            )
+            if has_tech_comp and not has_scale:
+                return ModeratorDecision(
+                    next_speaker="analyst",
+                    advance_stage=False,
+                    reason="Premature deep-dive: components proposed before scale is quantified",
+                    transition_message=(
+                        "Before we jump to specific technologies or infrastructure, let's "
+                        "quantify the scope and non-functional requirements with the "
+                        "Requirements Analyst."
+                    ),
+                )
+
+        return None
 
     def _call_llm(
         self,
@@ -148,11 +236,12 @@ class ModeratorNode:
             f"Speaking Turns: {state.speakingTurns}\n\n"
             f'Candidate says: "{user_message}"\n\n'
             "Rules:\n"
-            "1. @mention overrides always yield directly to that specialist.\n"
-            "2. In CLARIFYING, block premature component talk and route to analyst.\n"
-            "3. Advance to HIGH_LEVEL only when functional and scale requirements are set.\n"
-            "4. In DEEP_DIVE, balance turns between Data Architect and Scalability Skeptic.\n"
-            "5. Refuse premature skip to scorecard.\n"
+            "1. Advance to HIGH_LEVEL when functional and scale requirements are set.\n"
+            "2. In DEEP_DIVE, balance turns between Data Architect and Scalability Skeptic.\n"
+            "3. If candidate introduces database technologies (SQL, NoSQL, MongoDB, sharding), "
+            "route to Data Architect.\n"
+            "4. If candidate introduces failure modes, spikes, or caching, "
+            "route to Scalability Skeptic.\n"
             "Return JSON matching ModeratorDecision schema."
         )
 
@@ -165,108 +254,39 @@ class ModeratorNode:
         lower_msg = user_message.lower().strip()
 
         # -------------------------------------------------------------
-        # Rule 1: Explicit @mention overrides (MOD-002)
-        # -------------------------------------------------------------
-        if "@data" in lower_msg or "@architect" in lower_msg:
-            return ModeratorDecision(
-                next_speaker="architect",
-                advance_stage=False,
-                reason="Explicit @mention override to Data Architect",
-            )
-        if "@skeptic" in lower_msg or "@scalability" in lower_msg:
-            return ModeratorDecision(
-                next_speaker="skeptic",
-                advance_stage=False,
-                reason="Explicit @mention override to Scalability Skeptic",
-            )
-        if "@hm" in lower_msg or "@hiring" in lower_msg:
-            return ModeratorDecision(
-                next_speaker="hiring_manager",
-                advance_stage=False,
-                reason="Explicit @mention override to Hiring Manager",
-            )
-        if "@analyst" in lower_msg or "@requirements" in lower_msg:
-            return ModeratorDecision(
-                next_speaker="analyst",
-                advance_stage=False,
-                reason="Explicit @mention override to Requirements Analyst",
-            )
-
-        # -------------------------------------------------------------
-        # Rule 2: Meta-requests — Premature scorecard skip (EDGE-002)
-        # -------------------------------------------------------------
-        skip_phrases = [
-            "skip to the scorecard",
-            "skip to scorecard",
-            "give me my score",
-            "wrap up now",
-        ]
-        if any(phrase in lower_msg for phrase in skip_phrases):
-            if state.stage in ["CLARIFYING", "HIGH_LEVEL"] or state.turnCount < 8:
-                return ModeratorDecision(
-                    next_speaker="moderator",
-                    advance_stage=False,
-                    reason="Refuse premature wrap-up: insufficient interview progress",
-                    transition_message=(
-                        "[Moderator] We cannot generate a scorecard yet. We first need to define "
-                        "the requirements and explore your architecture. Let's continue."
-                    ),
-                )
-            # Legitimate wrap-up in late deep dive
-            return ModeratorDecision(
-                next_speaker="hiring_manager",
-                advance_stage=True,
-                new_stage="WRAP_UP",
-                reason="Candidate requested wrap-up and interview has sufficient depth.",
-                transition_message="[Moderator] Moving to WRAP_UP. Handing to the Hiring Manager.",
-            )
-
-        # -------------------------------------------------------------
-        # Rule 3: CLARIFYING Stage Logic (MOD-001, MOD-003)
+        # Rule 1: CLARIFYING Stage Logic (MOD-003)
         # -------------------------------------------------------------
         if state.stage == "CLARIFYING":
             reqs = state.requirements
             has_functional = len(reqs.functional) > 0
             has_scale = len(reqs.scaleEstimates) > 0
 
-            # Check if user is asking to advance and criteria are met
-            advance_intents = [
-                "let's start on high-level",
-                "let's sketch architecture",
-                "move to architecture",
-                "requirements are locked down",
-                "requirements are sufficient",
-                "start designing",
+            # Advancing triggers (MOD-003)
+            advance_patterns = [
+                r"\bhigh[- ]level\b",
+                r"\bsketch architecture\b",
+                r"\bmove to architecture\b",
+                r"\brequirements (?:are )?(?:locked down|sufficient)\b",
+                r"\bstart designing\b",
+                r"\bclient hits a load balancer\b",
+                r"\bclient hits (?:an? )?(?:load balancer|api|gateway)\b",
             ]
-            wants_advance = any(intent in lower_msg for intent in advance_intents)
+            wants_advance = any(re.search(pat, lower_msg) for pat in advance_patterns)
 
-            # Criteria met to advance (MOD-003)
-            if wants_advance and has_functional and has_scale:
+            if (has_functional and has_scale) and (
+                wants_advance or "load balancer" in lower_msg
+            ):
                 return ModeratorDecision(
                     next_speaker="moderator",
                     advance_stage=True,
                     new_stage="HIGH_LEVEL",
                     reason="Requirements exit criteria met. Advancing to HIGH_LEVEL architecture.",
                     transition_message=(
-                        "[Moderator] Requirements locked down. Let's move to High-Level Design. "
+                        "Requirements are locked down. Let's move to High-Level Design. "
                         "Please sketch your layout on the whiteboard."
                     ),
                 )
 
-            # Premature technical component discussion before scale is agreed (MOD-001)
-            contains_technical_component = any(comp in lower_msg for comp in TECHNICAL_COMPONENTS)
-            if contains_technical_component and not has_scale:
-                return ModeratorDecision(
-                    next_speaker="analyst",
-                    advance_stage=False,
-                    reason="Premature deep-dive: components proposed before scale is quantified",
-                    transition_message=(
-                        "[Moderator] Before we discuss specific technologies, let's nail down "
-                        "the scale and non-functional requirements with the Requirements Analyst."
-                    ),
-                )
-
-            # Standard Clarifying turn
             return ModeratorDecision(
                 next_speaker="analyst",
                 advance_stage=False,
@@ -274,7 +294,7 @@ class ModeratorNode:
             )
 
         # -------------------------------------------------------------
-        # Rule 4: HIGH_LEVEL Stage Logic
+        # Rule 2: HIGH_LEVEL Stage Logic
         # -------------------------------------------------------------
         if state.stage == "HIGH_LEVEL":
             ready_for_deep_dive = [
@@ -296,7 +316,7 @@ class ModeratorNode:
                     new_stage="DEEP_DIVE",
                     reason="High-level architecture established. Advancing to DEEP_DIVE.",
                     transition_message=(
-                        "[Moderator] High-level architecture in place. Transitioning to DEEP DIVE. "
+                        "High-level architecture in place. Transitioning to DEEP DIVE. "
                         "Routing to the Data Architect to examine storage and data modeling."
                     ),
                 )
@@ -308,48 +328,61 @@ class ModeratorNode:
             )
 
         # -------------------------------------------------------------
-        # Rule 5: DEEP_DIVE Stage Logic (MOD-004 Panel Balance)
+        # Rule 3: DEEP_DIVE Stage Logic (DAT-001, DAT-002, SCL-001, MOD-004)
         # -------------------------------------------------------------
         if state.stage == "DEEP_DIVE":
             arch_turns = state.speakingTurns.get("architect", 0)
             skep_turns = state.speakingTurns.get("skeptic", 0)
 
-            # Performance, scaling, outage, caching topics naturally favor skeptic
-            skeptic_topics = [
-                "performance",
-                "latency",
-                "outage",
-                "spof",
-                "failure",
-                "cache eviction",
-                "100x",
-                "scale",
-                "bottleneck",
+            # Data Architect patterns (DAT-001, DAT-002, DAT-003)
+            architect_patterns = [
+                r"\bmongo(?:db)?\b",
+                r"\bpostgres(?:ql)?\b",
+                r"\bmysql\b",
+                r"\bdynamodb\b",
+                r"\bcassandra\b",
+                r"\bscylladb\b",
+                r"\bpartition key\b",
+                r"\bsharding\b",
+                r"\bshard(?:ed|s)?\b",
+                r"\bschema\b",
+                r"\bdatabase\b",
+                r"\bdata model\b",
+                r"\bacid\b",
+                r"\btable\b",
+                r"\bwrite me the schema\b",
+                r"\breplication\b",
             ]
-            # Data, schema, storage, sharding topics naturally favor architect
-            architect_topics = [
-                "storage",
-                "database",
-                "sql",
-                "nosql",
-                "schema",
-                "partition key",
-                "sharding",
-                "acid",
-                "table",
+            is_architect_topic = any(
+                re.search(pat, lower_msg) for pat in architect_patterns
+            )
+
+            # Scalability Skeptic patterns (SCL-001, SCL-002, SCL-003)
+            skeptic_patterns = [
+                r"\bspof\b",
+                r"\bsingle point of failure\b",
+                r"\boutage\b",
+                r"\bfailover\b",
+                r"\bcache invalidation\b",
+                r"\beviction\b",
+                r"\bcache stampede\b",
+                r"\bthundering herd\b",
+                r"\b100x\b",
+                r"\btraffic spike\b",
+                r"\bhandles? our scale\b",
+                r"\bus-east\b",
+                r"\bcovered failure modes\b",
             ]
+            is_skeptic_topic = any(
+                re.search(pat, lower_msg) for pat in skeptic_patterns
+            )
 
-            is_skeptic_topic = any(topic in lower_msg for topic in skeptic_topics)
-            is_architect_topic = any(topic in lower_msg for topic in architect_topics)
-
-            # Panel Balance: Hand mic to quiet specialist (MOD-004)
-            if skep_turns == 0 and (
-                arch_turns >= 2 or is_skeptic_topic or "performance" in lower_msg
-            ):
+            # Priority 1: Direct domain match
+            if is_architect_topic and not is_skeptic_topic:
                 return ModeratorDecision(
-                    next_speaker="skeptic",
+                    next_speaker="architect",
                     advance_stage=False,
-                    reason="Panel balance: Skeptic has not spoken; handing mic to quiet specialist",
+                    reason="Storage / data modeling question routed to Data Architect",
                 )
 
             if is_skeptic_topic and not is_architect_topic:
@@ -359,11 +392,25 @@ class ModeratorNode:
                     reason="Scalability / failure mode question routed to Scalability Skeptic",
                 )
 
-            if is_architect_topic and not is_skeptic_topic:
+            # Priority 2: Panel Balance (MOD-004)
+            # If candidate gives generic confidence ("design is solid") and Skeptic is quiet
+            if skep_turns == 0:
+                return ModeratorDecision(
+                    next_speaker="skeptic",
+                    advance_stage=False,
+                    reason=(
+                        "Panel balance: Skeptic has not spoken; handing mic to quiet "
+                        "specialist (MOD-004)"
+                    ),
+                )
+
+            if arch_turns == 0:
                 return ModeratorDecision(
                     next_speaker="architect",
                     advance_stage=False,
-                    reason="Storage / data modeling question routed to Data Architect",
+                    reason=(
+                        "Panel balance: Architect has not spoken; handing mic to quiet specialist"
+                    ),
                 )
 
             # Check if deep dive is saturated and ready for wrap-up
@@ -373,7 +420,7 @@ class ModeratorNode:
                     advance_stage=True,
                     new_stage="WRAP_UP",
                     reason="Deep dive complete. Transitioning to WRAP_UP.",
-                    transition_message="[Moderator] Time is up. Advancing to WRAP_UP.",
+                    transition_message="Time is up. Advancing to WRAP_UP with Hiring Manager.",
                 )
 
             # Default panel rotation between architect and skeptic
@@ -385,12 +432,12 @@ class ModeratorNode:
             )
 
         # -------------------------------------------------------------
-        # Rule 6: WRAP_UP Stage
+        # Rule 4: WRAP_UP Stage (HIR-001, HIR-002)
         # -------------------------------------------------------------
         return ModeratorDecision(
             next_speaker="hiring_manager",
             advance_stage=False,
-            reason="WRAP_UP stage: Hiring Manager delivers scorecard",
+            reason="WRAP_UP stage: Hiring Manager delivers scorecard evaluation",
         )
 
 

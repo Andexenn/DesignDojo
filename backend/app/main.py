@@ -145,7 +145,19 @@ async def start_interview(payload: StartInterviewRequest):
 
     session_id = str(uuid.uuid4())
 
+    # Opening statement from Requirements Analyst
+    opening_q = problem_data.get("prompt", "Design a scalable system for this problem.")
+    prob_title = problem_data.get("title", problem_id)
+    opening_msg = (
+        f"🥋 Welcome to the Dojo. Today's challenge: **{prob_title}**.\n\n"
+        f"**Prompt:** {opening_q}\n\n"
+        f"The Requirements Analyst bows: Before sketching architecture, what are the core "
+        f"functional requirements and expected scale (DAU, write/read QPS) you anticipate?"
+    )
+
     # Seed initial InterviewState
+    from app.models.state import ChatMessage
+
     initial_state = InterviewState(
         problem=problem_id,
         stage="CLARIFYING",
@@ -158,20 +170,17 @@ async def start_interview(payload: StartInterviewRequest):
             "skeptic": 0,
             "hiring_manager": 0,
         },
+        messages=[
+            ChatMessage(
+                role="assistant",
+                sender="analyst",
+                content=opening_msg,
+            )
+        ],
     )
 
     # Save initial checkpoint
     checkpointer.save_state(session_id, initial_state)
-
-    # Opening statement from Requirements Analyst
-    opening_q = problem_data.get("prompt", "Design a scalable system for this problem.")
-    prob_title = problem_data.get("title", problem_id)
-    opening_msg = (
-        f"🥋 Welcome to the Dojo. Today's challenge: **{prob_title}**.\n\n"
-        f"**Prompt:** {opening_q}\n\n"
-        f"[Requirements Analyst]: Before sketching architecture, what are the core functional "
-        f"requirements and expected scale (DAU, write/read QPS) you anticipate?"
-    )
 
     return StartInterviewResponse(
         session_id=session_id,

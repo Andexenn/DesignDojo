@@ -24,6 +24,13 @@ class ScorecardDraft(BaseModel):
     evidence: list[EvidenceItem] = Field(default_factory=list)
 
 
+class ChatMessage(BaseModel):
+    role: str = "assistant"  # "user", "assistant", "system"
+    sender: str = "analyst"  # "candidate", "moderator", "analyst", etc.
+    content: str = ""
+    timestamp: str = ""
+
+
 class InterviewState(BaseModel):
     problem: str = "url-shortener"
     stage: Stage = "CLARIFYING"
@@ -43,6 +50,8 @@ class InterviewState(BaseModel):
     )
     scorecardDraft: ScorecardDraft = Field(default_factory=ScorecardDraft)
     lastSpeaker: AgentId = "analyst"
+    messages: list[ChatMessage] = Field(default_factory=list)
+    exitCriteria: dict[str, bool] = Field(default_factory=dict)
 
 
 class StartInterviewRequest(BaseModel):
