@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.graph.analyst import analyst_node
 from app.graph.moderator import moderator
 from app.loaders.problem_loader import ProblemLoader
 from app.models.state import AgentId, InterviewState
@@ -48,12 +49,11 @@ def process_turn(
     if decision.transition_message:
         response_text = decision.transition_message
     elif next_speaker == "analyst":
-        q_bank = problem_data.get("question_bank", {}).get("requirements_analyst", [])
-        fallback_q = (
-            "Before discussing components, what write volume and latency "
-            "constraints do you anticipate?"
+        response_text, updated_state = analyst_node.process(
+            state=updated_state,
+            user_message=user_message,
+            problem_data=problem_data,
         )
-        response_text = q_bank[0] if q_bank else fallback_q
     elif next_speaker == "architect":
         q_bank = problem_data.get("question_bank", {}).get("data_architect", [])
         fallback_q = (
