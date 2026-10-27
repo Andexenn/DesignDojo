@@ -154,6 +154,95 @@ def cmd_serve(args: argparse.Namespace) -> None:
     uvicorn.run("app.main:app", host=args.host, port=args.port, reload=args.reload)
 
 
+def cmd_traces(args: argparse.Namespace) -> None:
+    """Inspects local execution traces and spans for debugging."""
+    from app.observability.store import trace_store
+
+    if getattr(args, "clear", False):
+        count = trace_store.clear_traces(session_id=args.session_id)
+        print(f"\n🗑️  Cleared {count} traces from local storage.\n")
+        return
+
+    if getattr(args, "stats", False):
+        stats = trace_store.get_stats()
+        print("\n🥋 \033[1mDesignDojo — Observability Summary\033[0m")
+        print(f"  • Total Traces:     {stats['total_traces']}")
+        print(
+            f"  • Success Rate:     {stats['success_rate']}% (Errors: {stats['error_count']})"
+        )
+        print(f"  • Avg Turn Latency: {stats['avg_duration_ms']} ms")
+        tok_str = (
+            f"{stats['total_tokens']:,} (Prompt: {stats['total_prompt_tokens']:,}, "
+            f"Comp: {stats['total_completion_tokens']:,})"
+        )
+        print(f"  • Total Tokens:     {tok_str}")
+        print(f"  • Database:         {stats['db_location']}")
+        if stats["speakers"]:
+            print("\n  Speakers Distribution:")
+            for spk, cnt in stats["speakers"].items():
+                print(f"    - {spk:<18}: {cnt} turns")
+        print()
+        return
+
+    traces = trace_store.list_traces(session_id=args.session_id, limit=args.limit)
+    if not traces:
+        print("\nNo traces found in local database. Start an interview to record traces.\n")
+        return
+
+    print("\n🥋 \033[1mDesignDojo — Local Execution Traces\033[0m")
+    print(f"Showing {len(traces)} most recent traces:\n")
+
+    for summary in traces:
+        tid = summary["trace_id"]
+        trace = trace_store.get_trace(tid)
+        if not trace:
+            continue
+
+        if trace.status == "OK":
+            status_badge = "\033[32m✔ OK\033[0m"
+        else:
+            status_badge = f"\033[31m✖ ERR: {trace.error_message}\033[0m"
+
+        divider = "─" * 78
+        print(divider)
+        hdr = (
+            f"Trace ID: \033[1m{trace.trace_id[:8]}...\033[0m | "
+            f"Turn: \033[1m{trace.turn_number}\033[0m | "
+            f"Stage: \033[36m{trace.stage}\033[0m | "
+            f"Status: {status_badge}"
+        )
+        print(hdr)
+        lat_tok = (
+            f"Latency: \033[33m{trace.duration_ms}ms\033[0m | "
+            f"Tokens: \033[35m{trace.total_tokens}\033[0m "
+            f"(Prompt: {trace.prompt_tokens}, Comp: {trace.completion_tokens})"
+        )
+        print(lat_tok)
+        if trace.active_speaker:
+            spk_line = (
+                f"Speaker: \033[1m{trace.active_speaker}\033[0m "
+                f"({trace.provider or 'unknown'} - {trace.model or 'unknown'})"
+            )
+            print(spk_line)
+        if trace.user_message:
+            u_prev = trace.user_message[:70]
+            if len(trace.user_message) > 70:
+                u_prev += "..."
+            print(f"User: \"{u_prev}\"")
+
+        print("Waterfall Spans:")
+        for idx, span in enumerate(trace.spans):
+            prefix = "  └─" if idx == len(trace.spans) - 1 else "  ├─"
+            attr_info = ""
+            if span.name == "moderator.decide" and "reason" in span.attributes:
+                attr_info = f" (reason: \"{span.attributes['reason'][:40]}\")"
+            elif "model" in span.attributes:
+                attr_info = f" ({span.attributes.get('provider')}/{span.attributes.get('model')})"
+            print(f"  [{span.duration_ms:>7.1f}ms] {prefix} \033[1m{span.name}\033[0m{attr_info}")
+
+    print("─" * 78 + "\n")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="designdojo",
@@ -194,6 +283,16 @@ def main() -> None:
     p_serve.add_argument("--port", type=int, default=8000, help="Port to bind")
     p_serve.add_argument("--reload", action="store_true", help="Enable live auto-reload")
     p_serve.set_defaults(func=cmd_serve)
+
+    # `designdojo traces [session_id]`
+    p_traces = subparsers.add_parser("traces", help="Inspect local traces and debug waterfall")
+    p_traces.add_argument("session_id", nargs="?", default=None, help="Filter by session ID")
+    p_traces.add_argument("--limit", type=int, default=10, help="Number of traces to show")
+    p_traces.add_argument("--stats", action="store_true", help="Show aggregated metrics")
+    p_traces.add_argument(
+        "--clear", action="store_true", help="Clear traces from local database"
+    )
+    p_traces.set_defaults(func=cmd_traces)
 
     args = parser.parse_args()
     if not args.command:

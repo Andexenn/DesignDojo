@@ -1,0 +1,123 @@
+from __future__ import annotations
+
+import tempfile
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from app.graph.builder import process_turn
+from app.main import app
+from app.models.state import InterviewState
+from app.observability.models import Trace
+from app.observability.store import LocalTraceStore
+from app.observability.tracer import trace_turn
+
+client = TestClient(app)
+
+
+def test_local_trace_store_lifecycle():
+    """Verifies that traces can be persisted, retrieved, and summarized in SQLite."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        db_path = Path(tmpdir) / "test_traces.db"
+        store = LocalTraceStore(db_path=db_path)
+
+        trace = Trace(
+            session_id="test-session-1",
+            turn_number=1,
+            problem_id="url-shortener",
+            stage="CLARIFYING",
+            user_message="100M URLs per month",
+            active_speaker="analyst",
+            model="openai/gpt-4o-mini",
+            provider="openrouter",
+            prompt_tokens=250,
+            completion_tokens=80,
+            duration_ms=145.2,
+        )
+
+        store.save_trace(trace)
+
+        # Retrieve single trace
+        fetched = store.get_trace(trace.trace_id)
+        assert fetched is not None
+        assert fetched.session_id == "test-session-1"
+        assert fetched.prompt_tokens == 250
+        assert fetched.completion_tokens == 80
+        assert fetched.total_tokens == 330
+
+        # List traces
+        traces_list = store.list_traces(session_id="test-session-1")
+        assert len(traces_list) == 1
+        assert traces_list[0]["active_speaker"] == "analyst"
+
+        # Stats
+        stats = store.get_stats()
+        assert stats["total_traces"] == 1
+        assert stats["error_count"] == 0
+        assert stats["speakers"]["analyst"] == 1
+
+        # Clear
+        deleted = store.clear_traces(session_id="test-session-1")
+        assert deleted == 1
+        assert len(store.list_traces()) == 0
+
+
+def test_trace_turn_context_manager():
+    """Verifies span timing, nesting, and error capture."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        db_path = Path(tmpdir) / "test_tracer.db"
+        _ = LocalTraceStore(db_path=db_path)
+
+        with trace_turn(
+            session_id="sess-xyz",
+            turn_number=2,
+            stage="CLARIFYING",
+            problem_id="url-shortener",
+            user_message="Test message",
+        ) as t:
+            with t.span("step.one") as span1:
+                span1.set_attribute("key1", "val1")
+
+            with t.span("step.two") as span2:
+                span2.set_attribute("key2", "val2")
+
+        # Verify trace was finished and has 2 spans
+        assert t.trace.status == "OK"
+        assert len(t.trace.spans) == 2
+        assert t.trace.duration_ms >= 0
+
+
+def test_process_turn_generates_observability_trace():
+    """Verifies that running process_turn automatically creates a trace."""
+    state = InterviewState(problem="url-shortener", stage="CLARIFYING", turnCount=1)
+    speaker, text, updated = process_turn(
+        state=state,
+        user_message="We need 100M URLs per month with a 10:1 read/write ratio.",
+        session_id="e2e-obs-session",
+    )
+    assert speaker == "analyst"
+
+    # Verify via API
+    res = client.get("/api/traces?session_id=e2e-obs-session")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["count"] >= 1
+    first_trace = data["traces"][0]
+    assert first_trace["session_id"] == "e2e-obs-session"
+    assert first_trace["active_speaker"] == "analyst"
+
+    # Verify full trace detail endpoint
+    trace_id = first_trace["trace_id"]
+    detail_res = client.get(f"/api/traces/{trace_id}")
+    assert detail_res.status_code == 200
+    detail = detail_res.json()
+    assert len(detail["spans"]) >= 2
+    span_names = [s["name"] for s in detail["spans"]]
+    assert "moderator.decide" in span_names
+    assert "analyst.process" in span_names
+
+    # Verify stats endpoint
+    stats_res = client.get("/api/traces/stats")
+    assert stats_res.status_code == 200
+    stats = stats_res.json()
+    assert stats["total_traces"] >= 1

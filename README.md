@@ -110,6 +110,7 @@ designdojo
 * **Kata Switcher:** Jump between White/Yellow, Green, and Blue Belt katas with one click.
 * **Live Whiteboard Scratchpad:** Draft ASCII architecture diagrams, API contracts, and schema designs that agents inspect during answers.
 * **BYOK Settings in Browser:** Configure your API key & LLM provider directly in the web UI.
+* **Local Observability & Debug Waterfall:** Inspect per-turn execution latency, exact prompts, token counts, and routing decisions in the built-in Trace Inspector.
 
 ---
 
@@ -128,9 +129,28 @@ designdojo config
 
 ---
 
-### 3. Available CLI Commands
+### 3. Local Observability & Debugging
+Traces are automatically stored locally in SQLite (`data/observability/traces.db` or `~/.designdojo/traces.db`) with zero external cloud dependencies.
+
+* **In-Browser Inspector:** Click the **Trace** badge in the top bar to open the execution waterfall, inspect hierarchical spans, review the exact system & user prompts sent to the LLM, and see token usage breakdowns.
+* **CLI Debug Inspection:**
+  ```bash
+  # View recent traces with ASCII waterfall:
+  designdojo traces
+
+  # View aggregated metrics (latency, token consumption, error rate):
+  designdojo traces --stats
+
+  # Filter by interview session:
+  designdojo traces <session_id> --limit 5
+  ```
+
+---
+
+### 4. Available CLI Commands
 * `designdojo` (or `designdojo web [--port 8000] [--no-browser]`) — Starts the single-port server and automatically opens the interactive web app in your browser (default).
 * `designdojo interview [problem_id]` — Starts an interactive terminal interview kata with the AI panel.
+* `designdojo traces [--stats] [--limit N] [--clear]` — Inspects local execution traces and span waterfalls for debugging.
 * `designdojo config` — Interactively configures LLM provider credentials and model choices.
 * `designdojo problems` — Lists canonical benchmark problem katas and their belt levels.
 * `designdojo serve [--host 0.0.0.0] [--port 8000]` — Runs the FastAPI backend in headless service mode (e.g., Docker / Kubernetes).

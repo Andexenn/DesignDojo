@@ -194,6 +194,7 @@ async def submit_turn(payload: TurnRequest):
         state=current_state,
         user_message=payload.user_message,
         whiteboard=payload.whiteboard,
+        session_id=payload.session_id,
     )
 
     # Persist the updated state to SQLite
@@ -221,6 +222,58 @@ async def get_interview_state(session_id: str):
         "state": current_state,
         "checkpoints": checkpointer.list_checkpoints(session_id),
     }
+
+
+# =========================================================================
+# Local Observability & Tracing Endpoints
+# =========================================================================
+
+
+@app.get("/api/traces")
+async def list_traces(
+    session_id: str | None = None,
+    status: str | None = None,
+    limit: int = 50,
+    offset: int = 0,
+):
+    """Lists local execution traces for debugging and performance inspection."""
+    from app.observability.store import trace_store
+
+    traces = trace_store.list_traces(
+        session_id=session_id,
+        status=status,
+        limit=limit,
+        offset=offset,
+    )
+    return {"traces": traces, "count": len(traces)}
+
+
+@app.get("/api/traces/stats")
+async def get_trace_stats():
+    """Returns aggregated latency, token usage, and error statistics."""
+    from app.observability.store import trace_store
+
+    return trace_store.get_stats()
+
+
+@app.get("/api/traces/{trace_id}")
+async def get_trace(trace_id: str):
+    """Retrieves full trace details with hierarchical spans and attributes."""
+    from app.observability.store import trace_store
+
+    trace = trace_store.get_trace(trace_id)
+    if not trace:
+        raise HTTPException(status_code=404, detail=f"Trace '{trace_id}' not found.")
+    return trace.model_dump()
+
+
+@app.delete("/api/traces")
+async def clear_traces(session_id: str | None = None):
+    """Clears local traces from SQLite."""
+    from app.observability.store import trace_store
+
+    deleted = trace_store.clear_traces(session_id=session_id)
+    return {"status": "cleared", "deleted_count": deleted}
 
 
 # Mount static files for packaged web client if available

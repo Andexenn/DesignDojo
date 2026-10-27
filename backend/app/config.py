@@ -59,6 +59,9 @@ class Settings(BaseSettings):
     # State persistence
     checkpoint_db_path: str = "data/checkpoints/interviews.db"
 
+    # Local Observability & Traces
+    traces_db_path: str = "data/observability/traces.db"
+
     # Jev Decision Model (off by default)
     use_jev_moderator: bool = False
     jev_api_key: str = ""

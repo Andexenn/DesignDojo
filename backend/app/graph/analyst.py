@@ -49,6 +49,7 @@ class RequirementsAnalystNode:
 
     def __init__(self) -> None:
         self.llm = get_llm_client()
+        self.last_response_meta: dict[str, Any] = {}
 
     def process(
         self,
@@ -56,6 +57,7 @@ class RequirementsAnalystNode:
         user_message: str,
         problem_data: dict[str, Any],
         history: list[dict[str, str]] | None = None,
+        trace_span: Any = None,
     ) -> tuple[str, InterviewState]:
         """Executes the Requirements Analyst turn and extracts stated metrics."""
         updated_state = state.model_copy(deep=True)
@@ -79,6 +81,24 @@ class RequirementsAnalystNode:
             temperature=0.3,
             max_tokens=300,
         )
+
+        self.last_response_meta = {
+            "model": response.model,
+            "provider": response.provider,
+            "usage": response.usage,
+            "system_prompt": system_prompt,
+        }
+
+        if trace_span is not None:
+            trace_span.set_attributes(
+                provider=response.provider,
+                model=response.model,
+                prompt_tokens=response.usage.get("prompt_tokens", 0),
+                completion_tokens=response.usage.get("completion_tokens", 0),
+                system_prompt_preview=system_prompt[:250],
+                extracted_scale_estimates=updated_state.requirements.scaleEstimates,
+                extracted_functional=updated_state.requirements.functional,
+            )
 
         return response.content, updated_state
 
