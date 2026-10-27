@@ -84,6 +84,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Set up QEMU for multi-arch build
+        uses: docker/setup-qemu-action@v3
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
@@ -104,13 +107,62 @@ jobs:
             type=sha,prefix=sha-
             type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
 
-      - name: Build and push Docker image
+      - name: Build and push Docker image (Multi-arch)
         uses: docker/build-push-action@v5
         with:
           context: .
           file: ./backend/Dockerfile
+          platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  deploy-to-server:
+    name: Deploy to Server via Tailscale & Podman
+    needs: [build-and-push-docker]
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    steps:
+      - name: Connect to Tailscale
+        uses: tailscale/github-action@v3
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          authkey: ${{ secrets.TAILSCALE_AUTHKEY }}
+          tags: tag:ci
+
+      - name: Deploy container with Podman via SSH
+        uses: appleboy/ssh-action@v1.0.3
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_KEY }}
+          port: 22
+          envs: GHCR_TOKEN
+          script: |
+            echo "--> Authenticating Podman with GHCR..."
+            echo "$GHCR_TOKEN" | podman login ghcr.io -u ${{ github.actor }} --password-stdin
+
+            echo "--> Pulling latest multi-arch backend image..."
+            podman pull ghcr.io/${{ github.repository }}/backend:latest
+
+            echo "--> Stopping existing designdojo-backend container..."
+            podman stop designdojo-backend || true
+            podman rm designdojo-backend || true
+
+            echo "--> Starting new container on port 8000..."
+            podman run -d \
+              --name designdojo-backend \
+              --restart always \
+              -p 8000:8000 \
+              -e PORT=8000 \
+              ghcr.io/${{ github.repository }}/backend:latest
+
+            echo "--> Verifying health check on port 8000..."
+            sleep 4
+            curl -f http://127.0.0.1:8000/health || exit 1
+            echo "--> Deployment successful! Backend is running and healthy on port 8000."
