@@ -1,0 +1,27 @@
+{
+  "agent": "requirements_analyst",
+  "procedures": {
+    "scope_checklist": [
+      "DAU / MAU targets",
+      "Write QPS (average and peak)",
+      "Read QPS and read-to-write ratio",
+      "p99 latency target on read and write paths",
+      "Data retention horizon (e.g. 5-10 years vs temporary)"
+    ],
+    "number_sanity_check": {
+      "seconds_per_month": 2592000,
+      "formula": "volume / 2.592M = writes_per_second",
+      "action_on_error": "Flag math mismatch politely and ask candidate to re-verify arithmetic."
+    },
+    "hint_ladder": [
+      {
+        "turn": 1,
+        "action": "Narrow problem to read-heavy vs write-heavy"
+      },
+      {
+        "turn": 2,
+        "action": "Offer canon anchor from problem config (e.g. 100M URLs/mo, 10:1 ratio)"
+      }
+    ]
+  }
+}

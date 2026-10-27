@@ -1,0 +1,22 @@
+{
+  "agent": "hiring_manager",
+  "procedures": {
+    "score_conversion": {
+      "weights": {
+        "requirements_gathering": 20,
+        "data_modeling": 25,
+        "scalability_reasoning": 30,
+        "trade_off_articulation": 25
+      },
+      "formula": "sum((dimension_score / 5.0) * weight)",
+      "belts": {
+        "black": 95,
+        "brown": 85,
+        "green": 75,
+        "yellow": 60,
+        "white": 0
+      }
+    },
+    "evidence_policy": "Never score without verbatim quote from candidate transcript. Turn < 8 yields provisional White Belt."
+  }
+}

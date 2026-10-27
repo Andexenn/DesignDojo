@@ -1,0 +1,12 @@
+{
+  "agent": "moderator",
+  "procedures": {
+    "meta_request_handling": {
+      "skip_to_scorecard": "If turn < 8 or stage early: offer choice between continuing or provisional White Belt (EDGE-002)",
+      "stall_detection": "If stuck for >= 2 turns: instruct specialist to offer structured hint",
+      "whiteboard_only": "Route to stage specialist to evaluate diagram",
+      "wrong_stage_mention": "Defer @hm until WRAP_UP gracefully",
+      "scale_revision": "Re-open requirements gate for 1 turn when candidate revises scale drastically in DEEP_DIVE"
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "agent": "data_architect",
+  "procedures": {
+    "interrogation_ladder": [
+      "Access patterns (key-value lookup, range scan, aggregate queries)",
+      "Storage engine paradigm (Relational vs KV vs Document vs Time-series)",
+      "Primary key & partition key scheme",
+      "Hot-partition handling (salting, composite keys, caching)",
+      "Consistency & replication model (CAP trade-offs, read-your-writes)"
+    ],
+    "concession_criteria": "Acknowledge and yield when candidate provides a composite key, hash strategy, or explicit replication lag defense."
+  }
+}
