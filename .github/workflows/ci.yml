@@ -137,8 +137,15 @@ jobs:
           fi
 
           mkdir -p ~/.ssh
-          echo "$SSH_PRIVATE_KEY" | tr -d '\r' > ~/.ssh/deploy_key
+          python3 -c "
+          import os
+          key = os.environ.get('SSH_PRIVATE_KEY', '')
+          normalized = '\n'.join(line.strip() for line in key.replace('\\\\n', '\n').replace('\\n', '\n').splitlines()) + '\n'
+          with open('/home/runner/.ssh/deploy_key', 'w') as f:
+              f.write(normalized)
+          "
           chmod 600 ~/.ssh/deploy_key
+          ssh-keygen -l -f ~/.ssh/deploy_key || { echo "Invalid SSH key format"; exit 1; }
 
           echo "--> Connecting to 100.94.57.125 via SSH over Tailscale..."
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no -o ConnectTimeout=20 ryan@100.94.57.125 \
