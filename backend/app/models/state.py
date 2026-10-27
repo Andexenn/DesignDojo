@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -40,6 +40,38 @@ class ScorecardResult(BaseModel):
     weaknesses: list[str] = Field(default_factory=list)
 
 
+class GraphNode(BaseModel):
+    id: str
+    label: str
+    category: str = "service"  # "client", "lb", "service", "cache", "database", "queue"
+
+
+class GraphEdge(BaseModel):
+    source: str
+    target: str
+    label: str = ""
+
+
+class WhiteboardGraph(BaseModel):
+    nodes: list[GraphNode] = Field(default_factory=list)
+    edges: list[GraphEdge] = Field(default_factory=list)
+
+
+class ToolExecutionRecord(BaseModel):
+    tool: str
+    caller: str
+    args: dict[str, Any] = Field(default_factory=dict)
+    result: Any = None
+    timestamp: str = ""
+
+
+class CoverageTopic(BaseModel):
+    topic: str  # "sharding", "caching", "failure", "replication", "consistency", "indexes"
+    covered: bool = False
+    turn_covered: int | None = None
+    evidence_quote: str = ""
+
+
 class ChatMessage(BaseModel):
     role: str = "assistant"  # "user", "assistant", "system"
     sender: str = "analyst"  # "candidate", "moderator", "analyst", etc.
@@ -53,10 +85,13 @@ class InterviewState(BaseModel):
     turnCount: int = 1
     requirements: RequirementsState = Field(default_factory=RequirementsState)
     whiteboard: str = ""
+    whiteboardGraph: WhiteboardGraph = Field(default_factory=WhiteboardGraph)
     componentsMentioned: list[str] = Field(default_factory=list)
     unresolvedQuestions: list[str] = Field(default_factory=list)
     activeScenario: str | None = None
     stuckCounter: int = 0
+    coverage: dict[str, CoverageTopic] = Field(default_factory=dict)
+    toolCalls: list[ToolExecutionRecord] = Field(default_factory=list)
     speakingTurns: dict[AgentId, int] = Field(
         default_factory=lambda: {
             "moderator": 0,

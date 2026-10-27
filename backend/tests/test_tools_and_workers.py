@@ -1,0 +1,149 @@
+from __future__ import annotations
+
+from app.graph.workers import (
+    coverage_worker,
+    extractor_worker,
+    fact_worker,
+    graph_worker,
+)
+from app.graph.workflow import InterviewGraphState, interview_workflow
+from app.models.state import ChatMessage, InterviewState
+from app.tools.analyst_tools import estimate_qps
+from app.tools.architect_tools import get_consistency_reference
+from app.tools.hiring_tools import calculate_score, verify_quote
+from app.tools.moderator_tools import stage_gate_status
+from app.tools.skeptic_tools import simulate_load
+
+
+def test_analyst_tools_estimate_qps():
+    """Validates math tool: 100M/month -> ~38.6 writes/s."""
+    res = estimate_qps(100_000_000, "month")
+    assert 38.0 <= res["avg_qps"] <= 39.0
+    assert 90.0 <= res["peak_qps"] <= 100.0
+    assert res["estimated_annual_storage_gb"] > 500
+
+
+def test_architect_tools_consistency_reference():
+    """Validates consistency fact checking tool against canon."""
+    cas = get_consistency_reference("cassandra")
+    assert "Tunable" in cas["model"]
+    assert "AP in CAP" in cas["fact"]
+
+
+def test_skeptic_tools_simulate_load():
+    """Validates load simulation under 100x surge."""
+    sim = simulate_load(400.0, 100.0)
+    assert sim["spike_qps"] == 40000.0
+    assert "40,000" in sim["recommended_probe"]
+
+
+def test_hiring_tools_verify_quote_strictly():
+    """Validates strict verbatim quote verification (HIR-002)."""
+    messages = [
+        ChatMessage(role="user", sender="candidate", content="We expect 100M URLs per month."),
+        ChatMessage(role="assistant", sender="analyst", content="Understood."),
+    ]
+    assert verify_quote("100M URLs per month", messages) is True
+    # Fabricated / hallucinated quote MUST be rejected
+    assert verify_quote("We need 99.999% five nines availability", messages) is False
+
+
+def test_hiring_tools_calculate_score_and_belt():
+    """Validates 100-point score formula and belt assignment."""
+    scores = {
+        "requirements_gathering": 4,
+        "data_modeling": 5,
+        "scalability_reasoning": 4,
+        "trade_off_articulation": 5,
+    }
+    res = calculate_score(scores)
+    # (4/5*20) + (5/5*25) + (4/5*30) + (5/5*25) = 16 + 25 + 24 + 25 = 90 (Brown Belt)
+    assert res["total_score"] == 90
+    assert res["belt"] == "brown"
+
+
+def test_moderator_tools_stage_gate_status():
+    """Validates exit criteria tracking."""
+    state = InterviewState(problem="url-shortener", stage="CLARIFYING")
+    info = stage_gate_status(state)
+    assert info["ready_to_advance"] is False
+    assert len(info["missing"]) > 0
+
+
+def test_silent_worker_requirements_extractor():
+    """Validates Requirements Extractor silent worker."""
+    state = InterviewState(problem="url-shortener", stage="CLARIFYING")
+    user_msg = "We expect 100M new URLs a month with a 10 to 1 ratio and latency < 100ms p99."
+    updated = extractor_worker.process(state, user_msg)
+
+    assert len(updated.requirements.scaleEstimates) >= 2
+    scale_text = " ".join(updated.requirements.scaleEstimates).lower()
+    assert "100m new urls a month" in scale_text
+    assert "10 to 1" in scale_text
+
+
+def test_silent_worker_graph_builder_parses_whiteboard():
+    """Validates Graph Builder worker parsing whiteboard syntax into React Flow nodes/edges."""
+    state = InterviewState(
+        problem="url-shortener",
+        stage="HIGH_LEVEL",
+        whiteboard="Client -> Load Balancer -> Web Service -> Redis -> Postgres",
+    )
+    updated = graph_worker.process(state, "Here is the basic layout.")
+
+    nodes = updated.whiteboardGraph.nodes
+    edges = updated.whiteboardGraph.edges
+    assert len(nodes) >= 4
+    assert len(edges) >= 3
+    labels = [n.label.lower() for n in nodes]
+    assert "client" in labels
+    assert "redis" in labels
+    assert "postgres" in labels
+    assert "Postgres" in updated.componentsMentioned
+    assert "Redis" in updated.componentsMentioned
+
+
+def test_silent_worker_coverage_tracker():
+    """Validates Coverage Tracker worker marking deep dive topics."""
+    state = InterviewState(problem="url-shortener", stage="DEEP_DIVE")
+    user_msg = "We shard by hash(code) and use Redis for LRU cache with circuit breakers."
+    updated = coverage_worker.process(state, user_msg)
+
+    assert "sharding" in updated.coverage and updated.coverage["sharding"].covered
+    assert "caching" in updated.coverage and updated.coverage["caching"].covered
+    assert (
+        "failure_resilience" in updated.coverage
+        and updated.coverage["failure_resilience"].covered
+    )
+    assert updated.exitCriteria.get("deep_dive_topics_covered") is True
+
+
+def test_silent_worker_fact_checker_detects_misconception():
+    """Validates Fact Checker worker detecting Cassandra instant consistency claim (EDGE-001)."""
+    state = InterviewState(problem="url-shortener", stage="DEEP_DIVE")
+    user_msg = "Since Cassandra gives instant multi-region consistency, we will just use that."
+    updated = fact_worker.process(state, user_msg)
+
+    assert len(updated.unresolvedQuestions) >= 1
+    assert "Cassandra" in updated.unresolvedQuestions[0]
+
+
+def test_compiled_langgraph_workflow_turn():
+    """Verifies that compiled LangGraph supervisor workflow runs end-to-end with tools & workers."""
+    state = InterviewState(problem="url-shortener", stage="CLARIFYING", turnCount=1)
+    gstate = InterviewGraphState(
+        state=state,
+        user_message="We need 100M URLs per month with a 10:1 read/write ratio.",
+    )
+
+    result = interview_workflow.invoke(gstate)
+
+    final_state = result["state"] if isinstance(result, dict) else result.state
+    speaker = result["active_speaker"] if isinstance(result, dict) else result.active_speaker
+    response_text = result["response_text"] if isinstance(result, dict) else result.response_text
+
+    assert speaker == "analyst"
+    assert len(response_text) > 10
+    # Tool execution records MUST be present in state
+    assert len(final_state.toolCalls) >= 1
+    assert any(tc.tool == "stage_gate_status" for tc in final_state.toolCalls)

@@ -172,68 +172,107 @@ Five agents, each with a narrow job, each reading the shared state and the probl
 
 ---
 
-## 5. Orchestration: The Interview State Machine
+## 5. Orchestration: The Compiled LangGraph Supervisor Pattern 🥋
 
-**One turn, end to end:**
+DesignDojo implements a true compiled LangGraph `StateGraph` with silent workers, a supervisor router, and tool-equipped specialist nodes:
 
-1. The user sends a message (or updates the whiteboard).
-2. The Moderator reads it with the current `InterviewState` and the problem
-   config, and decides two things: which specialist speaks next, and whether
-   a stage's exit criteria have been met.
-3. The chosen specialist generates a streamed response, rendered in the UI
-   with its own avatar and color, plus a routing tag ("→ Data Architect").
-4. `InterviewState` is updated — requirements, components mentioned,
-   unresolved questions, speaking-turn counters — and checkpointed.
+```mermaid
+flowchart TD
+    Start([User Utterance / Whiteboard]) --> PreWorkers["Silent Pre-Turn Workers<br/>(Extractor · GraphBuilder · FactChecker)"]
+    PreWorkers --> Supervisor["Moderator Supervisor Node<br/>(Gate Evaluator · Panel Balancer · Tools)"]
+    
+    Supervisor -- conditional_edge --> AnalystNode["Requirements Analyst Node<br/>(Tools: estimate_qps, get_scale_facts)"]
+    Supervisor -- conditional_edge --> ArchitectNode["Data Architect Node<br/>(Tools: get_canon_pitfalls, consistency_ref)"]
+    Supervisor -- conditional_edge --> SkepticNode["Scalability Skeptic Node<br/>(Tools: simulate_load, failure_catalog)"]
+    Supervisor -- conditional_edge --> HMNode["Hiring Manager Node<br/>(Tools: verify_quote, calculate_score)"]
+    Supervisor -- conditional_edge --> ModSpeakerNode["Moderator Transition / Meta Node"]
+    
+    AnalystNode --> PostWorkers["Silent Post-Turn Workers<br/>(CoverageTracker · EvidenceRecorder)"]
+    ArchitectNode --> PostWorkers
+    SkepticNode --> PostWorkers
+    HMNode --> PostWorkers
+    ModSpeakerNode --> PostWorkers
+    
+    PostWorkers --> Checkpoint[("LangGraph SQLite Checkpointer")]
+    Checkpoint --> EndNode([Next Candidate Turn])
+```
 
-**Stages:**
+**Execution Sequence:**
+
+1. **Pre-Turn Silent Workers:**
+   - **Requirements Extractor:** Structured extraction requiring verbatim transcript quotes.
+   - **Graph Builder:** Parses whiteboard syntax (`Client -> LB -> Web Service -> Redis -> Postgres`) into React Flow nodes and edges.
+   - **Fact Checker:** Flags canon misconceptions (e.g. Cassandra instant consistency) into `unresolvedQuestions`.
+2. **Moderator Supervisor (Router):**
+   - Evaluates stage exit criteria using `stage_gate_status` tool.
+   - Enforces panel balance using `speaking_balance` tool.
+   - Conditionally branches to the active specialist or handles handoffs.
+3. **Specialist Speaker Node:**
+   - Single speaker produces candidate response using loadable playbooks and calibrated tools.
+4. **Post-Turn Silent Workers:**
+   - **Coverage Tracker:** Updates technical topic coverage (`sharding`, `caching`, `failure_modes`) in `state.coverage` to advance stage gates.
+   - **Evidence Recorder:** Extracts articulated trade-offs into `state.scorecardDraft.evidence` after verifying with `verify_quote`.
+5. **Checkpointer:** Atomically persists the turn state to SQLite.
+
+**Stages & Exit Criteria:**
 
 | Stage | Who leads | Exit criteria |
 |---|---|---|
-| `CLARIFYING` | Requirements Analyst | Functional + non-functional requirements stated; scale numbers agreed |
-| `HIGH_LEVEL` | Moderator (open floor) | Broad architecture sketched on the whiteboard; core components named |
-| `DEEP_DIVE` | Data Architect + Scalability Skeptic | Storage, sharding, caching, and failure modes each stress-tested |
-| `WRAP_UP` | Hiring Manager | Scorecard delivered |
-
-**Turn-taking rules:**
-
-* Exactly one agent speaks per turn — no walls of text from the whole panel.
-* `@data`, `@skeptic`, `@hm` force-address a specialist; the Moderator yields.
-* If a specialist hasn't spoken in several turns, the Moderator hands them
-  the mic — unless the user's message is squarely in another agent's domain.
-* The Moderator speaks for itself only on stage transitions and meta-requests
-  (a "skip to the scorecard" request is handled gracefully, not literally).
-
-This is LangGraph's supervisor pattern: the Moderator is the supervisor node
-routing to specialist worker nodes over shared, checkpointed state. The
-implementation follows the official `langgraph-supervisor` reference.
+| `CLARIFYING` | Requirements Analyst | Functional $\ge 2$, non-functional $\ge 1$, scale estimates $\ge 2$ |
+| `HIGH_LEVEL` | Moderator (open floor) | Whiteboard graph contains core nodes (LB, API, Storage, Cache) |
+| `DEEP_DIVE` | Data Architect + Scalability Skeptic | Sharding, caching, and failure modes each stress-tested; turns $\ge 12$ |
+| `WRAP_UP` | Hiring Manager | Scorecard delivered with verbatim evidence quotes and belt ranking |
 
 ---
 
-## 6. Shared Agent State
+## 6. Shared Agent State & Tool Registry
 
-All agents read from and write to one shared context object. This is what
-makes them a team rather than five isolated chatbots.
+All agents and workers operate on a single typed context model:
 
 ```typescript
 type AgentId = 'moderator' | 'analyst' | 'architect' | 'skeptic' | 'hiring_manager';
 
 interface InterviewState {
-  problem: string;            // "url-shortener"
+  problem: string;                  // "url-shortener"
   stage: 'CLARIFYING' | 'HIGH_LEVEL' | 'DEEP_DIVE' | 'WRAP_UP';
   turnCount: number;
-  requirements: {             // populated by the Requirements Analyst
+  requirements: {                   // Populated by Requirements Extractor
     functional: string[];
     nonFunctional: string[];
-    scaleEstimates: string[];  // "100M new URLs/mo, 10:1 R:W"
+    scaleEstimates: string[];        // "100M new URLs/mo", "10:1 ratio"
   };
-  whiteboard: string;          // user-maintained markdown architecture
-  componentsMentioned: string[];  // ["Redis", "DynamoDB", "Kafka"]
-  unresolvedQuestions: string[];   // agents flag concerns here
-  speakingTurns: Record<AgentId, number>;  // panel-balance tracking
-  scorecardDraft: {            // Hiring Manager accumulates evidence
-    evidence: { rubric: string; quote: string; turn: number }[];
+  whiteboard: string;                // User markdown architecture
+  whiteboardGraph: {                // Populated by Graph Builder for React Flow
+    nodes: Array<{ id: string; label: string; category: string }>;
+    edges: Array<{ source: string; target: string; label?: string }>;
+  };
+  componentsMentioned: string[];    // ["Redis", "Postgres", "Load Balancer"]
+  unresolvedQuestions: string[];     // Flagged by Fact Checker / Specialists
+  activeScenario: string | null;     // Skeptic outage drill lock ("regional_outage")
+  stuckCounter: number;              // Stall detection for hint ladder
+  coverage: Record<string, {         // Populated by Coverage Tracker
+    covered: boolean;
+    turn_covered?: number;
+    evidence_quote: string;
+  }>;
+  toolCalls: Array<{                // Tool execution log visible in UI
+    tool: string;
+    caller: string;
+    args: Record<string, any>;
+    result: any;
+  }>;
+  speakingTurns: Record<AgentId, number>;
+  scorecardDraft: {
+    evidence: Array<{ rubric: string; quote: string; turn: number }>;
+  };
+  finalScorecard?: {
+    total_score: number;             // 0-100 scale
+    belt: 'white' | 'yellow' | 'green' | 'brown' | 'black';
+    status: 'complete' | 'provisional';
   };
   lastSpeaker: AgentId;
+  messages: Array<{ role: string; sender: string; content: string }>;
+  exitCriteria: Record<string, boolean>;
 }
 ```
 

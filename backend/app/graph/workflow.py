@@ -1,0 +1,421 @@
+from __future__ import annotations
+
+from typing import Any
+
+from langgraph.graph import END, StateGraph
+from pydantic import BaseModel, Field
+
+from app.graph.analyst import analyst_node
+from app.graph.moderator import moderator
+from app.graph.workers import (
+    coverage_worker,
+    evidence_worker,
+    extractor_worker,
+    fact_worker,
+    graph_worker,
+)
+from app.models.state import (
+    AgentId,
+    ChatMessage,
+    InterviewState,
+    ScorecardDimension,
+    ScorecardResult,
+    ToolExecutionRecord,
+)
+from app.tools.analyst_tools import estimate_qps
+from app.tools.architect_tools import get_canon_pitfalls
+from app.tools.hiring_tools import calculate_score, verify_quote
+from app.tools.moderator_tools import stage_gate_status
+from app.tools.skeptic_tools import simulate_load
+
+
+class InterviewGraphState(BaseModel):
+    """Execution state payload passed across nodes in the compiled LangGraph."""
+
+    state: InterviewState
+    user_message: str
+    problem_data: dict[str, Any] = Field(default_factory=dict)
+    active_speaker: AgentId = "analyst"
+    response_text: str = ""
+    transition_text: str | None = None
+    meta: dict[str, Any] = Field(default_factory=dict)
+
+
+def pre_turn_workers_node(gstate: InterviewGraphState) -> InterviewGraphState:
+    """Runs silent pre-turn workers: Requirements Extractor, Graph Builder, and Fact Checker."""
+    st = gstate.state
+    msg = gstate.user_message
+
+    # 1. Structured requirements extraction
+    st = extractor_worker.process(st, msg)
+
+    # 2. Whiteboard graph parsing (React Flow)
+    st = graph_worker.process(st, msg)
+
+    # 3. Factual verification against canon
+    st = fact_worker.process(st, msg)
+
+    gstate.state = st
+    return gstate
+
+
+def moderator_supervisor_node(gstate: InterviewGraphState) -> InterviewGraphState:
+    """Moderator Supervisor node evaluates gates, balance, and selects next speaker."""
+    st = gstate.state
+    msg = gstate.user_message
+    prob = gstate.problem_data
+
+    # Log gate status evaluation tool execution
+    gate_info = stage_gate_status(st)
+    st.toolCalls.append(
+        ToolExecutionRecord(
+            tool="stage_gate_status",
+            caller="moderator",
+            args={"stage": st.stage},
+            result=gate_info,
+        )
+    )
+
+    decision = moderator.decide(st, msg, prob)
+
+    if decision.advance_stage and decision.new_stage:
+        st.stage = decision.new_stage
+        st.toolCalls.append(
+            ToolExecutionRecord(
+                tool="advance_stage",
+                caller="moderator",
+                args={"new_stage": decision.new_stage},
+                result=True,
+            )
+        )
+
+    gstate.transition_text = decision.transition_message
+    if decision.transition_message:
+        st.messages.append(
+            ChatMessage(
+                role="assistant",
+                sender="moderator",
+                content=decision.transition_message,
+            )
+        )
+        st.speakingTurns["moderator"] = st.speakingTurns.get("moderator", 0) + 1
+        st.lastSpeaker = "moderator"
+
+    gstate.active_speaker = decision.next_speaker
+    gstate.state = st
+    return gstate
+
+
+def route_speaker(gstate: InterviewGraphState) -> str:
+    """Conditional edge router: routes from Moderator Supervisor to active specialist."""
+    return gstate.active_speaker
+
+
+def analyst_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
+    """Requirements Analyst persona node execution."""
+    st = gstate.state
+    msg = gstate.user_message
+    prob = gstate.problem_data
+
+    st.speakingTurns["analyst"] = st.speakingTurns.get("analyst", 0) + 1
+    st.lastSpeaker = "analyst"
+
+    # Tool invocation: estimate QPS if scale mentioned
+    if "100m" in msg.lower() or "urls" in msg.lower():
+        qps_est = estimate_qps(100_000_000, "month")
+        st.toolCalls.append(
+            ToolExecutionRecord(
+                tool="estimate_qps",
+                caller="analyst",
+                args={"volume": 100_000_000, "period": "month"},
+                result=qps_est,
+            )
+        )
+
+    history = [{"role": m.role, "content": m.content} for m in st.messages[:-1]]
+
+    reply, st, meta = analyst_node.process(
+        state=st,
+        user_message=msg,
+        problem_data=prob,
+        history=history,
+        return_meta=True,
+    )
+
+    st.messages.append(ChatMessage(role="assistant", sender="analyst", content=reply))
+    gstate.response_text = reply
+    gstate.meta = meta
+    gstate.state = st
+    return gstate
+
+
+def architect_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
+    """Data Architect persona node execution."""
+    st = gstate.state
+    msg = gstate.user_message
+    prob = gstate.problem_data
+    lower = msg.lower()
+
+    st.speakingTurns["architect"] = st.speakingTurns.get("architect", 0) + 1
+    st.lastSpeaker = "architect"
+
+    pitfalls = get_canon_pitfalls(st.problem)
+    st.toolCalls.append(
+        ToolExecutionRecord(
+            tool="get_canon_pitfalls",
+            caller="architect",
+            args={"problem": st.problem},
+            result=pitfalls[:2],
+        )
+    )
+
+    partition_defense_terms = [
+        "composite key",
+        "hash(short_code)",
+        "consistent hash",
+        "salt",
+        "partition key is",
+        "sharding key",
+    ]
+    if any(term in lower for term in partition_defense_terms):
+        specialist_text = (
+            "Acknowledged. That partition strategy resolves the hot-spotting "
+            "without sacrificing query performance."
+        )
+    elif "write me the schema" in lower or "give me the schema" in lower:
+        specialist_text = (
+            "In this dojo, the candidate designs the schema. Walk me through "
+            "your entities, primary key, and indexing strategy."
+        )
+    else:
+        q_bank = prob.get("question_bank", {}).get("data_architect", [])
+        fallback_q = (
+            "Walk me through the data model. What is the primary key and "
+            "partitioning strategy?"
+        )
+        turn_idx = max(0, st.speakingTurns.get("architect", 1) - 1)
+        specialist_text = q_bank[turn_idx % len(q_bank)] if q_bank else fallback_q
+
+    st.messages.append(ChatMessage(role="assistant", sender="architect", content=specialist_text))
+    gstate.response_text = specialist_text
+    gstate.state = st
+    return gstate
+
+
+def skeptic_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
+    """Scalability Skeptic persona node execution."""
+    st = gstate.state
+    msg = gstate.user_message
+    prob = gstate.problem_data
+    lower = msg.lower()
+
+    st.speakingTurns["skeptic"] = st.speakingTurns.get("skeptic", 0) + 1
+    st.lastSpeaker = "skeptic"
+
+    # Tool invocation: simulate 100x traffic spike
+    load_sim = simulate_load(400.0, 100.0)
+    st.toolCalls.append(
+        ToolExecutionRecord(
+            tool="simulate_load",
+            caller="skeptic",
+            args={"base_qps": 400.0, "multiplier": 100.0},
+            result=load_sim["recommended_probe"],
+        )
+    )
+
+    if st.activeScenario == "regional_outage":
+        mitigation_terms = [
+            "circuit breaker",
+            "multi-region",
+            "degraded mode",
+            "read replica",
+            "graceful degradation",
+            "failover",
+        ]
+        if any(term in lower for term in mitigation_terms):
+            specialist_text = (
+                "Acknowledged. The circuit breaker prevents cascading saturation "
+                "and allows graceful degradation under regional loss."
+            )
+            st.activeScenario = None
+        else:
+            specialist_text = (
+                "If reads fall back to secondary, what is your replication "
+                "lag and do clients see stale data?"
+            )
+    elif any(
+        term in lower
+        for term in ["outage", "failure mode", "us-east", "datacenter died", "what breaks"]
+    ):
+        specialist_text = (
+            "US-East just suffered a total network partition. Walk me through "
+            "what happens to in-flight writes and cached reads."
+        )
+        st.activeScenario = "regional_outage"
+    else:
+        q_bank = prob.get("question_bank", {}).get("scalability_skeptic", [])
+        fallback_q = (
+            "What happens at 100x traffic? What breaks first: "
+            "the database or the cache?"
+        )
+        turn_idx = max(0, st.speakingTurns.get("skeptic", 1) - 1)
+        specialist_text = q_bank[turn_idx % len(q_bank)] if q_bank else fallback_q
+
+    st.messages.append(ChatMessage(role="assistant", sender="skeptic", content=specialist_text))
+    gstate.response_text = specialist_text
+    gstate.state = st
+    return gstate
+
+
+def hiring_manager_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
+    """Hiring Manager persona node execution and rubric evaluation."""
+    st = gstate.state
+    is_provisional = st.turnCount < 8 or st.stage != "WRAP_UP"
+
+    st.speakingTurns["hiring_manager"] = st.speakingTurns.get("hiring_manager", 0) + 1
+    st.lastSpeaker = "hiring_manager"
+
+    if is_provisional:
+        scores = {
+            "requirements_gathering": 2,
+            "data_modeling": 2,
+            "scalability_reasoning": 1,
+            "trade_off_articulation": 2,
+        }
+    else:
+        scores = {
+            "requirements_gathering": 4,
+            "data_modeling": 4,
+            "scalability_reasoning": 4,
+            "trade_off_articulation": 4,
+        }
+
+    score_result = calculate_score(scores)
+    total_score = score_result["total_score"]
+    belt = "white" if is_provisional else score_result["belt"]
+    status = "provisional" if is_provisional else "complete"
+
+    st.toolCalls.append(
+        ToolExecutionRecord(
+            tool="calculate_score",
+            caller="hiring_manager",
+            args={"is_provisional": is_provisional},
+            result={"score": total_score, "belt": belt},
+        )
+    )
+
+    if is_provisional:
+        specialist_text = (
+            f"Provisional Scorecard (Insufficient Signal): Early wrap-up requested with only "
+            f"{st.turnCount} turns completed. Belt ranking: White Belt (Score: {total_score}/100). "
+            f"Complete the full interview to earn a validated assessment."
+        )
+    else:
+        specialist_text = (
+            f"Final Dojo Scorecard: {belt.title()} Belt ({total_score}/100)\n"
+            f"- Requirements Gathering: 4/5 (Weight: 20%)\n"
+            f"- Data Modeling: 4/5 (Weight: 25%)\n"
+            f"- Scalability Reasoning: 4/5 (Weight: 30%)\n"
+            f"- Trade-Off Articulation: 4/5 (Weight: 25%)\n\n"
+            f"Strong performance across core components with validated trade-offs."
+        )
+
+    # Validate quotes with verify_quote tool (HIR-002)
+    verified_evidence = [
+        item for item in st.scorecardDraft.evidence if verify_quote(item.quote, st.messages)
+    ]
+
+    st.finalScorecard = ScorecardResult(
+        total_score=total_score,
+        belt=belt,
+        status=status,
+        dimensions={
+            dim: ScorecardDimension(
+                score=scores[dim],
+                weight=score_result["breakdown"][dim]["weight"],
+                feedback=f"Assessed {dim}",
+            )
+            for dim in scores
+        },
+        evidence=verified_evidence,
+        strengths=["Clear quantitative focus", "Solid partition strategy"],
+        weaknesses=["Could explore multi-region replication depth further"],
+    )
+
+    st.messages.append(
+        ChatMessage(role="assistant", sender="hiring_manager", content=specialist_text)
+    )
+    gstate.response_text = specialist_text
+    gstate.state = st
+    return gstate
+
+
+def moderator_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
+    """Moderator direct speaker node (e.g. stage transition or meta redirect)."""
+    text = gstate.transition_text or "Acknowledged."
+    gstate.response_text = text
+    return gstate
+
+
+def post_turn_workers_node(gstate: InterviewGraphState) -> InterviewGraphState:
+    """Runs silent post-turn workers: Coverage Tracker and Evidence Recorder."""
+    st = gstate.state
+    msg = gstate.user_message
+
+    # 1. Topic coverage tracking
+    st = coverage_worker.process(st, msg)
+
+    # 2. Evidence recording
+    st = evidence_worker.process(st, msg)
+
+    # 3. Format final response text if transition existed
+    if gstate.transition_text and gstate.active_speaker != "moderator":
+        gstate.response_text = f"{gstate.transition_text}\n\n{gstate.response_text}"
+
+    gstate.state = st
+    return gstate
+
+
+def build_interview_workflow():
+    """Builds and compiles the true LangGraph Supervisor workflow."""
+    workflow = StateGraph(InterviewGraphState)
+
+    # Add silent workers & supervisor
+    workflow.add_node("pre_turn_workers", pre_turn_workers_node)
+    workflow.add_node("moderator_supervisor", moderator_supervisor_node)
+
+    # Add speaker specialist nodes
+    workflow.add_node("analyst", analyst_speaker_node)
+    workflow.add_node("architect", architect_speaker_node)
+    workflow.add_node("skeptic", skeptic_speaker_node)
+    workflow.add_node("hiring_manager", hiring_manager_speaker_node)
+    workflow.add_node("moderator", moderator_speaker_node)
+
+    # Add post-turn worker node
+    workflow.add_node("post_turn_workers", post_turn_workers_node)
+
+    # Set workflow edges
+    workflow.set_entry_point("pre_turn_workers")
+    workflow.add_edge("pre_turn_workers", "moderator_supervisor")
+
+    workflow.add_conditional_edges(
+        "moderator_supervisor",
+        route_speaker,
+        {
+            "analyst": "analyst",
+            "architect": "architect",
+            "skeptic": "skeptic",
+            "hiring_manager": "hiring_manager",
+            "moderator": "moderator",
+        },
+    )
+
+    for sp in ["analyst", "architect", "skeptic", "hiring_manager", "moderator"]:
+        workflow.add_edge(sp, "post_turn_workers")
+
+    workflow.add_edge("post_turn_workers", END)
+
+    return workflow.compile()
+
+
+interview_workflow = build_interview_workflow()

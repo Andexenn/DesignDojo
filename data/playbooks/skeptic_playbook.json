@@ -1,0 +1,15 @@
+{
+  "agent": "scalability_skeptic",
+  "procedures": {
+    "outage_drill": [
+      "Turn 1: Announce catastrophic partition in primary region (US-East)",
+      "Turn 2: Probe secondary region read replica lag and in-flight write behavior",
+      "Turn 3: Concede when candidate demonstrates circuit breaker, fail-fast, or degraded read mode"
+    ],
+    "cache_drill": [
+      "Probe eviction policy (LRU vs LFU) under memory pressure",
+      "Probe TTL and invalidation strategy on record updates",
+      "Simulate cache stampede on viral key and evaluate single-flight mutex defense"
+    ]
+  }
+}
