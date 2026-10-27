@@ -31,7 +31,7 @@ Every knob that needs calibrating, and the artifact that calibrates it:
 | Judge prompt | your hand grades (`calibration/`) | held-out set | a judge tuned on pass rate drifts toward green |
 | Assertion wording | judge flips on dev runs | — | a flaky assertion is an ambiguous assertion — rewrite it |
 | Rubric weights (20/25/30/25) | hand-graded transcripts | tier ordering | product decision, not model output |
-| Belt thresholds (90/75/60) | hand-graded transcripts | gut-belt vs formula-belt | same |
+| 5-Belt thresholds (95/85/75/60) | hand-graded transcripts | gut-belt vs formula-belt | same |
 
 The Moderator's rules, stage exit criteria, `@mention` override, and panel-balance thresholds are all "guardrails" — and they calibrate from transcripts, because they only break in context. A gate that holds in every synthetic case can still fold the first time a real user pushes back.
 

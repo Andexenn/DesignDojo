@@ -22,7 +22,7 @@ rubric dimensions, evidence-backed feedback, and a belt ranking.
 
 This brief describes the **complete build** — the finished product as it will
 be demonstrated and submitted. Everything listed here ships: the full
-five-agent panel, a three-problem library spanning white to blue belt, the
+five-agent panel, a three-problem library spanning white to blue belt katas with 5-belt candidate ranking, the
 four-stage interview loop with resumable sessions, a streaming multi-agent
 chat UI with a live whiteboard panel, scorecards with belt progression, and a
 17-case automated eval suite whose pass rate is tracked like CI. There is no
@@ -80,7 +80,7 @@ below is built and demonstrated.
 | Problem library | 3 fully-configured problems: URL Shortener (white belt), Notification Service (green), News Feed (blue) |
 | Streaming chat UI | Next.js chat with per-agent avatars and colors, token streaming over SSE, whiteboard side panel |
 | Visible-architecture UI | Stage timeline with live exit-criteria checklists + Jev confidence rings; living architecture graph that grows with the design and flashes under attack (§3.1) |
-| Scorecard & belts | Evidence-backed rubric scores, belt ranking, transcript replay |
+| Scorecard & belts | Evidence-backed rubric scores, 5-belt ranking (white → yellow → green → blue → black), transcript replay |
 | Resumable sessions | LangGraph checkpointer — close the tab mid-interview, resume later |
 | Eval suite | 17 behavioral test cases, automated LLM-judge grading, pass-rate dashboard |
 | Deployed demo | Public URL: frontend on Vercel, backend on Fly.io, judge-ready |
@@ -113,7 +113,7 @@ the dojo metaphor pays for itself.
 | # | Addition | Hrs | What the judge sees |
 |---|---|---|---|
 | 4 | 3D Dojo lobby | 8-10 | Spline scene for problem selection — three belt-tiered arenas; lazy-loaded, `frameloop="demand"`, plain-list fallback if WebGL fails |
-| 5 | Belt record wall | 3 | Home-screen strip of past scorecards — white → green → blue; the dojo metaphor made literal |
+| 5 | Belt record wall | 3 | Home-screen strip of past scorecards — white → yellow → green → blue → black; the dojo metaphor made literal |
 | 6 | Training-plan drills | 2 | One extra call after the belt: drills generated from your weakest rubric dimension, citing the problem config's pitfalls |
 | 7 | Agent presence | 2 | Entrance animations + a distinct "mic take" per agent — the panel feels like people |
 

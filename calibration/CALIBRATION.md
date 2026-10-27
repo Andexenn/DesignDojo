@@ -41,7 +41,7 @@ Sanity checks, in order:
 
 1. **Tier ordering.** weak < medium < strong must hold in both your grades and the system's. If the system can't order the tiers, the Hiring Manager prompt is grading politeness, not signal — fix the HM prompt, re-run.
 2. **Delta discipline.** System within ~15% of your totals on two-thirds of the set. One big delta is fine (argue with yourself in the notes); a pattern is a bug.
-3. **Belt gut-check.** Cover the system's belt, read the transcript, say from the gut what belt you'd award. If gut and formula disagree on 2+ transcripts, revisit the thresholds (90/75/60) or the weights (20/25/30/25) — here, in this file, with a one-line rationale — and recompute the whole set. Belt thresholds are a product decision; this is where product decisions get made, once, on purpose.
+3. **Belt gut-check.** Cover the system's belt, read the transcript, say from the gut what belt you'd award. If gut and formula disagree on 2+ transcripts, revisit the 5-belt thresholds (95/85/75/60) or the weights (20/25/30/25) — here, in this file, with a one-line rationale — and recompute the whole set. Belt thresholds are a product decision; this is where product decisions get made, once, on purpose.
 
 ## Cadence
 

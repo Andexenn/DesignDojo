@@ -11,8 +11,8 @@
 The scorecard is not an informal summary; it is an evidence-backed judicial record signed by the Hiring Manager (**Shihan 師範**):
 
 * **Hero Belt Banner:**
-  * Displays the earned belt insignia:
-    * `白帯 (White Belt)` • `緑帯 (Green Belt)` • `青帯 (Blue Belt)` • `黒帯 (Black Belt)`
+  * Displays the earned belt insignia across the 5 martial ranks:
+    * `白帯 (White Belt)` • `黄帯 (Yellow Belt)` • `緑帯 (Green Belt)` • `青帯 (Blue Belt)` • `黒帯 (Black Belt)`
   * Total composite score out of 100 (`code-computed` from the 4 weighted rubric dimensions).
   * Formal verdict text (e.g., *"Recommended for L5 Senior Systems Architect"* or *"Retain White Belt — Deepen hot-partition mitigations"*).
 

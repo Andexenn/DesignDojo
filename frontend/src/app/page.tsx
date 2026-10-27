@@ -40,9 +40,11 @@ const agents = [
 ];
 
 const belts = [
-  { belt: "White Belt ⚪", score: "≥ 60%", level: "Junior / New Grad", problem: "URL Shortener" },
-  { belt: "Green Belt 🟢", score: "≥ 75%", level: "Mid-Level Engineer", problem: "Notification Service" },
-  { belt: "Blue Belt 🔵", score: "≥ 90%", level: "Senior / Staff Engineer", problem: "Twitter-Scale News Feed" },
+  { belt: "White Belt ⚪ (白帯)", score: "< 60%", level: "Intern / Foundation", problem: "Diagnostic Baseline" },
+  { belt: "Yellow Belt 🟡 (黄帯)", score: "≥ 60%", level: "Junior Engineer (L3)", problem: "URL Shortener Kata" },
+  { belt: "Green Belt 🟢 (緑帯)", score: "≥ 75%", level: "Mid-Level Engineer (L4)", problem: "Notification Service Kata" },
+  { belt: "Blue Belt 🔵 (青帯)", score: "≥ 85%", level: "Senior / Staff (L5)", problem: "Twitter-Scale News Feed Kata" },
+  { belt: "Black Belt ⚫ (黒帯)", score: "≥ 95%", level: "Principal / Master (L6+)", problem: "Full Chaos Sparring Run" },
 ];
 
 export default function Home() {
@@ -90,8 +92,8 @@ export default function Home() {
 
       {/* Belt Ranks */}
       <section className="flex flex-col gap-4">
-        <h2 className="text-xl font-bold text-slate-200">Belt Progression System</h2>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <h2 className="text-xl font-bold text-slate-200">5-Tier Belt Progression System</h2>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           {belts.map((b) => (
             <div
               key={b.belt}

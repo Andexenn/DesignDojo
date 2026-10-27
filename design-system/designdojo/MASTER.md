@@ -68,14 +68,15 @@ Each agent has a dedicated martial archetype, Kamon emblem, border accent, and s
 | **Scalability Skeptic** | **Ronin / Sparring Partner** (組手)<br>Chaos Tester | Crimson Flame | `#EF4444` | `text-rose-400 bg-rose-950/40 border-rose-500/40` | `Flame` / `Zap` |
 | **Hiring Manager** | **Shihan** (師範)<br>Grandmaster Evaluator | Jade Emerald | `#10B981` | `text-emerald-400 bg-emerald-950/40 border-emerald-500/40` | `Award` / `Scroll` |
 
-### 2.3 Belt Progression System Palette
+### 2.3 Belt Progression System Palette (5 Ranks)
 
-| Belt Tier | Kanji | Color Name | Hex Token | Glow & Border Token | Problem Kata | Target Bar |
+| Belt Tier | Kanji | Color Name | Hex Token | Glow & Border Token | Benchmark Arena | Score & Seniority |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **White Belt** | 白帯 (*Shiro-obi*) | Ivory Cloud | `#F8FAFC` | `border-slate-200/50 shadow-slate-200/10` | URL Shortener | Junior / L3 |
-| **Green Belt** | 緑帯 (*Midori-obi*) | Bamboo Jade | `#10B981` | `border-emerald-500/50 shadow-emerald-500/20` | Notification Service | Mid-Level / L4 |
-| **Blue Belt** | 青帯 (*Ao-obi*) | Samurai Ocean | `#3B82F6` | `border-blue-500/50 shadow-blue-500/20` | News Feed | Senior / L5 |
-| **Black Belt** | 黒帯 (*Kuro-obi*) | Urushi Lacquer | `#0F172A` | `border-amber-400/80 shadow-amber-400/30` | Full Sparring Run | Staff / Principal (L6+) |
+| **White Belt** | 白帯 (*Shiro-obi*) | Ivory Cloud | `#F8FAFC` | `border-slate-200/50 shadow-slate-200/10` | Diagnostic Baseline | $< 60\%$ (Intern / Foundation) |
+| **Yellow Belt** | 黄帯 (*Kiiro-obi*) | Amber Gold | `#EAB308` | `border-amber-500/50 shadow-amber-500/20` | URL Shortener Kata | $60\% - 74\%$ (Junior / L3) |
+| **Green Belt** | 緑帯 (*Midori-obi*) | Bamboo Jade | `#10B981` | `border-emerald-500/50 shadow-emerald-500/20` | Notification Service Kata | $75\% - 84\%$ (Mid-Level / L4) |
+| **Blue Belt** | 青帯 (*Ao-obi*) | Samurai Ocean | `#3B82F6` | `border-blue-500/50 shadow-blue-500/20` | News Feed Kata | $85\% - 94\%$ (Senior / L5) |
+| **Black Belt** | 黒帯 (*Kuro-obi*) | Urushi Lacquer | `#0F172A` | `border-amber-400/80 shadow-amber-400/30` | Full Chaos Sparring Run | $\ge 95\%$ (Staff / Principal L6+) |
 
 ---
 

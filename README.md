@@ -40,13 +40,15 @@ graph TD
 
 ## 🥋 Belt Progression System
 
-The panel awards belt rankings across four weighted rubric dimensions: **Requirements Gathering (20%)**, **Data Modeling (25%)**, **Scalability Reasoning (30%)**, and **Trade-Off Articulation (25%)**:
+The panel awards five belt rankings based on composite scores across four weighted rubric dimensions: **Requirements Gathering (20%)**, **Data Modeling (25%)**, **Scalability Reasoning (30%)**, and **Trade-Off Articulation (25%)**:
 
-| Belt | Score | Seniority Benchmark | Problem |
+| Belt | Score Range | Seniority Benchmark | Benchmark Arena / Kata |
 |---|---|---|---|
-| **White Belt** ⚪ | $\ge 60\%$ | Junior / New Grad | [Design a URL Shortener](file:///data/problems/url-shortener.json) |
-| **Green Belt** 🟢 | $\ge 75\%$ | Mid-Level Engineer | [Design a Notification Service](file:///data/problems/notification-service.json) |
-| **Blue Belt** 🔵 | $\ge 90\%$ | Senior / Staff Engineer | [Design a Twitter-Scale News Feed](file:///data/problems/news-feed.json) |
+| **White Belt** ⚪ (白帯) | $< 60\%$ | Intern / Foundation | Baseline Diagnostic (Needs guided scope & fundamentals) |
+| **Yellow Belt** 🟡 (黄帯) | $60\% - 74\%$ | Junior Engineer (L3) | [Design a URL Shortener](file:///data/problems/url-shortener.json) (White Belt Kata) |
+| **Green Belt** 🟢 (緑帯) | $75\% - 84\%$ | Mid-Level Engineer (L4) | [Design a Notification Service](file:///data/problems/notification-service.json) (Green Belt Kata) |
+| **Blue Belt** 🔵 (青帯) | $85\% - 94\%$ | Senior / Staff (L5) | [Design a Twitter-Scale News Feed](file:///data/problems/news-feed.json) (Blue Belt Kata) |
+| **Black Belt** ⚫ (黒帯) | $\ge 95\%$ | Principal / Master (L6+) | Full Sparring Run (Survives multi-region failover & chaos drills) |
 
 ---
 

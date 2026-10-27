@@ -13,12 +13,12 @@ The lobby welcomes the candidate into the dojo before stepping onto the tatami:
 * **Hero Section:**
   * Clean, atmospheric Sumi-e background with subtle tatami grid lines.
   * Headline: *"DesignDojo — The System Design Arena That Fights Back."*
-  * Quick belt progression overview (`Shu-Ha-Ri` framework).
+  * Quick 5-belt progression overview (`Shu-Ha-Ri` framework: White → Yellow → Green → Blue → Black).
 
-* **Problem Kata Selection Cards (3 Canonical Problems):**
-  1. **URL Shortener (TinyURL / Bitly)** — `白帯 (White Belt)` | Beginner | Core focus: ID generation, 301 vs 302, caching.
-  2. **Notification Service** — `緑帯 (Green Belt)` | Intermediate | Core focus: Fan-out bursts, idempotency, multi-channel rate limiting.
-  3. **News Feed (Twitter / Instagram)** — `青帯 (Blue Belt)` | Advanced | Core focus: Celebrity problem, hybrid push/pull, hot partition storage.
+* **Problem Kata Selection Cards (3 Canonical Benchmark Arenas):**
+  1. **URL Shortener (TinyURL / Bitly)** — `白帯 (White Belt Kata)` | Beginner Arena | Tests White & Yellow Belt fundamentals.
+  2. **Notification Service** — `緑帯 (Green Belt Kata)` | Intermediate Arena | Tests Green Belt fan-out and idempotency.
+  3. **News Feed (Twitter / Instagram)** — `青帯 (Blue Belt Kata)` | Advanced Arena | Tests Blue & Black Belt distributed mastery.
 
 * **Card Components:**
   * Kanji belt badge in top-right corner (`白帯`, `緑帯`, `青帯`).

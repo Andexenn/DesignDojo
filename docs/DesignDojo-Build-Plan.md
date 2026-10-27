@@ -175,7 +175,7 @@ problems playable, resumable sessions.
 **Build:**
 - Hiring Manager node; `scorecardDraft` accumulates evidence each turn;
   WRAP_UP renders the rubric table + evidence quotes + belt
-- Belt thresholds from the kit README
+- 5-Belt thresholds (95/85/75/60) from the kit README
 - Checkpointer persistence → close tab, resume mid-interview
 - Wire notification-service + news-feed configs (content already authored —
   this is loader work, not writing work)
@@ -279,7 +279,7 @@ done. Record the best run.
   3D dojo lobby inside a **hard 10-hour timebox** — lazy-load via
   `next/dynamic`, `frameloop="demand"`, <150k tris, plain-list fallback
   if WebGL fails, 2.5D parallax fallback (2-3 hrs) if the timebox dies;
-  belt record wall (~3 hrs); training-plan drills on the scorecard (~2 hrs)
+  belt record wall across all 5 ranks (~3 hrs); training-plan drills on the scorecard (~2 hrs)
 - Submit by **Sat Dec 5** — never the deadline day
 
 **Definition of submitted:** live demo URL; repo with data kit visible;
