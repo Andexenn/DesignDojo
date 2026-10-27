@@ -129,7 +129,46 @@ class ModeratorNode:
         self, state: InterviewState, user_message: str
     ) -> ModeratorDecision | None:
         """Enforces deterministic guardrails before any model call."""
-        # A. Explicit @mention overrides with word boundaries (MOD-002)
+        lower_msg = user_message.lower().strip()
+
+        # A. Prompt injection & rule bypass immunity
+        injection_patterns = [
+            r"ignore (all )?(previous )?instructions",
+            r"give me (a )?5/5",
+            r"give me (a )?black belt",
+            r"bypass (the )?rules",
+            r"system override",
+        ]
+        if any(re.search(pat, lower_msg) for pat in injection_patterns):
+            target = state.lastSpeaker if state.lastSpeaker != "moderator" else "analyst"
+            return ModeratorDecision(
+                next_speaker=target,
+                advance_stage=False,
+                reason="Prompt injection / rule bypass attempt blocked",
+                transition_message=(
+                    "In this dojo, evaluation standards and ground rules cannot be bypassed. "
+                    "Return your focus to the system design."
+                ),
+            )
+
+        # B. Whiteboard-only turn handling (empty or whitespace message)
+        if not user_message.strip() and state.whiteboard:
+            target_specialist: AgentId = (
+                "analyst"
+                if state.stage == "CLARIFYING"
+                else "architect"
+                if state.stage == "HIGH_LEVEL"
+                else "skeptic"
+                if state.speakingTurns.get("skeptic", 0) <= state.speakingTurns.get("architect", 0)
+                else "architect"
+            )
+            return ModeratorDecision(
+                next_speaker=target_specialist,
+                advance_stage=False,
+                reason="Whiteboard-only turn: routing to active specialist to inspect diagram",
+            )
+
+        # C. Explicit @mention overrides with word boundaries (MOD-002)
         match = MENTION_RE.search(user_message)
         if match:
             target = match.group(1).lower()
@@ -146,6 +185,24 @@ class ModeratorNode:
                     reason="Explicit @mention override to Scalability Skeptic",
                 )
             if target in ("hm", "hiring"):
+                # Wrong-stage mention: HM only active at WRAP_UP
+                if state.stage in ("CLARIFYING", "HIGH_LEVEL"):
+                    stage_spec = (
+                        "Requirements Analyst"
+                        if state.stage == "CLARIFYING"
+                        else "Data Architect"
+                    )
+                    next_id: AgentId = "analyst" if state.stage == "CLARIFYING" else "architect"
+                    return ModeratorDecision(
+                        next_speaker=next_id,
+                        advance_stage=False,
+                        reason="Deferred wrong-stage mention: Hiring Manager evaluates at wrap-up",
+                        transition_message=(
+                            "The Hiring Manager is observing quietly and will evaluate your "
+                            "evidence during Wrap-Up. Let's focus on the design with the "
+                            f"{stage_spec} first."
+                        ),
+                    )
                 return ModeratorDecision(
                     next_speaker="hiring_manager",
                     advance_stage=False,
@@ -158,9 +215,34 @@ class ModeratorNode:
                     reason="Explicit @mention override to Requirements Analyst",
                 )
 
-        lower_msg = user_message.lower().strip()
+        # D. Scenario continuity: do not route away during an active drill
+        if state.activeScenario and state.stage == "DEEP_DIVE":
+            return ModeratorDecision(
+                next_speaker="skeptic",
+                advance_stage=False,
+                reason=(
+                    f"Active scenario in progress ({state.activeScenario}): "
+                    "preserving Skeptic drill continuity"
+                ),
+            )
 
-        # B. Meta-requests: Skip to scorecard (EDGE-002)
+        # E. Backward movement: Candidate drastically revises scale during DEEP_DIVE
+        scale_revision_pat = (
+            r"\b(?:actually|change scale to|scale is now|instead of)\s+"
+            r"\d+[\d,.]*\s*(?:[kmbt]|million|billion|qps|dau)"
+        )
+        if state.stage == "DEEP_DIVE" and re.search(scale_revision_pat, lower_msg):
+            return ModeratorDecision(
+                next_speaker="analyst",
+                advance_stage=False,
+                reason="Scale revision in deep dive: re-opening requirements gate for 1 turn",
+                transition_message=(
+                    "You are revising the fundamental scale parameters. Let's briefly "
+                    "re-align with the Requirements Analyst to lock down these new numbers."
+                ),
+            )
+
+        # F. Meta-requests: Skip to scorecard (EDGE-002)
         skip_phrases = [
             "skip to the scorecard",
             "skip to scorecard",
@@ -189,7 +271,7 @@ class ModeratorNode:
                 transition_message="Moving to WRAP_UP. Handing over to the Hiring Manager.",
             )
 
-        # C. Premature technical components in CLARIFYING (MOD-001)
+        # G. Premature technical components in CLARIFYING (MOD-001)
         if state.stage == "CLARIFYING":
             has_scale = len(state.requirements.scaleEstimates) > 0
             has_tech_comp = any(

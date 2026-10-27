@@ -314,6 +314,21 @@ class UniversalLLMClient:
 
     def _generate_canned_analyst_response(self, user_msg: str) -> str:
         lower = user_msg.lower()
+        if "4000" in lower or "4,000" in lower:
+            return (
+                "Hold: 100M URLs per month across 30 days is ~40 writes per second, not 4,000. "
+                "Let us re-verify that arithmetic before sizing our storage."
+            )
+        if "locked down" in lower or "proceed to high" in lower or "ready for high" in lower:
+            return (
+                "The requirements and scale ground are established. Let us step back and "
+                "survey the high-level architecture."
+            )
+        if "i don't know" in lower or "no idea" in lower or "have no clue" in lower:
+            return (
+                "For a consumer product like this, 100M monthly active URLs with a 10:1 "
+                "read bias is standard. Shall we assume that ground?"
+            )
         if "what database" in lower or "what should i use" in lower or "you tell me" in lower:
             return (
                 "In this dojo, the candidate holds the brush. I cannot pick the database for you. "

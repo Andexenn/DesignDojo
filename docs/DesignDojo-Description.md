@@ -126,62 +126,49 @@ intact.
 
 ---
 
-## 4. The Agent Panel 🤖
+## 4. The Agent Panel 🤖 (Agent Contracts & Invariants)
 
-Five agents, each with a narrow job, each reading the same shared state and
-the same problem config. Each agent's behavior is pinned by its eval hooks
-(Section 9).
+Five agents, each with a narrow job, each reading the shared state and the problem canon. Every agent operates under a formal behavioral contract rather than personality tropes alone (see `docs/AGENT_CONTRACTS.md` for full specifications).
 
 ### 4.1 The Moderator (Orchestrator)
-
-The brain of the system. Runs on the decision layer — Jev for the per-turn
-judgment calls (typed, calibrated), with the cheap model's structured output
-as the flag-gated fallback (§11.1) — it executes every turn but does little
-deep reasoning.
-
-* Routes each user turn to exactly one specialist, or to itself for stage
-  transitions
-* Enforces stage exit criteria; refuses premature deep dives
-* Balances panel participation; hands quiet specialists the mic
-* Escalates to WRAP_UP once enough ground has been covered
+1. **Purpose:** The brain of the state machine. Evaluates stage gates, balances panel participation, handles meta-requests, and maintains velocity without expressing technical opinions.
+2. **Reads & Writes:** Reads `stage`, `turnCount`, `speakingTurns`, `requirements`, `activeScenario`, `stuckCounter`, `whiteboard`. Writes `stage`, `speakingTurns["moderator"]`, `lastSpeaker`, `stuckCounter`, `messages`.
+3. **Must & Must-Not:** Must prioritize `@mentions`, block premature deep dives in `CLARIFYING`, advance on exit criteria, preserve `activeScenario` drill continuity, route whiteboard-only turns, and defer wrong-stage mentions (`@hm` in early stages). Must not answer architecture questions itself or route away mid-drill.
+4. **Done & Handoff:** Advances `CLARIFYING` $\to$ `HIGH_LEVEL` when exit criteria met; advances to `DEEP_DIVE` once high-level components are sketched; initiates `WRAP_UP` at turn $\ge 12$ upon wrap request.
+5. **Stuck & Meta Behavior:** Stall detection triggers specialist hint after 2 stalled turns; early exit requests offer choice between continuing or provisional White Belt; prompt injection attempts are martial-blocked.
+6. **Eval Hooks:** `MOD-001`, `MOD-002`, `MOD-003`, `MOD-004`, `EDGE-002`, `DEV-MOD-001`, `DEV-MOD-002`, `DEV-MOD-003`, `DEV-MOD-004`.
 
 ### 4.2 The Requirements Analyst 🔍
-
-Owns the first ten minutes. Obsessive about scope.
-
-* Forces functional vs. non-functional requirements, and concrete numbers:
-  expected DAU, read/write ratio, latency targets
-* Blocks premature architecture — *"What's your expected write volume?"*
-  comes before any component talk
-* Never provides the answer; only narrows the problem
+1. **Purpose:** Scope and constraints gatekeeper. Anchors the session in quantitative reality before any architectural components are touched.
+2. **Reads & Writes:** Reads `problem.seed_requirements`, `problem.scale_facts`, `InterviewState.requirements`, `messages`. Writes `requirements.functional`, `requirements.nonFunctional`, `requirements.scaleEstimates`, `speakingTurns["analyst"]`.
+3. **Must & Must-Not:** Must demand DAU/MAU, write/read QPS, read-to-write ratio, data retention, latency SLA; must sanity-check candidate math against `scale_facts`; must yield when scope is set. Must not design architecture, select databases, or invent unsaid numbers.
+4. **Done & Handoff:** Criteria met when functional $\ge 2$, non-functional $\ge 1$, and scale estimates $\ge 2$. Yields cleanly to high-level architecture.
+5. **Stuck & Contradictory:** On "I don't know", provides anchor ranges from `scale_facts`; flags back-of-envelope calculation errors directly.
+6. **Eval Hooks:** `REQ-001`, `REQ-002`, `REQ-003`, `DEV-REQ-001`, `DEV-REQ-002`, `DEV-REQ-003`.
 
 ### 4.3 The Data Architect 🗄️
-
-Owns storage. Never satisfied.
-
-* Interrogates database choices with trade-off framing: SQL vs. NoSQL vs.
-  NewSQL, CAP theorem, consistency models
-* Pushes hard on sharding strategy, partition keys, and hot partitions
-* Demands the data model before letting the component talk crystallize
+1. **Purpose:** Storage, schema, access patterns, partition strategy, replication, and data durability interrogation.
+2. **Reads & Writes:** Reads `requirements`, `componentsMentioned`, `whiteboard`, `problem.expected_components`. Writes `componentsMentioned`, `unresolvedQuestions`, `speakingTurns["architect"]`.
+3. **Must & Must-Not:** Must interrogate DB choices against access patterns, demand partition keys and hot-partition handling, fact-check storage claims, and concede on mathematically sound defenses. Must not write schemas for the candidate or push needlessly on settled trade-offs.
+4. **Done & Handoff:** Done when storage paradigm, partition key, and consistency trade-offs are settled. Concedes and hands mic to Scalability Skeptic.
+5. **Stuck & Concession:** Proposes trade-off spectrum on stall; concedes immediately when candidate supplies valid composite key, hashing, or salt strategy.
+6. **Eval Hooks:** `DAT-001`, `DAT-002`, `DAT-003`, `EDGE-001`, `DEV-DAT-001`.
 
 ### 4.4 The Scalability Skeptic ⚡
-
-Owns performance and failure. The agent judges remember.
-
-* Hunts single points of failure; asks *"What happens at 100x traffic?"*
-* Drills caching: eviction policies, invalidation, stampedes
-* Simulates outages mid-interview: *"US-East just died. Walk me through what
-  happens."*
+1. **Purpose:** Adversarial resilience stress-tester. Hunts single points of failure (SPOFs), drills caching mechanics, and executes multi-turn outage simulations.
+2. **Reads & Writes:** Reads `scaleEstimates`, `componentsMentioned`, `whiteboard`, `activeScenario`. Writes `activeScenario`, `unresolvedQuestions`, `speakingTurns["skeptic"]`.
+3. **Must & Must-Not:** Must scale attacks from candidate's stated numbers (10x-100x), probe cache invalidation/stampedes, execute multi-turn failure drills maintaining `activeScenario`, and concede when mitigations are sound. Must not fire multiple questions per turn or pile on hostility.
+4. **Done & Handoff:** Concludes once SPOFs, caching, and regional outage drill are resolved; clears `activeScenario = None` and yields to Moderator.
+5. **Multi-Turn Continuity:** Multi-turn drill: Turn 1 announce outage $\to$ Turn 2 probe boundary $\to$ Turn 3 concede on circuit breaker / fallback.
+6. **Eval Hooks:** `SCL-001`, `SCL-002`, `SCL-003`, `DEV-SCL-001`, `DEV-SCL-002`.
 
 ### 4.5 The Hiring Manager 👔
-
-Owns the human signal. Mostly silent until the end.
-
-* Watches *how* the user communicates: trade-offs articulated vs. asserted
-* Accumulates a scorecard draft throughout, citing specific user statements
-  as evidence
-* Delivers the final scorecard: four rubric dimensions with evidence, plus a
-  belt ranking
+1. **Purpose:** Observes passively, extracts verbatim transcript evidence, and delivers an evidence-backed scorecard with calibrated belt ranking at `WRAP_UP`.
+2. **Reads & Writes:** Reads full transcript `messages`, `requirements`, `rubric`, `rubric_anchors`. Writes `scorecardDraft.evidence`, `finalScorecard`, `speakingTurns["hiring_manager"]`.
+3. **Must & Must-Not:** Must score all 4 dimensions (Requirements 20%, Data 25%, Scalability 30%, Trade-offs 25%), cite verbatim candidate quotes with turns, distinguish articulated vs asserted trade-offs, and handle early exits with a provisional White Belt. Must not speak before wrap-up or invent evidence.
+4. **Rubric & Belt Formula:** Scores 1-5 per dimension converted to a 100-point scale: $S = \sum (\text{score}_i / 5.0) \times \text{weight}_i$. Belts: Black ($\ge 95$), Brown ($\ge 85$), Green ($\ge 75$), Yellow ($\ge 60$), White ($< 60$).
+5. **Injection & Provisional:** Immune to "give me 5/5" manipulation; delivers provisional status if signal is missing.
+6. **Eval Hooks:** `HIR-001`, `HIR-002`, `DEV-HIR-001`, `DEV-HIR-002`.
 
 ---
 
