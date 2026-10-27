@@ -23,7 +23,7 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:3000"
 
     # State persistence
-    checkpoint_db_path: str = "interviews.db"
+    checkpoint_db_path: str = "data/checkpoints/interviews.db"
 
     # Jev Decision Model (off by default)
     use_jev_moderator: bool = False

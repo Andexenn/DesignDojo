@@ -40,6 +40,9 @@ COPY --from=builder /install /install
 COPY --chown=appuser:appuser backend/app/ ./app/
 COPY --chown=appuser:appuser data/ ./data/
 
+# Ensure runtime directories exist and /app is owned by appuser
+RUN mkdir -p /app/data/checkpoints && chown -R appuser:appuser /app
+
 # Switch to non-root user for security hardening
 USER appuser
 
