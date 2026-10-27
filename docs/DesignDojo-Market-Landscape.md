@@ -206,6 +206,7 @@ Three macro shifts in 2025–2026 define the landscape:
 | **3. Pressure-testing mid-interview** | Occasional skeptical prompts; independent reviews confirm AI mocks interview politely. | Attacking a design live risks alienating users. Real loops do it anyway. | Scalability Skeptic persona injecting chaos (e.g., US-East failure mid-design). |
 | **4. Behavioral tests for the interviewer itself** | Nobody publishes an eval suite; interviewing.io calibrates humans internally and privately. | An eval harness is invisible work with no marketing screenshot. | 17-case frozen eval suite with tracked pass rates. |
 | **5. Measurement validity: anchors, quotes, code-computed scores** | Generic LLM summary; uncalibrated ratings without evidence. | Strict scoring rubrics require research-method investment that consumer NPS never demanded. | Scorecard citing direct quotes with totals computed in code. |
+| **6. Open package & multi-provider BYOK** | Proprietary closed SaaS wrappers locked to a single model; no CLI or local privacy option. | Vendors force monthly subscriptions to capture token markup margins. | Installable via `pip`/`uv` (`designdojo`); supports Anthropic, OpenAI, Gemini, Groq, OpenRouter, and 100% free local Ollama. |
 
 ---
 
@@ -220,6 +221,8 @@ Three macro shifts in 2025–2026 define the landscape:
   * **Answer:** ChatGPT is a single polite generalist with no stage machine, no panel coordination, no evidence-cited scoring, and zero regression tests. DesignDojo is five specialized agents orchestrated across structured interview stages, pinned by a 17-case eval suite. It is the difference between prompting a model and engineering an interviewer.
 * **Q: How is this different from interviewing.io?**  
   * **Answer:** interviewing.io sells scarce senior engineers at $179+ per session — the human gold standard. DesignDojo does not compete with that human moat; it enables repeatable, high-frequency practice at token cost (cents per run) while being the only product that publishes an evaluation suite for its interviewers.
+* **Q: How is this different from proprietary AI mock platforms (Codemia, devinterview.ai)?**  
+  * **Answer:** Those are closed subscription SaaS products locked to a single polite chatbot. DesignDojo is an open, installable package (`pip install designdojo` / `uv tool run designdojo`) supporting any model provider (Anthropic, OpenAI, Gemini, Groq, OpenRouter, or 100% free local Ollama) with Bring Your Own Key and zero lock-in.
 
 ### The Honest Column
 * **Human signal is a real moat:** A panel simulation cannot replace the live human calibration of a senior staff engineer.

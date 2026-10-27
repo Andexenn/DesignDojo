@@ -8,6 +8,8 @@
 ## 🌟 Overview
 
 Most AI interview tools act as compliant chatbots that shower users with generic praise. **DesignDojo** breaks that mold:
+* **Packaged CLI & SDK (`pip` / `uv`):** Shipped as an installable Python package. Zero clone friction: launch terminal sparring katas or local web servers instantly via `uv tool run designdojo` or `pip install designdojo`.
+* **Multi-Provider BYOK Engine:** Candidates choose their LLM provider independently — **Anthropic** (Claude 3.5 Sonnet/Haiku), **OpenAI** (GPT-4o/mini), **Google Gemini** (1.5 Pro/Flash), **Groq** (LPU Llama 3.3), **OpenRouter**, or **Ollama** (100% private, free local execution on 10GB machines with Qwen 2.5 7B).
 * **Opinionated Multi-Agent Panel:** Five personas (Moderator, Requirements Analyst, Data Architect, Scalability Skeptic, and Hiring Manager) collaborate and disagree in a shared interview state.
 * **Stage-Gated State Machine:** Enforces interview milestones (`CLARIFYING` → `HIGH_LEVEL` → `DEEP_DIVE` → `WRAP_UP`). Candidates cannot bypass requirements into databases without meeting explicit exit criteria.
 * **System One Decision Engine:** Integrates **Jev** (TypeSafe AI's sub-500ms, non-autoregressive decision model) to handle per-turn routing, gate exits, and guardrail enforcement, with Claude Haiku as a warmed fallback.
@@ -90,10 +92,43 @@ DesignDojo/
 
 ## 🚀 Quickstart
 
-### 1. Validate Datasets & Eval Suites
+### 1. Install & Run via uv or pip
+DesignDojo is packaged as a standalone Python CLI and SDK:
+
+```bash
+# Run directly without manual git clone or environment setup:
+uv tool run designdojo interview url-shortener
+
+# Or install globally with pip / uv:
+pip install designdojo
+# or: uv tool install designdojo
+```
+
+#### Choose Provider & Configure Key (BYOK)
+Users can choose their preferred provider independently:
+```bash
+designdojo config
+# Select provider:
+# [1] Anthropic (Claude 3.5 Sonnet / Haiku)
+# [2] OpenAI (GPT-4o / 4o-mini)
+# [3] Google Gemini (1.5 Pro / Flash)
+# [4] Groq (LPU Ultra-fast Llama 3.3)
+# [5] OpenRouter (Unified multi-model wallet)
+# [6] Ollama (Local & 100% free — e.g., Qwen 2.5 7B, Llama 3.1 8B)
+```
+
+#### Available CLI Commands
+* `designdojo interview [problem_id]` — Starts an interactive terminal interview kata with the AI panel.
+* `designdojo serve [--port 8000]` — Launches the FastAPI backend and web server.
+* `designdojo problems` — Lists canonical benchmark problems and their belt levels.
+* `designdojo eval` — Executes the 17-case behavioral regression suite.
+
+---
+
+### 2. Validate Datasets & Eval Suites (Repo Mode)
 Ensure all problem definitions, test fixtures, and YAML evaluation cases are structurally consistent and valid:
 
-```powershell
+```bash
 python scripts/validate_data.py
 ```
 

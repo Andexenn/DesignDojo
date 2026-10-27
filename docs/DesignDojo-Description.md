@@ -81,6 +81,8 @@ below is built and demonstrated.
 | Streaming chat UI | Next.js chat with per-agent avatars and colors, token streaming over SSE, whiteboard side panel |
 | Visible-architecture UI | Stage timeline with live exit-criteria checklists + Jev confidence rings; living architecture graph that grows with the design and flashes under attack (§3.1) |
 | Scorecard & belts | Evidence-backed rubric scores, 5-belt ranking (white → yellow → green → blue → black), transcript replay |
+| Python package & CLI | Packaged for `pip` and `uv` distribution (`designdojo`); zero-friction setup with bundled problem library and terminal sparring CLI (`designdojo interview`) |
+| Multi-provider LLM support | Universal BYOK adapter layer supporting Anthropic, OpenAI, Google Gemini, Groq, OpenRouter, and local Ollama; candidates configure keys independently (§11.2) |
 | Resumable sessions | LangGraph checkpointer — close the tab mid-interview, resume later |
 | Eval suite | 17 behavioral test cases, automated LLM-judge grading, pass-rate dashboard |
 | Deployed demo | Public URL: frontend on Vercel, backend on Fly.io, judge-ready |
@@ -458,7 +460,8 @@ Citing reality is the hallucination defense — without a vector DB.
 | Streaming | Server-Sent Events | Token-by-token output with agent attribution |
 | Diagram UI | React Flow | The living architecture graph — auto-grown from `componentsMentioned` + whiteboard, attack-flash on Skeptic turns (§3.1) |
 | 3D lobby (Tier B) | Spline + `@splinetool/react-spline` | Dojo-lobby problem selection; lazy-loaded via `next/dynamic`, `frameloop="demand"`, plain-list fallback if WebGL fails |
-| Model routing | Jev for Moderator decisions (Haiku fallback) + Sonnet (specialists) | Decisions and generation are different jobs: the per-turn routing/stage calls go to a System One decision model — typed, calibrated, sub-500ms — while Sonnet writes the prose. Haiku's structured-output path stays as the flag-gated fallback (§11.1) |
+| Model routing | Multi-provider BYOK (Anthropic, OpenAI, Gemini, Groq, OpenRouter, Ollama) + Jev/Haiku for Moderator | Candidates configure their own provider and API key. Decisions and generation are decoupled: per-turn routing uses Jev/Haiku/fast-tier, while specialist dialogue runs on the user's chosen reasoning model (§11.2) |
+| Package & CLI | Python package (`designdojo`) via `pip` / `uv` | Packaged as an installable CLI and SDK with bundled problem library and terminal sparring loop (`designdojo interview`) (§11.3) |
 | Evals | pytest-style runner + DeepEval (or promptfoo) | LLM judge with binary assertions; pass rate tracked in CI |
 | Observability | LangSmith tracing | Every routing decision is inspectable |
 | Deployment | Vercel (frontend) + Fly.io (backend) | Public demo URL for judges |
@@ -540,6 +543,47 @@ What Jev does **not** touch: the five agents' generation (it cannot write
 prose), scorecard composition, @mention routing, and turn bookkeeping. It
 replaces decisions, not generators — which is precisely why it slots into
 this architecture without disturbing any never-cut line item.
+
+### 11.2 Multi-Provider LLM Engine (BYOK Architecture)
+
+DesignDojo is vendor-agnostic. Candidates and judges can independently configure
+their preferred model provider using their own API key (Bring Your Own Key) or
+run 100% locally and privately without sending data to external APIs:
+
+| Provider | Specialist Persona Tier | Fast Decision / Moderator Tier | Key / Host Variable |
+|---|---|---|---|
+| **Anthropic** (Default cloud) | `claude-3-5-sonnet-20241022` | `claude-3-5-haiku-20241022` | `ANTHROPIC_API_KEY` |
+| **OpenAI** | `gpt-4o` | `gpt-4o-mini` | `OPENAI_API_KEY` |
+| **Google Gemini** | `gemini-1.5-pro` (or `2.0-flash`) | `gemini-1.5-flash` | `GEMINI_API_KEY` |
+| **Groq** | `llama-3.3-70b-versatile` | `llama-3.1-8b-instant` | `GROQ_API_KEY` |
+| **OpenRouter** | Any unified model (`claude-3.5-sonnet`, `deepseek-r1`) | Fast model (`llama-3.3-70b-instruct`) | `OPENROUTER_API_KEY` |
+| **Ollama** (Local / Offline) | `qwen2.5-coder:7b` or `llama3.1:8b` | `llama3.2:3b` | `OLLAMA_HOST` (Zero key, fits 10GB RAM) |
+
+**Key Benefits:**
+1. **Zero Host Cost Risk:** Judges and users bring their own credentials; demo instances never suffer surprise token bills.
+2. **Local Privacy:** On a standard 10GB server, Ollama runs `qwen2.5-coder:7b` entirely inside physical RAM with sub-second response times and zero data leakage.
+3. **Decoupled Model Tiering:** Every provider is partitioned into a high-reasoning specialist model (for Socratic dialogue and trade-off debate) and an ultra-fast, low-cost model (for Moderator routing and gate checks).
+
+### 11.3 Package Distribution & CLI Architecture
+
+DesignDojo is structured as an installable Python package (`designdojo`) distributed via `pip` and `uv`. Users do not need to clone git repositories or configure Docker containers to practice:
+
+```bash
+# Direct execution with uv:
+uv tool run designdojo interview url-shortener
+
+# Or global installation via pip / uv:
+pip install designdojo
+# or: uv tool install designdojo
+```
+
+**Bundled Assets & CLI Commands:**
+* **Self-Contained Data Kit:** All canonical problem configs (`data/problems/`), evaluation suites (`evals/`), and state fixtures are packaged inside the wheel distribution.
+* `designdojo config` — Interactive terminal setup to select provider and persist credentials to `~/.designdojo/config.json`.
+* `designdojo interview [problem_id]` — Launches the full terminal sparring loop (`type → route → respond`) with colored persona headers and turn counters.
+* `designdojo serve [--port 8000]` — Boots the FastAPI backend and static web assets for browser sessions.
+* `designdojo problems` — Lists available problem katas, expected scale, and belt ratings.
+* `designdojo eval` — Executes the 17-case behavioral regression suite against the active provider.
 
 ---
 
