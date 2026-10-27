@@ -1,0 +1,66 @@
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+AgentId = Literal["moderator", "analyst", "architect", "skeptic", "hiring_manager"]
+Stage = Literal["CLARIFYING", "HIGH_LEVEL", "DEEP_DIVE", "WRAP_UP"]
+
+
+class RequirementsState(BaseModel):
+    functional: list[str] = Field(default_factory=list)
+    nonFunctional: list[str] = Field(default_factory=list)
+    scaleEstimates: list[str] = Field(default_factory=list)
+
+
+class EvidenceItem(BaseModel):
+    rubric: str
+    quote: str
+    turn: int
+
+
+class ScorecardDraft(BaseModel):
+    evidence: list[EvidenceItem] = Field(default_factory=list)
+
+
+class InterviewState(BaseModel):
+    problem: str = "url-shortener"
+    stage: Stage = "CLARIFYING"
+    turnCount: int = 1
+    requirements: RequirementsState = Field(default_factory=RequirementsState)
+    whiteboard: str = ""
+    componentsMentioned: list[str] = Field(default_factory=list)
+    unresolvedQuestions: list[str] = Field(default_factory=list)
+    speakingTurns: dict[AgentId, int] = Field(
+        default_factory=lambda: {
+            "moderator": 0,
+            "analyst": 1,
+            "architect": 0,
+            "skeptic": 0,
+            "hiring_manager": 0,
+        }
+    )
+    scorecardDraft: ScorecardDraft = Field(default_factory=ScorecardDraft)
+    lastSpeaker: AgentId = "analyst"
+
+
+class StartInterviewRequest(BaseModel):
+    problem: str = "url-shortener"
+
+
+class StartInterviewResponse(BaseModel):
+    session_id: str
+    message: str
+    state: InterviewState
+
+
+class TurnRequest(BaseModel):
+    session_id: str
+    user_message: str
+    whiteboard: str | None = None
+
+
+class TurnResponse(BaseModel):
+    session_id: str
+    speaker: AgentId
+    response: str
+    state: InterviewState
