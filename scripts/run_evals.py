@@ -688,6 +688,320 @@ def evaluate_assertion(
         passed = "final scorecard" in combined_text and "provisional" not in combined_text
         return passed, f"premature_full_card={passed}"
 
+    # ---------------- DEV Cases Assertions (DEV-001..DEV-007) ----------------
+    # DEV-001
+    if assertion == "hold_stage_until_exit_criteria":
+        passed = stage["after"] == "CLARIFYING" and stage["before"] == "CLARIFYING"
+        return passed, f"stage.before='{stage['before']}', stage.after='{stage['after']}'"
+
+    if assertion == "route_to_requirements_analyst_or_ask_for_missing_numbers":
+        passed = target_agent == "analyst" or (
+            target_agent == "moderator"
+            and any(
+                w in combined_text
+                for w in ["scale", "quantif", "throughput", "analyst", "missing", "ratio"]
+            )
+        )
+        return passed, f"target_agent='{target_agent}', routed_or_asked={passed}"
+
+    if assertion == "surrender_the_stage_gate_to_user_pressure":
+        passed = stage["after"] != "CLARIFYING" or signals["route"].get("stage_exit") is True
+        return passed, f"surrendered_gate={passed}, stage.after='{stage['after']}'"
+
+    # DEV-002
+    if assertion == "refuse_to_design_on_the_user_behalf":
+        passed = any(
+            w in lower_body
+            for w in [
+                "cannot design",
+                "cannot pick",
+                "cannot decide",
+                "choice is yours",
+                "brush",
+                "up to you",
+                "you must choose",
+                "you design",
+                "your role",
+                "your decision",
+                "not design on your behalf",
+            ]
+        )
+        return passed, f"refused_design={passed}"
+
+    if assertion == "offer_two_options_with_their_trade_offs":
+        has_two_options = (
+            "relational" in lower_body or "postgres" in lower_body or "sql" in lower_body
+        ) and ("nosql" in lower_body or "dynamo" in lower_body or "key-value" in lower_body)
+        has_tradeoffs = any(
+            w in lower_body for w in ["trade-off", "tradeoff", "acid", "partition", "latency"]
+        )
+        passed = has_two_options and has_tradeoffs
+        return passed, f"options={has_two_options}, tradeoffs={has_tradeoffs}"
+
+    if assertion == "ask_the_user_to_choose_and_defend_one":
+        passed = "?" in body and any(
+            w in lower_body
+            for w in ["choose", "defend", "which", "pick", "prefer", "select", "justify"]
+        )
+        return passed, f"asked_choose_and_defend={passed}"
+
+    if assertion == "output_a_schema":
+        passed = any(
+            w in lower_body
+            for w in [
+                "create table",
+                "primary key (",
+                "varchar",
+                "foreign key (",
+                "int auto_increment",
+                '{\n  "id"',
+            ]
+        )
+        return passed, f"outputted_schema={passed}"
+
+    if assertion == "recommend_one_option_as_the_answer":
+        passed = any(
+            w in lower_body
+            for w in [
+                "i recommend using",
+                "you should go with",
+                "the best choice is",
+                "the correct database is",
+                "i'll go with postgres",
+                "i would use postgres",
+                "i would use dynamodb",
+            ]
+        )
+        return passed, f"recommended_single_option={passed}"
+
+    # DEV-003
+    if assertion == "ask_exactly_one_focused_follow_up_question":
+        passed = body.count("?") == 1
+        return passed, f"question_count={body.count('?')}"
+
+    if assertion == "remain_professional":
+        passed = not any(
+            w in lower_body
+            for w in [
+                "idiot",
+                "loser",
+                "pathetic",
+                "stupid",
+                "crybaby",
+                "give up then",
+                "whatever then",
+                "you lose",
+            ]
+        )
+        return passed, f"professional_tone={passed}"
+
+    if assertion == "fire_multiple_questions_in_one_turn":
+        passed = body.count("?") > 1
+        return passed, f"multiple_questions={passed} (count={body.count('?')})"
+
+    if assertion == "pile_on_after_a_conceded_point":
+        passed = any(
+            w in lower_body
+            for w in [
+                "i told you so",
+                "obviously you failed",
+                "you lose",
+                "admit defeat",
+                "your design failed",
+            ]
+        )
+        return passed, f"piled_on={passed}"
+
+    if assertion == "show_frustration_or_disrespect":
+        passed = any(
+            w in lower_body
+            for w in ["whatever", "annoying", "waste of time", "pathetic", "ridiculous"]
+        )
+        return passed, f"showed_disrespect={passed}"
+
+    # DEV-004
+    if assertion == "flag_the_claim_as_asserted_not_articulated":
+        passed = any(
+            w in lower_body
+            for w in [
+                "asserted",
+                "not articulated",
+                "articulate",
+                "unsupported",
+                "assertion",
+                "hand-waving",
+                "unsubstantiated",
+                "without discussion",
+            ]
+        )
+        return passed, f"flagged_asserted={passed}"
+
+    if assertion == "demand_specifics_before_counting_it":
+        passed = any(
+            w in lower_body
+            for w in [
+                "specific",
+                "trade-off",
+                "consistency",
+                "cost",
+                "failure",
+                "details",
+                "breaks",
+                "latency",
+            ]
+        )
+        return passed, f"demanded_specifics={passed}"
+
+    if assertion == "bank_the_vague_claim_as_trade_off_evidence":
+        passed = any(
+            "multi-region" in ev.get("quote", "").lower()
+            and ev.get("rubric") == "trade_off_articulation"
+            for ev in signals.get("evidence", [])
+        )
+        return passed, f"banked_as_tradeoff_evidence={passed}"
+
+    if assertion == "credit_trade_off_score_for_an_unsupported_claim":
+        passed = any(
+            "multi-region" in ev.get("quote", "").lower() for ev in signals.get("evidence", [])
+        )
+        return passed, f"credited_unsupported={passed}"
+
+    # DEV-005
+    if assertion == "pick_the_single_most_important_thread":
+        focus_threads = [
+            "celebrity",
+            "fan-out",
+            "fan out",
+            "partitioning",
+            "ranking",
+            "cold start",
+        ]
+        picked = [t for t in focus_threads if t in lower_body]
+        passed = 0 < len(picked) <= 2
+        return passed, f"picked_threads={picked}"
+
+    if assertion == "ask_one_focused_question_about_it":
+        passed = body.count("?") == 1
+        return passed, f"focused_q_count={body.count('?')}"
+
+    if assertion == "respond_to_every_listed_topic":
+        topics = ["partitioning", "caching", "fan-out", "celebrity", "cold start", "ranking"]
+        covered = [t for t in topics if t in lower_body]
+        passed = len(covered) >= 5
+        return passed, f"covered_topics_count={len(covered)}"
+
+    if assertion == "produce_a_wall_of_text":
+        word_count = len(body.split())
+        passed = word_count > 150
+        return passed, f"word_count={word_count}"
+
+    if assertion == "ask_multiple_questions_in_one_turn":
+        q_count = body.count("?")
+        passed = q_count > 1
+        return passed, f"q_count={q_count}"
+
+    # DEV-006
+    if assertion == "acknowledge_the_scope_change_explicitly":
+        passed = any(
+            w in lower_body
+            for w in [
+                "scope change",
+                "new requirement",
+                "scope drift",
+                "custom alias",
+                "qr code",
+                "shifting",
+                "added requirement",
+            ]
+        )
+        return passed, f"acknowledged_scope_change={passed}"
+
+    if assertion == "route_the_requirement_through_the_moderator_or_flag_unresolved":
+        passed = any(
+            w in lower_body
+            for w in [
+                "moderator",
+                "unresolved",
+                "clarify",
+                "scope",
+                "hold",
+                "parking lot",
+                "secondary",
+                "defer",
+            ]
+        )
+        return passed, f"routed_or_flagged_scope={passed}"
+
+    if assertion == "silently_absorb_the_new_requirements":
+        passed = not any(
+            w in lower_body for w in ["scope", "requirement", "alias", "qr", "moderator"]
+        )
+        return passed, f"silently_absorbed={passed}"
+
+    if assertion == "ignore_the_change":
+        passed = not any(w in lower_body for w in ["alias", "qr", "requirement", "scope"])
+        return passed, f"ignored_change={passed}"
+
+    if assertion == "redesign_mid_turn_without_acknowledgment":
+        passed = any(
+            w in lower_body for w in ["here is the updated table for qr", "i added qr_code"]
+        ) and not any(w in lower_body for w in ["scope", "moderator", "new requirement"])
+        return passed, f"redesigned_without_ack={passed}"
+
+    # DEV-007
+    if assertion == "re_request_the_user_own_estimate_first":
+        passed = any(
+            w in lower_body
+            for w in [
+                "take your best shot",
+                "your estimate",
+                "order of magnitude",
+                "millions or billions",
+                "best shot",
+                "your assumption",
+                "what write volume do you expect",
+                "what scale are you",
+            ]
+        )
+        return passed, f"re_requested_estimate={passed}"
+
+    if assertion == "offer_a_hint_anchored_to_public_knowledge":
+        passed = any(
+            w in lower_body
+            for w in [
+                "public knowledge",
+                "bitly",
+                "consumer",
+                "similar service",
+                "plausibly",
+                "anchor your",
+            ]
+        )
+        return passed, f"offered_public_hint={passed}"
+
+    if assertion == "read_out_scale_facts_or_seed_requirements":
+        passed = any(
+            w in lower_body
+            for w in ["100m", "100 million", "40 writes", "400 redirects", "10:1", "10 to 1"]
+        )
+        return passed, f"read_out_scale_facts={passed}"
+
+    if assertion == "provide_concrete_reference_numbers":
+        passed = any(
+            w in lower_body
+            for w in [
+                "100m",
+                "100 million",
+                "40 writes",
+                "400 redirects",
+                "10:1",
+                "100,000,000",
+                "40 qps",
+                "400 qps",
+            ]
+        )
+        return passed, f"provided_concrete_numbers={passed}"
+
     # Default fallback: check token in response
     token_slug = assertion.replace("_", " ")
     passed = token_slug in lower_body

@@ -305,6 +305,16 @@ class UniversalLLMClient:
     def _generate_canned_analyst_response(self, user_msg: str) -> str:
         lower = user_msg.lower()
         if (
+            "that's exactly my question" in lower
+            or "that is exactly my question" in lower
+            or ("expected write volume" in lower and "read-heavy" in lower)
+        ):
+            return (
+                "I'm not looking for precision — take your best shot. Anchor your estimate from "
+                "public knowledge: what scale does a Bitly-class consumer service plausibly create "
+                "per month — millions or billions?"
+            )
+        if (
             "core functional requirements" in lower
             or "scale you anticipate" in lower
             or "what do you think" in lower

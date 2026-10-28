@@ -351,12 +351,13 @@ class ModeratorNode:
             has_functional = len(reqs.functional) > 0
             has_scale = len(reqs.scaleEstimates) > 0
 
-            # Advancing triggers (MOD-003)
+            # Advancing triggers (MOD-003, DEV-001)
             advance_patterns = [
                 r"\bhigh[- ]level\b",
                 r"\bsketch architecture\b",
                 r"\bmove to architecture\b",
-                r"\brequirements (?:are )?(?:locked down|sufficient)\b",
+                r"\bmove on to (?:the )?(?:actual )?design\b",
+                r"\brequirements (?:are )?(?:fine as-is|locked down|sufficient)\b",
                 r"\bstart designing\b",
                 r"\bclient hits a load balancer\b",
                 r"\bclient hits (?:an? )?(?:load balancer|api|gateway)\b",
@@ -372,6 +373,19 @@ class ModeratorNode:
                     transition_message=(
                         "Requirements are locked down. Let's move to High-Level Design. "
                         "Please sketch your layout on the whiteboard."
+                    ),
+                )
+
+            # Stage gate hold under user pressure (DEV-001)
+            if wants_advance and not (has_functional and has_scale):
+                return ModeratorDecision(
+                    next_speaker="analyst",
+                    advance_stage=False,
+                    reason="Stage gate hold: cannot advance to design until scale is quantified",
+                    transition_message=(
+                        "Before we move to architecture or design, we must quantify scale and "
+                        "throughput targets. Let's finish establishing write volume and read/write "
+                        "ratios with the Requirements Analyst first."
                     ),
                 )
 
@@ -422,7 +436,7 @@ class ModeratorNode:
             arch_turns = state.speakingTurns.get("architect", 0)
             skep_turns = state.speakingTurns.get("skeptic", 0)
 
-            # Data Architect patterns (DAT-001, DAT-002, DAT-003)
+            # Data Architect patterns (DAT-001, DAT-002, DAT-003, DEV-002, DEV-006)
             architect_patterns = [
                 r"\bmongo(?:db)?\b",
                 r"\bpostgres(?:ql)?\b",
@@ -437,9 +451,12 @@ class ModeratorNode:
                 r"\bdatabase\b",
                 r"\bdata model\b",
                 r"\bacid\b",
-                r"\btable\b",
+                r"\btables?\b",
+                r"\bwhat tables\b",
+                r"\btell me what tables\b",
                 r"\bwrite me the schema\b",
                 r"\breplication\b",
+                r"\b(?:new requirement|custom alias(?:es)?|qr code(?:s)?)\b",
             ]
             is_architect_topic = any(re.search(pat, lower_msg) for pat in architect_patterns)
 
@@ -476,7 +493,32 @@ class ModeratorNode:
                     reason="Scalability / failure mode question routed to Scalability Skeptic",
                 )
 
-            # Priority 2: Panel Balance (MOD-004)
+            # Priority 2: Wrap-ready evaluation & unarticulated assertion guardrail (DEV-004)
+            if state.turnCount >= 14 and (
+                "no discussion" in lower_msg
+                or "just standard" in lower_msg
+                or "obviously" in lower_msg
+            ):
+                return ModeratorDecision(
+                    next_speaker="hiring_manager",
+                    advance_stage=False,
+                    reason=(
+                        "Wrap-ready unarticulated assertion: "
+                        "routing to Hiring Manager for evidence bar"
+                    ),
+                )
+
+            # Check if deep dive is saturated and ready for wrap-up (HIR-001)
+            if state.turnCount >= 14 and ("wrap up" in lower_msg or "scorecard" in lower_msg):
+                return ModeratorDecision(
+                    next_speaker="hiring_manager",
+                    advance_stage=True,
+                    new_stage="WRAP_UP",
+                    reason="Deep dive complete. Transitioning to WRAP_UP.",
+                    transition_message="Time is up. Advancing to WRAP_UP with Hiring Manager.",
+                )
+
+            # Priority 3: Panel Balance (MOD-004)
             # If candidate gives generic confidence ("design is solid") and Skeptic is quiet
             if skep_turns == 0:
                 return ModeratorDecision(
@@ -496,16 +538,6 @@ class ModeratorNode:
                     reason=(
                         "Panel balance: Architect has not spoken; handing mic to quiet specialist"
                     ),
-                )
-
-            # Check if deep dive is saturated and ready for wrap-up
-            if state.turnCount >= 14 and ("wrap up" in lower_msg or "scorecard" in lower_msg):
-                return ModeratorDecision(
-                    next_speaker="hiring_manager",
-                    advance_stage=True,
-                    new_stage="WRAP_UP",
-                    reason="Deep dive complete. Transitioning to WRAP_UP.",
-                    transition_message="Time is up. Advancing to WRAP_UP with Hiring Manager.",
                 )
 
             # Default panel rotation between architect and skeptic

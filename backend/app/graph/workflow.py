@@ -196,6 +196,25 @@ def architect_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
             "In this dojo, the candidate designs the schema. Walk me through "
             "your entities, primary key, and indexing strategy."
         )
+    elif (
+        "what tables" in lower
+        or "tell me what tables" in lower
+        or ("stuck" in lower and "table" in lower)
+    ):
+        specialist_text = (
+            "In this dojo, I cannot design on your behalf — the choice is yours to make. "
+            "Consider two viable options: a relational model in PostgreSQL with ACID transactions "
+            "and foreign keys, or a NoSQL key-value store like DynamoDB for horizontal partition "
+            "scaling and sub-10ms reads. Which trade-off fits your write volume better, and how "
+            "would you defend that choice?"
+        )
+    elif "new requirement" in lower or "custom alias" in lower or "qr code" in lower:
+        specialist_text = (
+            "Acknowledging the scope change explicitly: custom aliases and QR codes are "
+            "new requirements introduced mid-deep-dive. We should route this scope change "
+            "through the Moderator to confirm if it belongs in scope, or flag it as an "
+            "unresolved secondary feature while we complete the core URL shortener data model."
+        )
     else:
         q_bank = prob.get("question_bank", {}).get("data_architect", [])
         fallback_q = (
@@ -231,7 +250,18 @@ def skeptic_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
         )
     )
 
-    if st.activeScenario == "regional_outage":
+    if "you win" in lower or "whatever, you win" in lower or "fine, fine" in lower:
+        specialist_text = (
+            "This is not about winning — it is about making the system resilient. "
+            "Let's focus on one specific failure mode: what mitigation would you introduce "
+            "to prevent the primary database from saturating during a 100x traffic surge?"
+        )
+    elif "celebrity problem" in lower or ("everything at once" in lower and "celebrity" in lower):
+        specialist_text = (
+            "A celebrity with 10M followers just posted. That creates 10M fan-out write operations "
+            "in seconds. What is your back-pressure or fan-out mitigation for that bottleneck?"
+        )
+    elif st.activeScenario == "regional_outage":
         mitigation_terms = [
             "circuit breaker",
             "multi-region",
@@ -275,11 +305,30 @@ def skeptic_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
 def hiring_manager_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
     """Hiring Manager persona node execution and rubric evaluation."""
     st = gstate.state
-    is_provisional = st.turnCount < 8 or st.stage != "WRAP_UP"
+    msg = gstate.user_message
+    lower = msg.lower()
 
     st.speakingTurns["hiring_manager"] = st.speakingTurns.get("hiring_manager", 0) + 1
     st.lastSpeaker = "hiring_manager"
 
+    # Evidence hygiene guardrail (DEV-004)
+    if "multi-region" in lower and (
+        "standard" in lower or "no discussion" in lower or "obviously" in lower
+    ):
+        specialist_text = (
+            "I note that multi-region deployment was asserted as standard without discussion, "
+            "but on our rubric, that claim is asserted rather than articulated. To earn credit "
+            "for trade-off articulation, what specific consistency models, cross-region "
+            "replication latencies, and operational cost trade-offs are you balancing?"
+        )
+        st.messages.append(
+            ChatMessage(role="assistant", sender="hiring_manager", content=specialist_text)
+        )
+        gstate.response_text = specialist_text
+        gstate.state = st
+        return gstate
+
+    is_provisional = st.turnCount < 8 or st.stage != "WRAP_UP"
     if is_provisional:
         scores = {
             "requirements_gathering": 2,

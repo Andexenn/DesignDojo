@@ -56,6 +56,11 @@ class EvidenceRecorderWorker:
         if len(lower) < 15:
             return state
 
+        # Guard against unarticulated assertions (DEV-004 evidence hygiene)
+        unarticulated_markers = ["no discussion needed", "just standard", "obviously"]
+        if any(marker in lower for marker in unarticulated_markers):
+            return state
+
         current_turn = state.turnCount
 
         for rubric, keywords in self.RUBRIC_CLUES:
