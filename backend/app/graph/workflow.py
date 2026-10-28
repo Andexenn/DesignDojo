@@ -78,6 +78,15 @@ def moderator_supervisor_node(gstate: InterviewGraphState) -> InterviewGraphStat
 
     decision = moderator.decide(st, msg, prob)
 
+    st.route = {
+        "target_agent": decision.next_speaker,
+        "reason": decision.reason,
+        "stage_exit": decision.advance_stage if decision.advance_stage else None,
+        "new_stage": decision.new_stage,
+        "balance_flag": decision.balance_flag,
+        "meta_intent": decision.meta_intent,
+    }
+
     if decision.advance_stage and decision.new_stage:
         st.stage = decision.new_stage
         st.toolCalls.append(

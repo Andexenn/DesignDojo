@@ -106,6 +106,7 @@ class InterviewState(BaseModel):
     lastSpeaker: AgentId = "analyst"
     messages: list[ChatMessage] = Field(default_factory=list)
     exitCriteria: dict[str, bool] = Field(default_factory=dict)
+    route: dict[str, Any] = Field(default_factory=dict)
 
 
 class StartInterviewRequest(BaseModel):

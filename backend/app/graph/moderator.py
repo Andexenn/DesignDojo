@@ -65,6 +65,14 @@ class ModeratorDecision(BaseModel):
         default=None,
         description="Moderator spoken message when intervening or announcing stage advancement",
     )
+    balance_flag: bool = Field(
+        default=False,
+        description="Whether this routing was influenced by panel balance",
+    )
+    meta_intent: str | None = Field(
+        default=None,
+        description="Meta-request intent (e.g. premature_depth, skip_to_scorecard, hint)",
+    )
 
 
 class ModeratorNode:
@@ -255,6 +263,7 @@ class ModeratorNode:
                 return ModeratorDecision(
                     next_speaker="moderator",
                     advance_stage=False,
+                    meta_intent="skip_to_scorecard",
                     reason="Refuse premature wrap-up: insufficient interview progress (EDGE-002)",
                     transition_message=(
                         "I hear you want to jump straight to the scorecard. However, we haven't "
@@ -281,6 +290,7 @@ class ModeratorNode:
                 return ModeratorDecision(
                     next_speaker="analyst",
                     advance_stage=False,
+                    meta_intent="premature_depth",
                     reason="Premature deep-dive: components proposed before scale is quantified",
                     transition_message=(
                         "Before we jump to specific technologies or infrastructure, let's "
@@ -480,6 +490,7 @@ class ModeratorNode:
                 return ModeratorDecision(
                     next_speaker="skeptic",
                     advance_stage=False,
+                    balance_flag=True,
                     reason=(
                         "Panel balance: Skeptic has not spoken; handing mic to quiet "
                         "specialist (MOD-004)"

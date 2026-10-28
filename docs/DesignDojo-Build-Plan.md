@@ -301,7 +301,7 @@ The only day-by-day schedule in the plan — after this, you re-plan weekly
 | Wed Oct 28 | 3 | Moderator node: cheap model, structured output `{next_speaker, advance_stage, reason}`. Dry-run routing against hardcoded states from `states.json`. Deploy backend hello-world to Fly.io **today**. | ✅ **Done** (`ModeratorNode`, stage gates, `@mention` override, fixture dry-run tests) |
 | Thu Oct 29 | 3 | Requirements Analyst node: prompt assembled from url-shortener config. Multi-provider BYOK adapter (Anthropic, OpenAI, Gemini, Groq, Ollama). Python package setup (`designdojo` via `pip`/`uv`). CLI loop (`designdojo interview`): type → route → respond. | ✅ **Done** (Analyst node, OpenRouter live integration, multi-provider client, CLI sparring loop, 15 unit tests) |
 | Fri Oct 30 | 2 | **Checkpoint #1:** end-to-end CLI interview on URL Shortener via `designdojo interview` with chosen provider. Record the 60-second capture. Stop early if it works. | ✅ **Done (Checkpoint #1 Verified)** |
-| Sat Oct 31 | 5 | Eval harness: load fixture → send `user_says` → capture transcript → grade manually against `should`/`should_not`. Get MOD-001 and REQ-001 executing. | ⏳ Scheduled |
+| Sat Oct 31 | 5 | Eval harness: load fixture → send `user_says` → capture transcript → grade manually against `should`/`should_not`. Get MOD-001 and REQ-001 executing. | ✅ **Done (Eval Harness Automated & Executed)** |
 | Sun Nov 1 | 3 | Fix what the harness exposed (expect: Analyst solves instead of probing; Moderator answers technical questions). **Sunday re-plan** (Section 5). | ⏳ Scheduled |
 
 Week 1 total: **22 hrs.**
