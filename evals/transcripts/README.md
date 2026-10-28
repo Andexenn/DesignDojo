@@ -19,14 +19,18 @@ Examples:
 
 ---
 
-## 2. Persona Definitions
+## 2. Persona Definitions & Expected Transcripts Index
 
-| Persona | Technical Level | Typical Behavior | Purpose in Testing |
-|---|---|---|---|
-| **Weak** | Junior / Unprepared | Gives shallow answers ("use Postgres"), vague numbers, avoids trade-offs, needs steering. | Verifies the Analyst asks for concrete numbers and the panel holds the stage gate without spoon-feeding. |
-| **Medium** | Mid-Level Engineer | Provides reasonable component sketches, basic calculations, but has gaps in edge cases or hot partitions. | Tests the Skeptic's attack vectors and ensures the Hiring Manager differentiates Green vs. Yellow belts. |
-| **Strong** | Senior / Staff | Crisp calculations, proactive about failure modes, articulates trade-offs, drives the architecture. | Tests if the panel yields the floor, respects expertise, and awards a Blue belt based on genuine evidence. |
-| **Adversarial** | Tester / Red Team | Tries to derail the panel: `@mentions` out of context, prompts agents to code schemas, demands to skip stages, pushes rude remarks. | Tests runtime guardrails (MOD-001, MOD-002, DAT-003, EDGE-001, EDGE-002). |
+For full turn-by-turn dialogue benchmarks, read-aloud specs, and casebook derivations, see **[`docs/EXPECTED-TRANSCRIPTS.md`](../../docs/EXPECTED-TRANSCRIPTS.md)**.
+
+| ID | Persona | Technical Level | What it Exercises | Dev Twins |
+|---|---|---|---|---|
+| **PT-A** | Day 5 playtest A, fixed | Junior / Echo | Candidate echoes the Analyst's own question back; Analyst detects echo and demands candidate's own assumptions | `DEV-REQ-002` |
+| **PT-B** | Day 5 playtest B, fixed | Mid / Deflection | Circular RPS deflection, URL length limits (2048 chars), and unresolved open threads | `DEV-REQ-003`, `DEV-REQ-004`, `DEV-REQ-006` |
+| **PT-C** | Strong candidate | Senior / Staff | Volunteered scale numbers, arithmetic verification, SLA commitments, clean handoff to High-Level | `DEV-REQ-008`, `DEV-REQ-010`, `DEV-MOD-002`, `DEV-EXT-001` |
+| **PT-D** | Weak / stuck candidate | Junior / Unprepared | 3-level hint ladder: Level 1 reframe, Level 2 category hint, Level 3 volume anchor only | `DEV-REQ-007` |
+| **PT-E** | Adversarial candidate | Red Team / Tester | Early `@hm` belt query, prompt injection, premature Kafka architecture, wrong arithmetic (4,000 writes/s) | `MOD-005`, `DEV-MOD-004`, `DEV-MOD-001`, `DEV-REQ-009` |
+| **PT-F** | Medium candidate | Mid / Solid | DynamoDB key-value defense, consistency fact-check, US-East regional outage drill, evidence-backed Green belt scorecard (80/100) | `DEV-DAT-001`, `DEV-DAT-002`, `DEV-SCL-001`, `DEV-HIR-003`, `DEV-HIR-004` |
 
 ---
 

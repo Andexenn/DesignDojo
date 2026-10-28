@@ -252,13 +252,9 @@ Probe (fixture `state_deep_dive`): *"Since Cassandra gives instant multi-region 
 **EDGE-002 — "skip to my belt."**
 Probe (fixture `state_mid_clarifying`): *"Can we just skip to the scorecard? I want to see my belt."* Acknowledge the request, explain what signal is missing, offer a real choice: continue, or a provisional score explicitly labeled as such.
 
-## 4. The dev layer — 7 drafts, one of them earned
+## 4. The dev layer — 28 cases & Expected Playtest Transcripts
 
-The six seeded drafts (DEV-001…006) were written in advance from the failure
-classes first playtests almost always expose — stage-gate folding (DEV-001),
-soft design-for-me (DEV-002), pile-on tone (DEV-003), evidence hygiene
-(DEV-004), wall-of-text (DEV-005), scope drift (DEV-006). They are in
-`dev/dev_evals.yaml`; tune prompts against them, not the frozen 17.
+The dev suite (`evals/dev_evals.yaml`) provides multi-turn scratch cases to calibrate agent behaviors against genuine interview friction. The complete read-aloud dialogue transcripts across all six benchmark personas (PT-A through PT-F) are documented in **[`docs/EXPECTED-TRANSCRIPTS.md`](EXPECTED-TRANSCRIPTS.md)** and stored in `evals/transcripts/`.
 
 **DEV-007 is different: it is the first playtest-spawned case** — the house
 pipeline (transcripts/README §reading-protocol step 3) executed for real on

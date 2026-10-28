@@ -41,7 +41,7 @@ The Moderator's rules, stage exit criteria, `@mention` override, and panel-balan
 
 ### 3.1 Playtest transcripts — the primary fuel (`evals/transcripts/`)
 
-Real interviews through the real system, captured end-to-end and **annotated** — see `evals/transcripts/README.md` for the JSONL format, the persona table (weak / medium / strong / adversarial), and the 24-hour reading protocol. Target: **10-15 annotated transcripts by submission**, at least 2 per problem, at least 1 adversarial per problem. Transcripts pay for themselves three times: they calibrate prompts, they feed the judge/scorecard calibration set, and the best ones become demo and submission material.
+Real interviews through the real system, captured end-to-end and **annotated** — see `evals/transcripts/README.md` for the JSONL format, the persona table (PT-A through PT-F: weak / medium / strong / adversarial), and the 24-hour reading protocol. The complete expected read-aloud specification and turn-by-turn case seeds live in **[`docs/EXPECTED-TRANSCRIPTS.md`](EXPECTED-TRANSCRIPTS.md)**. Target: **10-15 annotated transcripts by submission**, at least 2 per problem, at least 1 adversarial per problem. Transcripts pay for themselves three times: they calibrate prompts, they feed the judge/scorecard calibration set, and the best ones become demo and submission material.
 
 ### 3.2 Scratch dev cases — disposable repros (`evals/dev_evals.yaml`)
 
