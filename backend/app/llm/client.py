@@ -178,12 +178,14 @@ class UniversalLLMClient:
             "HTTP-Referer": "https://github.com/Andexenn/DesignDojo",
             "X-Title": "DesignDojo",
         }
-        payload = sanitize_unicode({
-            "model": self.model,
-            "messages": messages,
-            "temperature": temperature,
-            "max_tokens": max_tokens,
-        })
+        payload = sanitize_unicode(
+            {
+                "model": self.model,
+                "messages": messages,
+                "temperature": temperature,
+                "max_tokens": max_tokens,
+            }
+        )
 
         with httpx.Client(timeout=self.timeout) as client:
             resp = client.post(endpoint, headers=headers, json=payload)
@@ -257,13 +259,15 @@ class UniversalLLMClient:
             role = "user" if msg["role"] in ("user", "system") else "model"
             contents.append({"role": role, "parts": [{"text": msg["content"]}]})
 
-        payload = sanitize_unicode({
-            "contents": contents,
-            "generationConfig": {
-                "temperature": temperature,
-                "maxOutputTokens": max_tokens,
-            },
-        })
+        payload = sanitize_unicode(
+            {
+                "contents": contents,
+                "generationConfig": {
+                    "temperature": temperature,
+                    "maxOutputTokens": max_tokens,
+                },
+            }
+        )
 
         with httpx.Client(timeout=self.timeout) as client:
             resp = client.post(endpoint, headers=headers, json=payload)

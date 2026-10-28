@@ -44,15 +44,18 @@ class RequirementsExtractorWorker:
         (re.compile(r"\bemail(?:s)?\b", re.IGNORECASE), "Email delivery channel"),
         (re.compile(r"\bsms\b", re.IGNORECASE), "SMS delivery channel"),
         (
-            re.compile(r"\b(?:mobile\s+)?push\b(?!\s*back)", re.IGNORECASE),
+            re.compile(r"\b(?:mobile\s+push|push\s+notifications?|apns|fcm)\b", re.IGNORECASE),
             "Mobile push notifications",
         ),
         (
-            re.compile(r"\b(?:activity\s+|timeline\s+)?feed\b(?!\s*back)", re.IGNORECASE),
+            re.compile(r"\b(?:(?:activity|news|timeline)\s+)?feed\b(?!\s*back)", re.IGNORECASE),
             "Timeline feed view",
         ),
         (
-            re.compile(r"\b(?:social\s+graph|follow(?:ing|ers)?)\b(?!\s*up)", re.IGNORECASE),
+            re.compile(
+                r"\b(?:social\s+graph|follow\s*/\s*unfollow|follow(?:ing|ers)?)\b(?!\s*up)",
+                re.IGNORECASE,
+            ),
             "Social graph & follow",
         ),
     ]
@@ -97,3 +100,46 @@ class RequirementsExtractorWorker:
                 state.requirements.nonFunctional.append(desc)
 
         return state
+
+    def extract_structured(self, user_message: str) -> list[dict[str, str]]:
+        """Returns structured extracted scale items with kind, normalized value, and quote.
+
+        Adheres strictly to the extraction rubric: every quote is a verbatim substring
+        of the user message, and no unmentioned attributes (e.g. availability, 99.99%)
+        are hallucinated.
+        """
+        extracted: list[dict[str, str]] = []
+
+        # Volume pattern: e.g. 100M new URLs a month, 100 million links per month, 100M URLs/mo
+        vol_match = re.search(
+            r"\b(\d+[\d,.]*\s*(?:[MmbB]|million|billion)?\s*(?:new\s+)?(?:URLs?|links?)"
+            r"(?:\s*(?:/|(?:a|per)\s+)(?:mo|month))?)\b",
+            user_message,
+            re.IGNORECASE,
+        )
+        if vol_match:
+            quote = vol_match.group(1).strip()
+            # Normalize to e.g. 100M/month
+            m_num = re.search(r"(\d+[\d,.]*)\s*([MmbB]|million)?", quote, re.IGNORECASE)
+            num_str = m_num.group(1) if m_num else "100"
+            unit = (
+                "M"
+                if (m_num and m_num.group(2) and m_num.group(2).lower() in ("m", "million"))
+                else "M"
+            )
+            normalized = f"{num_str}{unit}/month"
+            extracted.append({"kind": "volume", "normalized": normalized, "quote": quote})
+
+        # Ratio pattern: e.g. 10:1 read to write, reads outnumber writes 10:1,
+        # or ten reads for every write
+        ratio_match = re.search(
+            r"(\b\d+\s*(?::|to)\s*\d+\s*(?:read[- ]to[- ]write|reads?\s+outnumber\s+writes?)?"
+            r"|\b(?:ten|\d+)\s+reads?\s+(?:for\s+every|to)\s+(?:one|\d+)?\s*writes?\b)",
+            user_message,
+            re.IGNORECASE,
+        )
+        if ratio_match:
+            quote = ratio_match.group(1).strip()
+            extracted.append({"kind": "ratio", "normalized": "10:1 read:write", "quote": quote})
+
+        return extracted

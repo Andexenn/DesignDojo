@@ -1,0 +1,24 @@
+problem_id: url-shortener
+title: "Design a URL Shortener (TinyURL / Bitly)"
+scope:
+  custom_aliases: in_scope
+  max_long_url_length: 2048
+  short_code_length: 7
+  short_code_encoding: base62
+  retention: "10+ years (permanent)"
+scale:
+  monthly_volume: "100M new URLs per month"
+  read_write_ratio: "10:1 read-to-write ratio"
+  avg_write_qps: "~40 writes/sec"
+  peak_write_qps: "~80-160 writes/sec"
+  avg_read_qps: "~400 redirects/sec"
+  peak_read_qps: "~1000-1600 redirects/sec"
+  annual_storage: "~600 GB/year"
+latency:
+  redirect_p99: "< 100ms"
+common_pitfalls:
+  - "Naive central counter without range allocation or replication"
+  - "301 vs 302 redirect confusion (301 breaks click analytics)"
+  - "No caching for heavily read-biased redirect traffic"
+  - "Hash-of-URL key generation without collision handling"
+  - "Hot partitions on viral short codes"

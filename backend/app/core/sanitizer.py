@@ -23,7 +23,8 @@ def sanitize_str(val: Any) -> str:
 
 
 def sanitize_unicode(obj: Any) -> Any:
-    """Recursively sanitizes strings inside collections (dict, list, tuple, set) and scalar values.
+    """Recursively sanitizes strings inside collections (dict, list, tuple, set)
+    and scalar values.
     """
     if isinstance(obj, str):
         return sanitize_str(obj)

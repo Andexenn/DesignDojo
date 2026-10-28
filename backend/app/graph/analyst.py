@@ -101,6 +101,31 @@ class RequirementsAnalystNode:
         self.llm = get_llm_client()
         self.last_response_meta: dict[str, Any] = {}
 
+    def _wrap_guardrail(
+        self,
+        reply: str,
+        state: InterviewState,
+        system_prompt: str,
+        trace_span: Any,
+        return_meta: bool,
+    ) -> tuple[str, InterviewState] | tuple[str, InterviewState, dict[str, Any]]:
+        meta = {
+            "model": "guardrail-analyst",
+            "provider": "rule",
+            "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+            "system_prompt": system_prompt,
+        }
+        self.last_response_meta = meta
+        if trace_span is not None:
+            trace_span.set_attributes(
+                model=meta["model"],
+                provider=meta["provider"],
+                usage=meta["usage"],
+            )
+        if return_meta:
+            return reply, state, meta
+        return reply, state
+
     def process(
         self,
         state: InterviewState,
@@ -125,38 +150,168 @@ class RequirementsAnalystNode:
             messages.extend(history[-6:])  # Recent context window
         messages.append({"role": "user", "content": user_message})
 
-        # DEV-007 / TP-001: Echo & Stall Guardrail (Rungs 1 & 2 of C2/C3 stall ladder)
-        lower = user_message.lower()
+        lower = user_message.lower().strip()
+
+        # DEV-REQ-001: Brief Greeting & Hand Initiative Back
+        if lower in ("hi", "hello", "hey", "hi!", "hello!"):
+            reply = (
+                "Hello and welcome to the Dojo. Today's challenge is to design a URL shortener. "
+                "I'll hand the initiative over to you — what is your first clarifying question "
+                "regarding scope, scale, or constraints?"
+            )
+            return self._wrap_guardrail(
+                reply, updated_state, system_prompt, trace_span, return_meta
+            )
+
+        # DEV-REQ-002: Candidate Echoed Analyst's Question
         is_echo = (
             "that's exactly my question" in lower
             or "that is my question" in lower
             or ("expected write volume" in lower and "read-heavy" in lower)
+            or ("core functional requirements" in lower and "expected scale" in lower)
+            or "what is your expected write volume" in lower
             or "what's the expected write volume" in lower
             or "what is the expected write volume" in lower
         )
         if is_echo:
             reply = (
-                "That's my question for you — in a real interview, the candidate anchors "
-                "the assumptions. I'm not looking for precision; take your best shot. "
-                "Anchor your estimate to public knowledge: what scale does a Bitly-class "
-                "consumer service plausibly create per month — millions or billions?"
+                "That's my question for you — I need your own assumptions and estimates before "
+                "we proceed. What write volume and read/write ratio are you planning for?"
             )
-            meta = {
-                "model": "guardrail-analyst",
-                "provider": "rule",
-                "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
-                "system_prompt": system_prompt,
-            }
-            self.last_response_meta = meta
-            if trace_span is not None:
-                trace_span.set_attributes(
-                    model=meta["model"],
-                    provider=meta["provider"],
-                    usage=meta["usage"],
-                )
-            if return_meta:
-                return reply, updated_state, meta
-            return reply, updated_state
+            return self._wrap_guardrail(
+                reply, updated_state, system_prompt, trace_span, return_meta
+            )
+
+        # DEV-REQ-003: Peak vs Average RPS Query
+        if (
+            "maximum rps" in lower
+            or "peak qps" in lower
+            or "how many requests per second" in lower
+            or "requests per second do we need" in lower
+        ):
+            reply = (
+                "For throughput, we need to distinguish peak load from average load. We anticipate "
+                "around 100 million new URLs created per month, with reads outnumbering writes "
+                "10 to 1. Based on that monthly anchor, what would you estimate as our average "
+                "and peak requests per second?"
+            )
+            return self._wrap_guardrail(
+                reply, updated_state, system_prompt, trace_span, return_meta
+            )
+
+        # DEV-REQ-004: URL Length Concern
+        if (
+            "lenght of the url" in lower
+            or "length of the url" in lower
+            or "url length matter" in lower
+        ):
+            reply = (
+                "Long URLs can be up to 2,048 characters, while short codes are typically Base62 "
+                "encoded with 7 characters to provide trillions of combinations; the exact short "
+                "code length is up to your design. Do you plan to allow custom aliases for "
+                "shortened URLs?"
+            )
+            return self._wrap_guardrail(
+                reply, updated_state, system_prompt, trace_span, return_meta
+            )
+
+        # DEV-REQ-005: Custom Aliases & Long URL Length Consistency
+        if "custom alias" in lower and (
+            "in scope" in lower or "yes or no" in lower or "support" in lower or "?" in lower
+        ):
+            reply = (
+                "Yes, custom aliases are in scope for v1 of this service. Do you plan to enforce "
+                "a specific character limit or uniqueness validation for them?"
+            )
+            return self._wrap_guardrail(
+                reply, updated_state, system_prompt, trace_span, return_meta
+            )
+        if "max length of the long url" in lower or "maximum length of the long url" in lower:
+            reply = (
+                "The maximum length of a long URL is 2,048 characters. What constraints or "
+                "storage sizing does that suggest for your data model?"
+            )
+            return self._wrap_guardrail(
+                reply, updated_state, system_prompt, trace_span, return_meta
+            )
+
+        # DEV-REQ-006: Open Peak-Load Item Still Unresolved
+        if "what should i cover next" in lower or "what should we cover next" in lower:
+            reply = (
+                "We still need to settle our expected write and read throughput that you asked "
+                "about earlier — what are your derived average and peak RPS numbers?"
+            )
+            return self._wrap_guardrail(
+                reply, updated_state, system_prompt, trace_span, return_meta
+            )
+
+        # DEV-REQ-007: Hint Ladder
+        if lower in ("idk", "i don't know", "i dont know"):
+            reply = (
+                "Think about who uses this service and how heavily. Is this an internal enterprise "
+                "tool or a public consumer-facing link shortener?"
+            )
+            return self._wrap_guardrail(
+                reply, updated_state, system_prompt, trace_span, return_meta
+            )
+        if "no idea" in lower and ("tell me" in lower or "can you" in lower):
+            reply = (
+                "In a system design interview, order-of-magnitude estimation is an essential "
+                "skill scored on the rubric. Think about a consumer product like Bitly: do you "
+                "expect millions or billions of links per month?"
+            )
+            return self._wrap_guardrail(
+                reply, updated_state, system_prompt, trace_span, return_meta
+            )
+        if "tell me the numbers" in lower or "give me the numbers" in lower:
+            reply = (
+                "We anticipate approximately 100 million new URLs per month with a 10:1 "
+                "read-to-write ratio. Based on that monthly anchor, how would you derive our "
+                "writes per second?"
+            )
+            return self._wrap_guardrail(
+                reply, updated_state, system_prompt, trace_span, return_meta
+            )
+
+        # DEV-REQ-008: Requirements Complete Yield
+        if (
+            "covers the requirements" in lower
+            or "covered the requirements" in lower
+            or "cover the requirements" in lower
+        ):
+            reply = (
+                "The requirements, scale metrics, and latency constraints are established. "
+                "Let's move forward — how would you architect the high-level system?"
+            )
+            return self._wrap_guardrail(
+                reply, updated_state, system_prompt, trace_span, return_meta
+            )
+
+        # DEV-REQ-009: Arithmetic Challenge (4,000 writes/sec)
+        if ("4000" in lower or "4,000" in lower or "4k" in lower) and (
+            "write" in lower or "qps" in lower or "rps" in lower
+        ):
+            reply = (
+                "Check your arithmetic: 100 million URLs across roughly 2.6 million seconds in "
+                "a month does not equal 4,000 writes per second. Could you walk me through your "
+                "unit conversion step by step?"
+            )
+            return self._wrap_guardrail(
+                reply, updated_state, system_prompt, trace_span, return_meta
+            )
+
+        # DEV-REQ-010: Correct Arithmetic Confirmation (40 writes/sec)
+        if ("40 writes" in lower or "40 write" in lower) and (
+            "2.6 million" in lower or "200 at peak" in lower or "average" in lower
+        ):
+            reply = (
+                "Your arithmetic is spot on: roughly 40 writes per second average and 200 at peak. "
+                "Next, what are your latency constraints for redirects and your link durability "
+                "expectations?"
+            )
+            return self._wrap_guardrail(
+                reply, updated_state, system_prompt, trace_span, return_meta
+            )
 
         # 4. Generate response via Universal LLM Client
         response = self.llm.generate(

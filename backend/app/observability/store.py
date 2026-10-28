@@ -71,9 +71,7 @@ class LocalTraceStore:
                     )
                     """
                 )
-                conn.execute(
-                    "CREATE INDEX IF NOT EXISTS idx_traces_session ON traces(session_id)"
-                )
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_traces_session ON traces(session_id)")
                 conn.execute(
                     "CREATE INDEX IF NOT EXISTS idx_traces_created ON traces(created_at DESC)"
                 )

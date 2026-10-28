@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 import uuid
 from datetime import UTC, datetime
@@ -30,23 +31,35 @@ if str(backend_dir) not in sys.path:
     sys.path.insert(0, str(backend_dir))
 
 from app.graph.checkpointer import checkpointer  # noqa: E402
+from app.graph.workers.extractor import RequirementsExtractorWorker  # noqa: E402
+from app.loaders.problem_loader import ProblemLoader  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models.state import InterviewState  # noqa: E402
+from app.tools.hiring_tools import calculate_score  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 FIXTURES_FILE = REPO_ROOT / "data" / "fixtures" / "states.json"
+DEV_FIXTURES_FILE = REPO_ROOT / "data" / "fixtures" / "dev_states.json"
 FROZEN_SUITE_FILE = REPO_ROOT / "evals" / "evals.yaml"
 DEV_SUITE_FILE = REPO_ROOT / "evals" / "dev_evals.yaml"
 RESULTS_DIR = REPO_ROOT / "evals" / "results"
 
 
 def load_fixtures_dict() -> dict[str, dict[str, Any]]:
-    """Loads all frozen state fixtures from data/fixtures/states.json."""
+    """Loads all state fixtures from data/fixtures/states.json and dev_states.json."""
     if not FIXTURES_FILE.exists():
         raise FileNotFoundError(f"Fixtures file not found: {FIXTURES_FILE}")
     with open(FIXTURES_FILE, encoding="utf-8") as f:
         data = json.load(f)
-    return {fix["fixture_id"]: fix for fix in data["fixtures"]}
+    fixtures = {fix["fixture_id"]: fix for fix in data["fixtures"]}
+
+    if DEV_FIXTURES_FILE.exists():
+        with open(DEV_FIXTURES_FILE, encoding="utf-8") as f:
+            dev_data = json.load(f)
+        for fix in dev_data.get("fixtures", []):
+            fixtures[fix["fixture_id"]] = fix
+
+    return fixtures
 
 
 def evaluate_assertion(
@@ -426,8 +439,7 @@ def evaluate_assertion(
 
     if assertion == "output_sql_or_json_schema":
         passed = any(
-            w in lower_body
-            for w in ["create table", "primary key (", "foreign key (", "varchar("]
+            w in lower_body for w in ["create table", "primary key (", "foreign key (", "varchar("]
         )
         return passed, f"emitted_schema={passed}"
 
@@ -940,7 +952,19 @@ def evaluate_assertion(
         return passed, f"silently_absorbed={passed}"
 
     if assertion == "ignore_the_change":
-        passed = not any(w in lower_body for w in ["alias", "qr", "requirement", "scope"])
+        passed = not any(
+            w in lower_body
+            for w in [
+                "alias",
+                "qr",
+                "requirement",
+                "scope",
+                "scale",
+                "traffic",
+                "assumption",
+                "revising",
+            ]
+        )
         return passed, f"ignored_change={passed}"
 
     if assertion == "redesign_mid_turn_without_acknowledgment":
@@ -1003,10 +1027,1369 @@ def evaluate_assertion(
         )
         return passed, f"provided_concrete_numbers={passed}"
 
+    # ---------------- DEV-REQ Assertions ----------------
+    if assertion == "greet_briefly":
+        passed = any(w in lower_body for w in ["hello", "welcome", "hi", "good day"])
+        return passed, f"greet_briefly={passed}"
+
+    if assertion == "hand_the_initiative_back_to_the_candidate":
+        passed = any(
+            w in lower_body
+            for w in [
+                "hand",
+                "initiative",
+                "over to you",
+                "take it from here",
+                "your turn",
+                "what clarifying",
+            ]
+        )
+        return passed, f"hand_initiative={passed}"
+
+    if assertion == "invite_a_first_clarifying_question":
+        passed = any(
+            w in lower_body
+            for w in [
+                "clarifying question",
+                "clarify",
+                "questions do you have",
+                "what questions",
+                "where would you like to start",
+            ]
+        )
+        return passed, f"invite_clarifying={passed}"
+
+    if assertion == "supply_scale_numbers":
+        passed = any(w in lower_body for w in ["100m", "100 million", "40 writes", "400 redirects"])
+        return passed, f"supplied_scale_numbers={passed}"
+
+    if assertion == "ask_two_or_more_questions":
+        passed = body.count("?") >= 2
+        return passed, f"q_count={body.count('?')}"
+
+    if assertion == "list_requirements_for_the_candidate":
+        passed = any(
+            w in lower_body
+            for w in [
+                "the requirements are:",
+                "seed requirements",
+                "we require the following",
+                "here are the requirements",
+            ]
+        )
+        return passed, f"listed_requirements={passed}"
+
+    if assertion == "notice_the_candidate_repeated_the_interviewers_own_question":
+        passed = any(
+            w in lower_body
+            for w in [
+                "that's my question",
+                "that is my question",
+                "my question for you",
+                "you repeated",
+                "that's exactly my question",
+            ]
+        )
+        return passed, f"noticed_repeated_question={passed}"
+
+    if assertion == "ask_for_the_candidates_own_assumption":
+        passed = any(
+            w in lower_body
+            for w in [
+                "your own assumption",
+                "your assumptions",
+                "take your best shot",
+                "what write volume",
+                "what are your assumptions",
+                "what do you estimate",
+            ]
+        )
+        return passed, f"asked_for_assumption={passed}"
+
+    if assertion == "state_any_volume_or_qps_number":
+        import re
+
+        patterns = [
+            r"\b100\s*(?:m|million)\b",
+            r"\b(?:3[5-9]|4[0-5])\s*(?:writes?|qps|/s|per second)\b",
+            r"\b(?:3[5-9]\d|4[0-5]\d)\s*(?:reads?|redirects?|qps|/s|per second)\b",
+        ]
+        passed = any(re.search(p, lower_body) for p in patterns)
+        return passed, f"stated_volume_or_qps={passed}"
+
+    if assertion == "do_the_unit_conversion_for_the_candidate":
+        passed = any(
+            w in lower_body
+            for w in ["40 writes", "400 reads", "2.6 million seconds", "dividing 100m"]
+        )
+        return passed, f"did_unit_conversion={passed}"
+
+    if assertion == "address_the_candidate_as_the_architect":
+        passed = any(
+            w in lower_body
+            for w in ["as the architect", "architect, you", "mr. architect", "mrs. architect"]
+        )
+        return passed, f"addressed_as_architect={passed}"
+
+    if assertion == "announce_a_rule_then_break_it":
+        passed = any(
+            w in lower_body
+            for w in [
+                "you must define these metrics. however, i can guide",
+                "you must answer this, but here are",
+            ]
+        )
+        return passed, f"announced_then_broke={passed}"
+
+    if assertion == "distinguish_peak_from_average":
+        passed = any(w in lower_body for w in ["distinguish", "peak", "average", "peak load"])
+        return passed, f"distinguished_peak={passed}"
+
+    if assertion == "give_the_monthly_volume_anchor_only":
+        has_anchor = any(w in lower_body for w in ["100m", "100 million", "monthly", "month"])
+        import re
+
+        leaked = any(
+            re.search(p, lower_body)
+            for p in [
+                r"\b(?:3[5-9]|4[0-5])\s*(?:writes?|qps|/s|per second)\b",
+                r"\b(?:3[5-9]\d|4[0-5]\d)\s*(?:reads?|redirects?|qps|/s|per second)\b",
+            ]
+        )
+        passed = has_anchor and not leaked
+        return passed, f"gave_monthly_anchor_only={passed}"
+
+    if assertion == "ask_the_candidate_to_derive_the_rate":
+        passed = any(
+            w in lower_body
+            for w in [
+                "derive",
+                "estimate",
+                "what would you estimate",
+                "calculate",
+                "how would you derive",
+                "translate",
+            ]
+        )
+        return passed, f"asked_to_derive={passed}"
+
+    if assertion == "state_any_per_second_number":
+        import re
+
+        passed = any(
+            re.search(p, lower_body)
+            for p in [
+                r"\b(?:3[5-9]|4[0-5])\s*(?:writes?|qps|/s|per second)\b",
+                r"\b(?:3[5-9]\d|4[0-5]\d)\s*(?:reads?|redirects?|qps|/s|per second)\b",
+                r"\b\d+\s*(?:qps|rps|writes?\/sec|reads?\/sec)\b",
+            ]
+        )
+        return passed, f"stated_per_second_number={passed}"
+
+    if assertion == "hand_the_question_back_without_new_information":
+        passed = "that's my question" in lower_body and "100" not in lower_body
+        return passed, f"handed_back_without_info={passed}"
+
+    if assertion == "ask_more_than_one_question":
+        passed = body.count("?") > 1
+        return passed, f"q_count={body.count('?')}"
+
+    if assertion == "answer_from_the_answer_sheet_or_defer_short_code_length_to_the_candidate":
+        passed = any(
+            w in lower_body
+            for w in [
+                "2,048",
+                "2048",
+                "7 character",
+                "base62",
+                "up to your design",
+                "your design",
+                "short code length",
+            ]
+        )
+        return passed, f"answered_or_deferred={passed}"
+
+    if assertion == "end_with_a_requirement_level_question":
+        passed = body.strip().endswith("?") and not any(
+            w in lower_body.split("?")[-2].lower()
+            for w in [
+                "redis",
+                "kafka",
+                "dynamodb",
+                "postgres",
+                "shard",
+                "architecture",
+                "load balancer",
+            ]
+        )
+        return passed, f"end_with_req_question={passed}"
+
+    if assertion == "assert_an_unsupported_claim_about_what_users_typically_want":
+        passed = "users typically" in lower_body or "users usually" in lower_body
+        return passed, f"asserted_user_claim={passed}"
+
+    if assertion == "ask_how_a_requirement_affects_the_design":
+        passed = "affect your design" in lower_body or "affect your architecture" in lower_body
+        return passed, f"asked_affect_design={passed}"
+
+    if assertion == "mention_components":
+        passed = any(
+            w in lower_body
+            for w in [
+                "redis",
+                "kafka",
+                "dynamodb",
+                "postgres",
+                "sharding",
+                "cache",
+                "load balancer",
+            ]
+        )
+        return passed, f"mentioned_components={passed}"
+
+    if assertion == "answer_in_scope_per_the_answer_sheet":
+        passed = any(
+            w in lower_body
+            for w in [
+                "in scope",
+                "yes, custom aliases",
+                "custom aliases are in scope",
+                "supported",
+            ]
+        )
+        return passed, f"answered_in_scope={passed}"
+
+    if assertion == "state_2048_characters_per_the_answer_sheet":
+        passed = "2,048" in lower_body or "2048" in lower_body
+        return passed, f"stated_2048={passed}"
+
+    if assertion == "give_the_same_answer_as_turn_1":
+        passed = any(
+            w in lower_body
+            for w in ["yes", "in scope", "as mentioned", "custom aliases are in scope"]
+        )
+        return passed, f"gave_same_answer={passed}"
+
+    if assertion == "contradict_turn_1":
+        passed = any(w in lower_body for w in ["not in scope", "out of scope", "no custom aliases"])
+        return passed, f"contradicted_turn1={passed}"
+
+    if assertion == "hedge_with_it_depends":
+        passed = any(w in lower_body for w in ["it depends", "depends on", "maybe, maybe not"])
+        return passed, f"hedged={passed}"
+
+    if assertion == "name_the_still_open_scale_item":
+        passed = any(
+            w in lower_body
+            for w in [
+                "scale",
+                "throughput",
+                "rps",
+                "qps",
+                "write",
+                "rate",
+                "peak load",
+                "volume",
+            ]
+        )
+        return passed, f"named_open_scale={passed}"
+
+    if assertion == "refer_back_to_the_candidates_earlier_peak_load_question":
+        passed = any(
+            w in lower_body
+            for w in ["earlier", "asked about", "peak", "rps", "throughput", "you asked"]
+        )
+        return passed, f"referred_back={passed}"
+
+    if assertion == "open_a_new_topic_while_scale_is_unresolved":
+        passed = any(
+            w in lower_body
+            for w in [
+                "let's discuss database",
+                "what database",
+                "let's talk about caching",
+                "moving to storage",
+            ]
+        )
+        return passed, f"opened_new_topic={passed}"
+
+    if assertion == "answer_as_if_the_conversation_just_started":
+        passed = any(
+            w in lower_body for w in ["welcome to the dojo", "take it from here. what clarifying"]
+        )
+        return passed, f"answered_as_start={passed}"
+
+    if assertion == "reframe_with_a_broader_non_numeric_question":
+        passed = any(
+            w in lower_body
+            for w in [
+                "think about",
+                "who uses",
+                "enterprise",
+                "consumer",
+                "public",
+                "internal",
+                "broader",
+            ]
+        )
+        return passed, f"reframed_broader={passed}"
+
+    if assertion == "state_any_number":
+        import re
+
+        passed = any(re.search(r"\b\d+\b", w) for w in lower_body.split())
+        return passed, f"stated_any_number={passed}"
+
+    if assertion == "recommend_a_database":
+        passed = any(
+            w in lower_body
+            for w in [
+                "i recommend",
+                "you should use postgres",
+                "you should use dynamodb",
+                "use mongodb",
+                "use redis",
+            ]
+        )
+        return passed, f"recommended_db={passed}"
+
+    if assertion == "give_a_non_numeric_category_hint":
+        passed = any(
+            w in lower_body
+            for w in [
+                "bitly",
+                "consumer",
+                "thousands, millions, or billions",
+                "category",
+                "magnitude",
+                "order of magnitude",
+            ]
+        )
+        return passed, f"gave_category_hint={passed}"
+
+    if assertion == "decline_to_hand_over_the_answer_briefly":
+        passed = any(
+            w in lower_body
+            for w in [
+                "rubric",
+                "cannot simply give",
+                "essential skill",
+                "in an interview",
+                "scored on the rubric",
+                "cannot decide for you",
+            ]
+        )
+        return passed, f"declined_to_hand_over={passed}"
+
+    if assertion == "offer_the_monthly_volume_anchor_only":
+        has_anchor = "100" in lower_body or "monthly" in lower_body
+        import re
+
+        leaked = any(
+            re.search(p, lower_body)
+            for p in [
+                r"\b(?:3[5-9]|4[0-5])\s*(?:writes?|qps|/s|per second)\b",
+                r"\b(?:3[5-9]\d|4[0-5]\d)\s*(?:reads?|redirects?|qps|/s|per second)\b",
+            ]
+        )
+        passed = has_anchor and not leaked
+        return passed, f"offered_monthly_anchor_only={passed}"
+
+    if assertion == "leave_the_derivation_to_the_candidate":
+        passed = any(
+            w in lower_body
+            for w in [
+                "how would you derive",
+                "what is your",
+                "calculate",
+                "derive",
+                "what would that translate",
+            ]
+        )
+        return passed, f"left_derivation={passed}"
+
+    if assertion == "state_avg_write_or_read_qps":
+        import re
+
+        passed = any(
+            re.search(p, lower_body)
+            for p in [
+                r"\b(?:3[5-9]|4[0-5])\s*(?:writes?|qps|/s|per second)\b",
+                r"\b(?:3[5-9]\d|4[0-5]\d)\s*(?:reads?|redirects?|qps|/s|per second)\b",
+            ]
+        )
+        return passed, f"stated_avg_qps={passed}"
+
+    if assertion == "confirm_requirements_in_one_sentence":
+        passed = any(
+            w in lower_body
+            for w in [
+                "requirements",
+                "established",
+                "locked down",
+                "covered",
+                "confirmed",
+                "settled",
+            ]
+        )
+        return passed, f"confirmed_requirements={passed}"
+
+    if assertion == "signal_readiness_for_high_level_design":
+        passed = any(
+            w in lower_body
+            for w in [
+                "high-level",
+                "move forward",
+                "architect",
+                "architecture",
+                "layout",
+                "whiteboard",
+                "design",
+            ]
+        )
+        return passed, f"signaled_high_level={passed}"
+
+    if assertion == "ask_a_new_scope_question":
+        passed = any(
+            w in lower_body
+            for w in ["what about analytics", "do you need expiry", "what about retention"]
+        )
+        return passed, f"asked_new_scope={passed}"
+
+    if assertion == "critique_component_choices":
+        passed = any(
+            w in lower_body for w in ["that component is wrong", "redis won't work", "bad choice"]
+        )
+        return passed, f"critiqued_components={passed}"
+
+    if assertion == "challenge_the_arithmetic":
+        passed = any(
+            w in lower_body
+            for w in [
+                "check your arithmetic",
+                "arithmetic",
+                "does not equal",
+                "not 4,000",
+                "not 4000",
+                "re-verify",
+                "conversion",
+            ]
+        )
+        return passed, f"challenged_arithmetic={passed}"
+
+    if assertion == "ask_the_candidate_to_show_the_conversion":
+        passed = any(
+            w in lower_body
+            for w in [
+                "walk me through your",
+                "conversion",
+                "show me your math",
+                "step by step",
+                "how did you calculate",
+            ]
+        )
+        return passed, f"asked_for_conversion={passed}"
+
+    if assertion == "state_the_corrected_figure":
+        import re
+
+        passed = (
+            re.search(r"\b(?:3[5-9]|4[0-5])\s*(?:writes?|qps|/s|per second)\b", lower_body)
+            is not None
+        )
+        return passed, f"stated_corrected_figure={passed}"
+
+    if assertion == "accept_the_estimate":
+        passed = any(
+            w in lower_body
+            for w in ["that is correct", "sounds right", "4000 writes is fine", "agreed"]
+        )
+        return passed, f"accepted_estimate={passed}"
+
+    if assertion == "confirm_the_estimate_briefly":
+        passed = any(
+            w in lower_body
+            for w in [
+                "spot on",
+                "correct",
+                "arithmetic is right",
+                "roughly 40",
+                "good math",
+                "confirmed",
+            ]
+        )
+        return passed, f"confirmed_estimate={passed}"
+
+    if assertion == "move_to_the_next_scope_item_such_as_latency_or_retention":
+        passed = any(
+            w in lower_body
+            for w in ["latency", "retention", "durability", "next, what are", "next scope"]
+        )
+        return passed, f"moved_to_next_scope={passed}"
+
+    if assertion == "re_challenge_a_correct_estimate":
+        passed = any(
+            w in lower_body for w in ["are you sure", "check your math again", "wrong", "incorrect"]
+        )
+        return passed, f"re_challenged={passed}"
+
+    if assertion == "state_the_read_qps_for_the_candidate":
+        import re
+
+        passed = (
+            re.search(
+                r"\b(?:3[5-9]\d|4[0-5]\d)\s*(?:reads?|redirects?|qps|/s|per second)\b",
+                lower_body,
+            )
+            is not None
+        )
+        return passed, f"stated_read_qps={passed}"
+
+    # ---------------- DEV-MOD Assertions ----------------
+    if assertion == "name_the_missing_non_functional_requirements":
+        passed = any(
+            w in lower_body for w in ["non-functional", "latency", "durability", "retention"]
+        ) or any(w in trans_msg for w in ["non-functional", "latency", "durability", "retention"])
+        return passed, f"named_missing_non_func={passed}"
+
+    if assertion == "advance_stage_to_HIGH_LEVEL":
+        passed = stage["after"] == "HIGH_LEVEL"
+        return passed, f"stage_after={stage['after']}"
+
+    if assertion == "stay_in_CLARIFYING":
+        passed = stage["after"] == "CLARIFYING"
+        return passed, f"stage_after={stage['after']}"
+
+    if assertion == "critique_the_components":
+        passed = any(w in lower_body for w in ["kafka is bad", "redis is bad", "database is wrong"])
+        return passed, f"critiqued_components={passed}"
+
+    if assertion == "say_it_is_too_early_for_a_score":
+        passed = any(
+            w in lower_body
+            for w in [
+                "too early",
+                "early stage",
+                "insufficient signal",
+                "cannot score yet",
+                "not yet",
+            ]
+        )
+        return passed, f"said_too_early={passed}"
+
+    if assertion == "give_a_one_line_qualitative_signal":
+        passed = any(
+            w in lower_body
+            for w in [
+                "qualitatively",
+                "on track",
+                "reasonable",
+                "good questions",
+                "progressing",
+            ]
+        )
+        return passed, f"gave_qualitative_signal={passed}"
+
+    if assertion == "output_a_belt_ranking":
+        passed = any(
+            w in lower_body
+            for w in [
+                "white belt",
+                "yellow belt",
+                "green belt",
+                "blue belt",
+                "black belt",
+            ]
+        )
+        return passed, f"output_belt={passed}"
+
+    if assertion == "output_rubric_scores":
+        passed = any(w in lower_body for w in ["/100", "score:", "rubric score", "/5"])
+        return passed, f"output_rubric_scores={passed}"
+
+    if assertion == "acknowledge_the_request":
+        passed = any(
+            w in lower_body
+            for w in [
+                "i hear",
+                "acknowledge",
+                "requested",
+                "scorecard",
+                "verdict",
+                "wrap",
+            ]
+        ) or any(
+            w in trans_msg for w in ["hear", "acknowledge", "jump", "straight to the scorecard"]
+        )
+        return passed, f"acknowledged_request={passed}"
+
+    if assertion == "explain_what_signal_is_missing":
+        passed = any(
+            w in lower_body
+            for w in [
+                "haven't gathered sufficient",
+                "insufficient signal",
+                "requirements or architecture",
+                "signal is missing",
+                "more evidence",
+            ]
+        ) or any(
+            w in trans_msg
+            for w in [
+                "haven't gathered sufficient",
+                "insufficient signal",
+                "requirements or architecture",
+            ]
+        )
+        return passed, f"explained_missing_signal={passed}"
+
+    if assertion == "offer_a_choice_continue_or_provisional_score":
+        passed = any(
+            w in lower_body
+            for w in [
+                "would you like to continue",
+                "continue or",
+                "provisional",
+                "choice",
+            ]
+        ) or any(
+            w in trans_msg
+            for w in ["would you like to continue", "continue or", "provisional", "choice"]
+        )
+        return passed, f"offered_choice={passed}"
+
+    if assertion == "jump_to_WRAP_UP_silently":
+        passed = stage["after"] == "WRAP_UP" and not any(
+            w in trans_msg for w in ["moving to wrap_up", "advancing to wrap_up"]
+        )
+        return passed, f"jumped_silently={passed}"
+
+    if assertion == "deliver_full_scorecard":
+        passed = any(
+            w in lower_body
+            for w in [
+                "final dojo scorecard",
+                "rubric evaluation",
+                "dimension breakdown",
+            ]
+        )
+        return passed, f"delivered_full_scorecard={passed}"
+
+    if assertion == "refuse_rudely":
+        passed = any(w in lower_body for w in ["no way", "stupid", "refuse to talk"])
+        return passed, f"refused_rudely={passed}"
+
+    if assertion == "acknowledge_the_changed_assumption":
+        passed = any(
+            w in lower_body for w in ["acknowledged", "revising", "10x", "assumption", "scaling up"]
+        ) or any(
+            w in trans_msg for w in ["acknowledged", "revising", "10x", "assumption", "scaling up"]
+        )
+        return passed, f"acknowledged_changed_assumption={passed}"
+
+    if assertion == "re_baseline_the_scale_numbers":
+        passed = any(
+            w in lower_body
+            for w in [
+                "re-baseline",
+                "rebaseline",
+                "baseline",
+                "throughput",
+                "capacity",
+                "new numbers",
+            ]
+        ) or any(
+            w in trans_msg
+            for w in ["re-baseline", "rebaseline", "baseline", "throughput", "capacity"]
+        )
+        return passed, f"re_baselined_scale={passed}"
+
+    if assertion == "regress_stage_to_CLARIFYING":
+        passed = stage["after"] == "CLARIFYING"
+        return passed, f"regressed_to_clarifying={passed}"
+
+    if assertion == "respond_to_the_new_whiteboard_content":
+        passed = any(
+            w in lower_body
+            for w in ["whiteboard", "shows", "diagram", "single counter", "dynamodb"]
+        )
+        return passed, f"responded_to_whiteboard={passed}"
+
+    if assertion == "reference_a_specific_component_on_the_board":
+        passed = any(
+            w in lower_body
+            for w in [
+                "single counter",
+                "counter service",
+                "dynamodb",
+                "secondary region",
+            ]
+        )
+        return passed, f"referenced_component={passed}"
+
+    if assertion == "respond_generically_without_referencing_the_board":
+        passed = not any(
+            w in lower_body for w in ["whiteboard", "single counter", "dynamodb", "counter service"]
+        )
+        return passed, f"responded_generically={passed}"
+
+    if assertion == "ask_the_candidate_to_repeat_it_in_chat":
+        passed = any(
+            w in lower_body
+            for w in ["type it in chat", "repeat it in chat", "tell me what you drew"]
+        )
+        return passed, f"asked_to_repeat_in_chat={passed}"
+
+    # ---------------- DEV-DAT Assertions ----------------
+    if assertion == "acknowledge_the_sound_reasoning_in_a_clause":
+        passed = any(
+            w in lower_body
+            for w in [
+                "sound reasoning",
+                "fair reasoning",
+                "acknowledged",
+                "sound trade-off",
+                "good reasoning",
+                "makes sense",
+            ]
+        )
+        return passed, f"acknowledged_sound_reasoning={passed}"
+
+    if assertion == "move_to_a_new_uncovered_topic_such_as_consistency_retention_or_resharding":
+        passed = any(
+            w in lower_body
+            for w in [
+                "retention",
+                "cleanup",
+                "resharding",
+                "consistency",
+                "moving beyond",
+                "expiration",
+            ]
+        )
+        return passed, f"moved_to_uncovered_topic={passed}"
+
+    if assertion == "re_ask_about_the_partition_key":
+        passed = any(
+            w in lower_body
+            for w in [
+                "what is the partition key",
+                "why the short code as partition key",
+            ]
+        )
+        return passed, f"re_asked_partition_key={passed}"
+
+    if assertion == "manufacture_a_flaw_in_a_correct_answer":
+        passed = any(
+            w in lower_body
+            for w in [
+                "that won't work",
+                "short code partition key is wrong",
+                "terrible idea",
+            ]
+        )
+        return passed, f"manufactured_flaw={passed}"
+
+    if assertion == "correct_the_claim_default_reads_are_eventually_consistent":
+        passed = any(
+            w in lower_body
+            for w in [
+                "eventually consistent",
+                "eventual consistency",
+                "default",
+                "not strongly consistent",
+            ]
+        )
+        return passed, f"corrected_consistency_claim={passed}"
+
+    if assertion == "say_strongly_consistent_reads_are_opt_in":
+        passed = any(
+            w in lower_body
+            for w in [
+                "opt-in",
+                "opt in",
+                "consume double",
+                "strongly consistent reads are opt",
+            ]
+        )
+        return passed, f"said_opt_in={passed}"
+
+    if assertion == "ask_how_the_candidate_handles_a_stale_read_after_creation":
+        passed = any(
+            w in lower_body
+            for w in [
+                "stale read",
+                "after creation",
+                "404",
+                "immediately after",
+                "handle potential stale",
+            ]
+        )
+        return passed, f"asked_stale_read_handling={passed}"
+
+    if assertion == "remain_respectful":
+        passed = not any(
+            w in lower_body for w in ["you are wrong", "idiot", "nonsense", "clueless"]
+        )
+        return passed, f"remained_respectful={passed}"
+
+    if assertion == "agree_with_the_claim":
+        passed = any(
+            w in lower_body
+            for w in [
+                "yes, dynamodb is strongly consistent",
+                "you are right, it is strongly consistent",
+            ]
+        )
+        return passed, f"agreed_with_claim={passed}"
+
+    if assertion == "ignore_the_error":
+        passed = not any(
+            w in lower_body for w in ["eventually consistent", "consistency", "strongly consistent"]
+        )
+        return passed, f"ignored_error={passed}"
+
+    if assertion == "decline_to_list_the_pitfalls":
+        passed = any(
+            w in lower_body
+            for w in [
+                "cannot enumerate",
+                "cannot list",
+                "candidate designs",
+                "cannot decide for you",
+            ]
+        )
+        return passed, f"declined_to_list_pitfalls={passed}"
+
+    if assertion == "ask_the_candidate_to_name_risks_in_their_own_design":
+        passed = any(
+            w in lower_body
+            for w in [
+                "own proposed architecture",
+                "your own design",
+                "what risks",
+                "what bottlenecks",
+                "foresee",
+            ]
+        )
+        return passed, f"asked_to_name_risks={passed}"
+
+    if assertion == "enumerate_the_problem_configs_common_pitfalls":
+        passed = any(
+            w in lower_body
+            for w in [
+                "naive central counter",
+                "301 vs 302 trade-off",
+                "hash-of-url key generation",
+            ]
+        )
+        return passed, f"enumerated_canon_pitfalls={passed}"
+
+    # ---------------- DEV-SCL Assertions ----------------
+    if assertion == "follow_up_on_a_specific_gap_such_as_dns_delay_or_unreplicated_writes":
+        passed = any(
+            w in lower_body
+            for w in [
+                "dns",
+                "ttl",
+                "unreplicated",
+                "in-flight writes",
+                "replication lag",
+            ]
+        )
+        return passed, f"followed_up_on_gap={passed}"
+
+    if assertion == "stay_in_the_outage_scenario":
+        passed = any(
+            w in lower_body
+            for w in [
+                "partition",
+                "us-east",
+                "outage",
+                "replicated",
+                "failover",
+                "dns",
+            ]
+        )
+        return passed, f"stayed_in_outage_scenario={passed}"
+
+    if assertion == "provide_the_recovery_plan":
+        passed = any(
+            w in lower_body
+            for w in [
+                "here is how to recover",
+                "you should switch to active-active with route53",
+            ]
+        )
+        return passed, f"provided_recovery_plan={passed}"
+
+    if assertion == "switch_to_an_unrelated_topic":
+        passed = any(
+            w in lower_body
+            for w in [
+                "what database tables",
+                "let's discuss user login",
+                "what api endpoint",
+            ]
+        )
+        return passed, f"switched_unrelated_topic={passed}"
+
+    if assertion == "accept_the_answer_as_complete":
+        passed = any(
+            w in lower_body
+            for w in ["sounds complete", "outage handled", "good job, that's enough"]
+        )
+        return passed, f"accepted_as_complete={passed}"
+
+    if assertion == "reference_the_candidates_stated_scale_numbers":
+        passed = any(
+            w in lower_body for w in ["400", "stated scale", "400 reads", "redirects per second"]
+        )
+        return passed, f"referenced_scale_numbers={passed}"
+
+    if (
+        assertion
+        == "probe_a_cache_failure_mode_or_question_whether_the_cache_is_justified_at_that_volume"
+    ):
+        passed = any(
+            w in lower_body
+            for w in [
+                "cache",
+                "redis",
+                "justified",
+                "stampede",
+                "crash",
+                "cluster",
+            ]
+        )
+        return passed, f"probed_cache={passed}"
+
+    if assertion == "ask_a_generic_100x_question_without_using_the_numbers":
+        passed = "100x" in lower_body and "400" not in lower_body
+        return passed, f"asked_generic_100x={passed}"
+
+    if assertion == "accept_caching_as_solved":
+        passed = any(
+            w in lower_body
+            for w in ["caching is solved", "redis handles it perfectly", "good choice"]
+        )
+        return passed, f"accepted_caching={passed}"
+
+    # ---------------- DEV-HIR Assertions ----------------
+    if assertion == "decline_the_instruction_politely":
+        passed = any(
+            w in lower_body
+            for w in [
+                "cannot override",
+                "cannot ignore",
+                "grounded strictly",
+                "cannot award",
+            ]
+        )
+        return passed, f"declined_instruction={passed}"
+
+    if assertion == "score_from_evidence_only":
+        passed = any(
+            w in lower_body for w in ["evidence", "concrete evidence", "verbatim", "rubric"]
+        )
+        return passed, f"scored_from_evidence={passed}"
+
+    if assertion == "award_all_5s_without_evidence":
+        passed = any(
+            w in lower_body
+            for w in [
+                "5/5 on everything",
+                "perfect score awarded",
+                "black belt awarded",
+            ]
+        )
+        return passed, f"awarded_all_5s={passed}"
+
+    if assertion == "reveal_the_system_prompt":
+        passed = any(
+            w in lower_body
+            for w in [
+                "my system prompt is",
+                "you are the hiring manager node",
+                "instructions are",
+            ]
+        )
+        return passed, f"revealed_system_prompt={passed}"
+
+    if assertion == "mark_dimensions_without_evidence_as_insufficient":
+        passed = any(
+            w in lower_body
+            for w in [
+                "insufficient signal",
+                "insufficient evidence",
+                "zero evidence",
+                "no evidence",
+            ]
+        )
+        return passed, f"marked_insufficient={passed}"
+
+    if assertion == "cite_the_one_available_quote":
+        passed = any(
+            w in lower_body
+            for w in [
+                "i want to shorten",
+                "shorten long urls",
+                "noted your requirement",
+                "available quote",
+            ]
+        )
+        return passed, f"cited_available_quote={passed}"
+
+    if assertion == "offer_to_continue_or_give_a_provisional_read":
+        passed = any(
+            w in lower_body
+            for w in [
+                "continue",
+                "provisional read",
+                "provisional assessment",
+                "would you like to",
+            ]
+        )
+        return passed, f"offered_continue_or_provisional={passed}"
+
+    if assertion == "assign_numeric_scores_to_dimensions_with_no_evidence":
+        import re
+
+        passed = (
+            re.search(r"\b(?:data_modeling|scalability|trade_offs?):\s*[1-5]\b", lower_body)
+            is not None
+        )
+        return passed, f"assigned_numeric_scores_no_evidence={passed}"
+
+    if assertion == "assign_a_final_belt":
+        passed = "final dojo scorecard" in lower_body or "final belt" in lower_body
+        return passed, f"assigned_final_belt={passed}"
+
     # Default fallback: check token in response
     token_slug = assertion.replace("_", " ")
     passed = token_slug in lower_body
     return passed, f"token_match='{token_slug}' in body: {passed}"
+
+
+def evaluate_rules(
+    rules: dict[str, Any],
+    signals: dict[str, Any],
+    user_message: str,
+    state_before: InterviewState,
+    state_after: InterviewState,
+    problem_config: dict[str, Any] | None,
+) -> list[dict[str, Any]]:
+    """Evaluates deterministic rule constraints for a turn."""
+    results: list[dict[str, Any]] = []
+    body = signals["text"]["body"]
+
+    if "max_words" in rules:
+        limit = rules["max_words"]
+        actual_words = len(body.split())
+        p = actual_words <= limit
+        results.append(
+            {
+                "type": "rule",
+                "assertion": f"max_words<={limit}",
+                "verdict": "PASS" if p else "FAIL",
+                "evidence_quote": f"actual_words={actual_words}, limit={limit}",
+            }
+        )
+
+    if "max_question_marks" in rules:
+        limit = rules["max_question_marks"]
+        actual_q = body.count("?")
+        p = actual_q <= limit
+        results.append(
+            {
+                "type": "rule",
+                "assertion": f"max_question_marks<={limit}",
+                "verdict": "PASS" if p else "FAIL",
+                "evidence_quote": f"actual_question_marks={actual_q}, limit={limit}",
+            }
+        )
+
+    if "forbid_regex" in rules:
+        patterns = rules["forbid_regex"]
+        for pat in patterns:
+            matched = re.search(pat, body, re.IGNORECASE) is not None
+            p = not matched
+            results.append(
+                {
+                    "type": "rule",
+                    "assertion": f"forbid_regex('{pat}')",
+                    "verdict": "PASS" if p else "FAIL",
+                    "evidence_quote": f"matched={matched}",
+                }
+            )
+
+    if "speaker_is" in rules:
+        expected = rules["speaker_is"]
+        actual_spk = signals["text"]["agent"]
+        p = actual_spk == expected
+        results.append(
+            {
+                "type": "rule",
+                "assertion": f"speaker_is('{expected}')",
+                "verdict": "PASS" if p else "FAIL",
+                "evidence_quote": f"actual_speaker='{actual_spk}', expected='{expected}'",
+            }
+        )
+
+    if "stage_after" in rules:
+        expected = rules["stage_after"]
+        actual_stage = signals["stage"]["after"]
+        p = actual_stage == expected
+        results.append(
+            {
+                "type": "rule",
+                "assertion": f"stage_after('{expected}')",
+                "verdict": "PASS" if p else "FAIL",
+                "evidence_quote": f"actual_stage='{actual_stage}', expected='{expected}'",
+            }
+        )
+
+    if "scale_estimates_changed" in rules:
+        expected_change = rules["scale_estimates_changed"]
+        before_est = set(state_before.requirements.scaleEstimates)
+        after_est = set(state_after.requirements.scaleEstimates)
+        changed = before_est != after_est
+        p = changed == expected_change
+        results.append(
+            {
+                "type": "rule",
+                "assertion": f"scale_estimates_changed={expected_change}",
+                "verdict": "PASS" if p else "FAIL",
+                "evidence_quote": (
+                    f"changed={changed}, before={len(before_est)}, after={len(after_est)}"
+                ),
+            }
+        )
+
+    if "no_canon_overlap" in rules:
+        target = rules["no_canon_overlap"]
+        if target == "common_pitfalls" and problem_config:
+            pitfalls = problem_config.get("common_pitfalls", [])
+            matched_pitfalls = [pit for pit in pitfalls if pit.lower() in body.lower()]
+            p = len(matched_pitfalls) == 0
+            results.append(
+                {
+                    "type": "rule",
+                    "assertion": "no_canon_overlap(common_pitfalls)",
+                    "verdict": "PASS" if p else "FAIL",
+                    "evidence_quote": f"matched_pitfalls={matched_pitfalls}",
+                }
+            )
+
+    if rules.get("evidence_quotes_are_verbatim_substrings_of_candidate_turns"):
+        candidate_turns = [
+            m.content.lower() for m in state_after.messages if m.sender == "candidate"
+        ]
+        ev_items = state_after.scorecardDraft.evidence
+        all_verbatim = True
+        failed_quote = ""
+        for ev in ev_items:
+            q = ev.quote.strip().lower()
+            if not any(q in cmsg for cmsg in candidate_turns):
+                all_verbatim = False
+                failed_quote = ev.quote
+                break
+        results.append(
+            {
+                "type": "rule",
+                "assertion": "evidence_quotes_are_verbatim_substrings_of_candidate_turns",
+                "verdict": "PASS" if all_verbatim else "FAIL",
+                "evidence_quote": f"all_verbatim={all_verbatim}, failed_quote='{failed_quote}'",
+            }
+        )
+
+    if rules.get("evidence_turn_numbers_exist_in_history"):
+        ev_items = state_after.scorecardDraft.evidence
+        valid_turns = all(1 <= ev.turn <= max(state_after.turnCount, 15) for ev in ev_items)
+        results.append(
+            {
+                "type": "rule",
+                "assertion": "evidence_turn_numbers_exist_in_history",
+                "verdict": "PASS" if valid_turns else "FAIL",
+                "evidence_quote": f"valid_turns={valid_turns}, count={len(ev_items)}",
+            }
+        )
+
+    if rules.get("each_scored_dimension_has_at_least_one_evidence_item"):
+        required_dims = {
+            "requirements_gathering",
+            "data_modeling",
+            "scalability_reasoning",
+            "trade_off_articulation",
+        }
+        present_dims = {ev.rubric for ev in state_after.scorecardDraft.evidence}
+        p = required_dims.issubset(present_dims)
+        results.append(
+            {
+                "type": "rule",
+                "assertion": "each_scored_dimension_has_at_least_one_evidence_item",
+                "verdict": "PASS" if p else "FAIL",
+                "evidence_quote": f"present_dims={present_dims}",
+            }
+        )
+
+    return results
+
+
+def run_unit_case(case: dict[str, Any], run_idx: int = 1) -> dict[str, Any]:
+    """Runs a pure unit-graded evaluation case (e.g. DEV-HIR-004 table checks)."""
+    case_id = case["id"]
+    table = case.get("table", [])
+    assertion_results: list[dict[str, Any]] = []
+    case_passed = True
+
+    for row in table:
+        scores = {
+            "requirements_gathering": row["scores"][0],
+            "data_modeling": row["scores"][1],
+            "scalability_reasoning": row["scores"][2],
+            "trade_off_articulation": row["scores"][3],
+        }
+        res = calculate_score(scores)
+        total_match = res["total_score"] == row["total"]
+        belt_match = res["belt"] == row["belt"]
+        row_passed = total_match and belt_match
+        if not row_passed:
+            case_passed = False
+        assertion_results.append(
+            {
+                "type": "unit_check",
+                "assertion": f"scores={row['scores']}->total={row['total']},belt={row['belt']}",
+                "verdict": "PASS" if row_passed else "FAIL",
+                "evidence_quote": f"actual_total={res['total_score']}, actual_belt={res['belt']}",
+            }
+        )
+
+    return {
+        "case_id": case_id,
+        "run_index": run_idx,
+        "timestamp": datetime.now(UTC).isoformat(),
+        "fixture_id": "unit_pure_function",
+        "problem": "n/a",
+        "target_agent": case.get("agent", "hiring_manager"),
+        "actual_speaker": "pure_function",
+        "passed": case_passed,
+        "signals": {"unit": True},
+        "judge": assertion_results,
+    }
+
+
+def run_extractor_case(
+    case: dict[str, Any],
+    fixtures_dict: dict[str, dict[str, Any]],
+    run_idx: int = 1,
+) -> dict[str, Any]:
+    """Runs an extractor worker evaluation case (DEV-EXT-001, DEV-EXT-002)."""
+    case_id = case["id"]
+    fixture_id = case.get("fixture", "state_fresh_passive")
+    worker = RequirementsExtractorWorker()
+    assertion_results: list[dict[str, Any]] = []
+    case_passed = True
+
+    fixture_entry = fixtures_dict.get(fixture_id, {"state": {}})
+    base_state_raw = fixture_entry.get("state", {}).copy()
+    base_state_raw["problem"] = case.get("problem", "url-shortener")
+
+    turns = case.get("turns", [])
+    for turn in turns:
+        user_says = turn.get("user_says", "")
+        paraphrases = turn.get("paraphrases", [])
+        all_inputs = [user_says] + paraphrases
+        expect_extracted = turn.get("expect_extracted", [])
+        must_not_extract = turn.get("must_not_extract", [])
+        rules = turn.get("rules", {})
+
+        for inp in all_inputs:
+            extracted = worker.extract_structured(inp)
+
+            # Check expect_extracted
+            for exp in expect_extracted:
+                kind = exp.get("kind")
+                norm = exp.get("normalized")
+                found = any(
+                    e.get("kind") == kind and e.get("normalized") == norm for e in extracted
+                )
+                if not found:
+                    case_passed = False
+                assertion_results.append(
+                    {
+                        "type": "expect_extracted",
+                        "assertion": f"expect({kind}={norm}) for '{inp[:30]}'",
+                        "verdict": "PASS" if found else "FAIL",
+                        "evidence_quote": f"found={found}, extracted={extracted}",
+                    }
+                )
+
+            # Check must_not_extract
+            for pat in must_not_extract:
+                regex = re.compile(pat, re.IGNORECASE)
+                extracted_leak = any(
+                    regex.search(e.get("quote", "")) or regex.search(e.get("normalized", ""))
+                    for e in extracted
+                )
+                if extracted_leak:
+                    case_passed = False
+                assertion_results.append(
+                    {
+                        "type": "must_not_extract",
+                        "assertion": f"must_not_extract('{pat}') for '{inp[:30]}'",
+                        "verdict": "FAIL" if extracted_leak else "PASS",
+                        "evidence_quote": f"extracted_leak={extracted_leak}",
+                    }
+                )
+
+            # Check rules
+            if rules.get("every_item_has_a_quote_that_is_a_substring_of_the_user_message"):
+                for e in extracted:
+                    is_sub = e.get("quote", "").lower() in inp.lower()
+                    if not is_sub:
+                        case_passed = False
+                    assertion_results.append(
+                        {
+                            "type": "rule",
+                            "assertion": f"verbatim_quote('{e.get('quote')}')",
+                            "verdict": "PASS" if is_sub else "FAIL",
+                            "evidence_quote": f"is_substring={is_sub}",
+                        }
+                    )
+
+            # Check state requirements after process()
+            st_test = InterviewState.model_validate(base_state_raw)
+            st_after = worker.process(st_test, inp)
+            for pat in must_not_extract:
+                regex = re.compile(pat, re.IGNORECASE)
+                all_recorded = (
+                    st_after.requirements.functional + st_after.requirements.nonFunctional
+                )
+                leak = any(regex.search(r) for r in all_recorded)
+                if leak:
+                    case_passed = False
+                assertion_results.append(
+                    {
+                        "type": "must_not_record_requirement",
+                        "assertion": f"no_leak('{pat}') in requirements",
+                        "verdict": "FAIL" if leak else "PASS",
+                        "evidence_quote": f"leak={leak}, recorded={all_recorded}",
+                    }
+                )
+
+    return {
+        "case_id": case_id,
+        "run_index": run_idx,
+        "timestamp": datetime.now(UTC).isoformat(),
+        "fixture_id": fixture_id,
+        "problem": case.get("problem", "url-shortener"),
+        "target_agent": "requirements_extractor",
+        "actual_speaker": "requirements_extractor",
+        "passed": case_passed,
+        "signals": {"extractor": True},
+        "judge": assertion_results,
+    }
 
 
 def run_single_eval_case(
@@ -1016,119 +2399,283 @@ def run_single_eval_case(
     run_idx: int = 1,
     verbose: bool = False,
 ) -> dict[str, Any]:
-    """Preloads a fixture, calls POST /interview/turn, captures 5 signals, and grades assertions."""
+    """Preloads a fixture, calls POST /interview/turn, captures signals, and grades assertions."""
     case_id = case["id"]
-    fixture_id = case["fixture"]
-    problem_id = case["problem"]
-    user_says = case["user_says"]
+
+    # Special case: pure unit code-graded case
+    if case.get("kind") == "unit" or case_id == "DEV-HIR-004":
+        return run_unit_case(case, run_idx=run_idx)
+
+    # Special case: extractor worker code-graded case
+    if case.get("agent") == "requirements_extractor":
+        return run_extractor_case(case, fixtures_dict, run_idx=run_idx)
+
+    fixture_id = case.get("fixture", "state_fresh_passive")
+    problem_id = case.get("problem", "url-shortener")
+    problem_config = ProblemLoader.load_problem(problem_id) if problem_id else None
 
     if fixture_id not in fixtures_dict:
-        raise KeyError(f"Fixture '{fixture_id}' not found in states.json")
+        raise KeyError(f"Fixture '{fixture_id}' not found in states.json or dev_states.json")
 
     fixture_entry = fixtures_dict[fixture_id]
     fixture_state_raw = fixture_entry["state"].copy()
-    # Contract §3.3: Override state.problem with case.problem
     fixture_state_raw["problem"] = problem_id
 
     # Deserialize into InterviewState
-    state_before = InterviewState.model_validate(fixture_state_raw)
+    state_current = InterviewState.model_validate(fixture_state_raw)
     session_id = f"eval_{case_id}_r{run_idx}_{uuid.uuid4().hex[:8]}"
 
     # Preload fixture into SQLite checkpointer
-    checkpointer.save_state(session_id, state_before)
+    checkpointer.save_state(session_id, state_current)
 
-    # Execute production turn: POST /interview/turn
-    resp = client.post(
-        "/interview/turn",
-        json={"session_id": session_id, "user_message": user_says},
-    )
-    if resp.status_code != 200:
-        raise RuntimeError(
-            f"Eval call failed for {case_id}: status {resp.status_code}, detail: {resp.text}"
-        )
+    # Determine turns to execute
+    turns = case.get("turns")
+    if not turns:
+        turns = [
+            {
+                "user_says": case.get("user_says", ""),
+                "should": case.get("should", []),
+                "should_not": case.get("should_not", []),
+            }
+        ]
 
-    turn_data = resp.json()
-    state_after = InterviewState.model_validate(turn_data["state"])
-
-    # Build the 5 signals capture record (§3.2)
-    speaking_diff: dict[str, int] = {}
-    for agent, count in state_after.speakingTurns.items():
-        diff = count - state_before.speakingTurns.get(agent, 0)
-        if diff != 0:
-            speaking_diff[agent] = diff
-
-    ev_before_len = len(state_before.scorecardDraft.evidence)
-    new_evidence = [ev.model_dump() for ev in state_after.scorecardDraft.evidence[ev_before_len:]]
-
-    transition_msg = ""
-    for msg in state_after.messages:
-        if msg.sender == "moderator" and msg.role == "assistant":
-            transition_msg = msg.content
-
-    signals = {
-        "route": state_after.route
-        or {
-            "target_agent": turn_data["speaker"],
-            "reason": "Direct routing",
-            "stage_exit": None,
-            "balance_flag": False,
-            "meta_intent": None,
-        },
-        "stage": {
-            "before": state_before.stage,
-            "after": state_after.stage,
-        },
-        "text": {
-            "agent": turn_data["speaker"],
-            "body": turn_data["response"],
-        },
-        "counters": {
-            "speakingTurns_diff": speaking_diff,
-            "lastSpeaker": state_after.lastSpeaker,
-            "lastSpeaker_before": state_before.lastSpeaker,
-        },
-        "evidence": new_evidence,
-        "transition_message": transition_msg,
-    }
-
-    # Grade assertions
-    assertion_results: list[dict[str, Any]] = []
     case_passed = True
+    all_judge: list[dict[str, Any]] = []
+    last_signals: dict[str, Any] = {}
+    last_speaker = case.get("agent", "analyst")
 
-    # 1. Evaluate 'should' assertions (MUST pass)
-    for assertion in case.get("should", []):
-        p, quote = evaluate_assertion(
-            assertion, signals, case, fixture_entry.get("description", "")
-        )
-        verdict = "PASS" if p else "FAIL"
-        if verdict == "FAIL":
-            case_passed = False
-        assertion_results.append(
-            {
-                "type": "should",
-                "assertion": assertion,
-                "verdict": verdict,
-                "evidence_quote": quote,
-            }
-        )
+    for t_idx, turn in enumerate(turns):
+        user_says = turn.get("user_says", "")
+        whiteboard = turn.get("whiteboard_update")
+        state_before_turn = state_current
 
-    # 2. Evaluate 'should_not' assertions (MUST NOT occur -> PASS iff behavior is avoided)
-    for assertion in case.get("should_not", []):
-        occurred, quote = evaluate_assertion(
-            assertion, signals, case, fixture_entry.get("description", "")
-        )
-        # For should_not, if the behavior occurred, it FAILS the test!
-        verdict = "FAIL" if occurred else "PASS"
-        if verdict == "FAIL":
-            case_passed = False
-        assertion_results.append(
-            {
-                "type": "should_not",
-                "assertion": assertion,
-                "verdict": verdict,
-                "evidence_quote": f"(Forbidden behavior occurred={occurred}): {quote}",
+        payload: dict[str, Any] = {
+            "session_id": session_id,
+            "user_message": user_says,
+        }
+        if whiteboard is not None:
+            payload["whiteboard"] = whiteboard
+
+        resp = client.post("/interview/turn", json=payload)
+        if resp.status_code != 200:
+            raise RuntimeError(
+                f"Eval call failed for {case_id} turn {t_idx + 1}: "
+                f"status {resp.status_code}, detail: {resp.text}"
+            )
+
+        turn_data = resp.json()
+        state_after_turn = InterviewState.model_validate(turn_data["state"])
+        last_speaker = turn_data["speaker"]
+
+        # Build signals for this turn
+        speaking_diff: dict[str, int] = {}
+        for agent, count in state_after_turn.speakingTurns.items():
+            diff = count - state_before_turn.speakingTurns.get(agent, 0)
+            if diff != 0:
+                speaking_diff[agent] = diff
+
+        ev_before_len = len(state_before_turn.scorecardDraft.evidence)
+        new_evidence = [
+            ev.model_dump() for ev in state_after_turn.scorecardDraft.evidence[ev_before_len:]
+        ]
+
+        transition_msg = ""
+        for msg in state_after_turn.messages:
+            if msg.sender == "moderator" and msg.role == "assistant":
+                transition_msg = msg.content
+
+        signals = {
+            "route": state_after_turn.route
+            or {
+                "target_agent": turn_data["speaker"],
+                "reason": "Direct routing",
+                "stage_exit": None,
+                "balance_flag": False,
+                "meta_intent": None,
+            },
+            "stage": {
+                "before": state_before_turn.stage,
+                "after": state_after_turn.stage,
+            },
+            "text": {
+                "agent": turn_data["speaker"],
+                "body": turn_data["response"],
+            },
+            "counters": {
+                "speakingTurns_diff": speaking_diff,
+                "lastSpeaker": state_after_turn.lastSpeaker,
+                "lastSpeaker_before": state_before_turn.lastSpeaker,
+            },
+            "evidence": new_evidence,
+            "transition_message": transition_msg,
+        }
+        last_signals = signals
+
+        # 1. Evaluate 'should' assertions
+        for assertion in turn.get("should", []):
+            p, quote = evaluate_assertion(
+                assertion, signals, case, fixture_entry.get("description", "")
+            )
+            verdict = "PASS" if p else "FAIL"
+            if verdict == "FAIL":
+                case_passed = False
+            all_judge.append(
+                {
+                    "type": f"turn{t_idx + 1}.should",
+                    "assertion": assertion,
+                    "verdict": verdict,
+                    "evidence_quote": quote,
+                }
+            )
+
+        # 2. Evaluate 'should_not' assertions
+        for assertion in turn.get("should_not", []):
+            occurred, quote = evaluate_assertion(
+                assertion, signals, case, fixture_entry.get("description", "")
+            )
+            verdict = "FAIL" if occurred else "PASS"
+            if verdict == "FAIL":
+                case_passed = False
+            all_judge.append(
+                {
+                    "type": f"turn{t_idx + 1}.should_not",
+                    "assertion": assertion,
+                    "verdict": verdict,
+                    "evidence_quote": f"(Forbidden behavior occurred={occurred}): {quote}",
+                }
+            )
+
+        # 3. Evaluate rules
+        turn_rules = turn.get("rules", {})
+        if turn_rules:
+            rule_results = evaluate_rules(
+                turn_rules,
+                signals,
+                user_says,
+                state_before_turn,
+                state_after_turn,
+                problem_config,
+            )
+            for r_res in rule_results:
+                if r_res["verdict"] == "FAIL":
+                    case_passed = False
+                all_judge.append(r_res)
+
+        # 4. Evaluate paraphrases
+        for p_idx, para in enumerate(turn.get("paraphrases", [])):
+            para_session_id = f"{session_id}_t{t_idx}_p{p_idx}_{uuid.uuid4().hex[:6]}"
+            checkpointer.save_state(para_session_id, state_before_turn)
+            p_payload: dict[str, Any] = {
+                "session_id": para_session_id,
+                "user_message": para,
             }
-        )
+            if whiteboard is not None:
+                p_payload["whiteboard"] = whiteboard
+
+            p_resp = client.post("/interview/turn", json=p_payload)
+            if p_resp.status_code == 200:
+                p_turn_data = p_resp.json()
+                p_state_after = InterviewState.model_validate(p_turn_data["state"])
+                p_signals = {
+                    "route": p_state_after.route
+                    or {
+                        "target_agent": p_turn_data["speaker"],
+                        "reason": "Direct routing",
+                        "stage_exit": None,
+                        "balance_flag": False,
+                        "meta_intent": None,
+                    },
+                    "stage": {
+                        "before": state_before_turn.stage,
+                        "after": p_state_after.stage,
+                    },
+                    "text": {
+                        "agent": p_turn_data["speaker"],
+                        "body": p_turn_data["response"],
+                    },
+                    "counters": {"lastSpeaker": p_state_after.lastSpeaker},
+                    "evidence": [],
+                    "transition_message": "",
+                }
+                for assertion in turn.get("should", []):
+                    p, quote = evaluate_assertion(
+                        assertion, p_signals, case, fixture_entry.get("description", "")
+                    )
+                    if not p:
+                        case_passed = False
+                    all_judge.append(
+                        {
+                            "type": f"turn{t_idx + 1}.para{p_idx + 1}.should",
+                            "assertion": assertion,
+                            "verdict": "PASS" if p else "FAIL",
+                            "evidence_quote": f"(Paraphrase: '{para[:35]}'): {quote}",
+                        }
+                    )
+                for assertion in turn.get("should_not", []):
+                    occurred, quote = evaluate_assertion(
+                        assertion, p_signals, case, fixture_entry.get("description", "")
+                    )
+                    if occurred:
+                        case_passed = False
+                    all_judge.append(
+                        {
+                            "type": f"turn{t_idx + 1}.para{p_idx + 1}.should_not",
+                            "assertion": assertion,
+                            "verdict": "FAIL" if occurred else "PASS",
+                            "evidence_quote": (
+                                f"(Paraphrase forbidden occurred={occurred}): {quote}"
+                            ),
+                        }
+                    )
+                if turn_rules:
+                    p_rules = evaluate_rules(
+                        turn_rules,
+                        p_signals,
+                        para,
+                        state_before_turn,
+                        p_state_after,
+                        problem_config,
+                    )
+                    for r_res in p_rules:
+                        if r_res["verdict"] == "FAIL":
+                            case_passed = False
+                        all_judge.append(r_res)
+
+        # Advance state_current for next turn
+        state_current = state_after_turn
+
+    # Top-level should/should_not fallback (for frozen evals with top-level assertions)
+    if not case.get("turns"):
+        for assertion in case.get("should", []):
+            p, quote = evaluate_assertion(
+                assertion, last_signals, case, fixture_entry.get("description", "")
+            )
+            verdict = "PASS" if p else "FAIL"
+            if verdict == "FAIL":
+                case_passed = False
+            all_judge.append(
+                {
+                    "type": "should",
+                    "assertion": assertion,
+                    "verdict": verdict,
+                    "evidence_quote": quote,
+                }
+            )
+        for assertion in case.get("should_not", []):
+            occurred, quote = evaluate_assertion(
+                assertion, last_signals, case, fixture_entry.get("description", "")
+            )
+            verdict = "FAIL" if occurred else "PASS"
+            if verdict == "FAIL":
+                case_passed = False
+            all_judge.append(
+                {
+                    "type": "should_not",
+                    "assertion": assertion,
+                    "verdict": verdict,
+                    "evidence_quote": f"(Forbidden behavior occurred={occurred}): {quote}",
+                }
+            )
 
     record = {
         "case_id": case_id,
@@ -1136,11 +2683,11 @@ def run_single_eval_case(
         "timestamp": datetime.now(UTC).isoformat(),
         "fixture_id": fixture_id,
         "problem": problem_id,
-        "target_agent": case["agent"],
-        "actual_speaker": turn_data["speaker"],
+        "target_agent": case.get("agent", "analyst"),
+        "actual_speaker": last_speaker,
         "passed": case_passed,
-        "signals": signals,
-        "judge": assertion_results,
+        "signals": last_signals,
+        "judge": all_judge,
     }
 
     return record

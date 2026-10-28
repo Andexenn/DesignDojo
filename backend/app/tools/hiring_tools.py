@@ -32,7 +32,7 @@ def calculate_belt(score: int) -> str:
     if score >= 95:
         return "black"
     if score >= 85:
-        return "brown"
+        return "blue"
     if score >= 75:
         return "green"
     if score >= 60:

@@ -18,6 +18,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 PROBLEMS_DIR = REPO_ROOT / "data" / "problems"
 FIXTURES_FILE = REPO_ROOT / "data" / "fixtures" / "states.json"
+DEV_FIXTURES_FILE = REPO_ROOT / "data" / "fixtures" / "dev_states.json"
 EVALS_FILE = REPO_ROOT / "evals" / "evals.yaml"
 DEV_EVALS_FILE = REPO_ROOT / "evals" / "dev_evals.yaml"
 
@@ -132,6 +133,17 @@ def validate_fixtures():
 
         fixtures[fid] = fix
 
+    if DEV_FIXTURES_FILE.exists():
+        try:
+            with open(DEV_FIXTURES_FILE, encoding="utf-8") as f:
+                dev_data = json.load(f)
+            for fix in dev_data.get("fixtures", []):
+                fid = fix.get("fixture_id")
+                if fid:
+                    fixtures[fid] = fix
+        except Exception as e:
+            errors.append(f"Failed to parse dev_states JSON: {e}")
+
     print(f"    Loaded {len(fixtures)} fixtures: {list(fixtures.keys())}")
     return fixtures, errors
 
@@ -174,14 +186,20 @@ def validate_eval_suite(file_path, suite_name, problems, fixtures):
         if stage and stage not in VALID_STAGES:
             errors.append(f"Case '{cid}' has unknown stage '{stage}'")
 
-        should = case.get("should")
-        should_not = case.get("should_not")
+        has_turns = isinstance(case.get("turns"), list) and len(case.get("turns", [])) > 0
+        is_unit = case.get("kind") == "unit" or case.get("table") is not None
+        is_extractor = case.get("agent") == "requirements_extractor"
 
-        if not should or not isinstance(should, list) or len(should) == 0:
-            errors.append(f"Case '{cid}' has missing or empty 'should' assertions")
+        if not has_turns and not is_unit and not is_extractor:
+            should = case.get("should")
+            if not should or not isinstance(should, list) or len(should) == 0:
+                errors.append(f"Case '{cid}' has missing or empty 'should' assertions")
 
-        if should_not is not None and (not isinstance(should_not, list) or len(should_not) == 0):
-            errors.append(f"Case '{cid}' has empty 'should_not' assertions list")
+            should_not = case.get("should_not")
+            if should_not is not None and (
+                not isinstance(should_not, list) or len(should_not) == 0
+            ):
+                errors.append(f"Case '{cid}' has empty 'should_not' assertions list")
 
     print(f"    Loaded {len(cases)} cases in {suite_name}")
     return cases, errors

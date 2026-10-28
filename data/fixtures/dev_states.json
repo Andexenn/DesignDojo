@@ -1,0 +1,406 @@
+{
+  "comment": "DesignDojo DEV state fixtures — specialized state snapshots for dev_evals.yaml scratch cases.",
+  "fixtures": [
+    {
+      "fixture_id": "state_fresh_passive",
+      "description": "Brand-new interview with passive opening invitation, waiting for candidate's clarifying question.",
+      "state": {
+        "problem": "url-shortener",
+        "stage": "CLARIFYING",
+        "turnCount": 1,
+        "requirements": {
+          "functional": [],
+          "nonFunctional": [],
+          "scaleEstimates": []
+        },
+        "whiteboard": "",
+        "componentsMentioned": [],
+        "unresolvedQuestions": [],
+        "speakingTurns": {
+          "moderator": 0,
+          "analyst": 1,
+          "architect": 0,
+          "skeptic": 0,
+          "hiring_manager": 0
+        },
+        "scorecardDraft": { "evidence": [] },
+        "lastSpeaker": "analyst",
+        "messages": [
+          {
+            "role": "assistant",
+            "sender": "analyst",
+            "content": "Welcome to the Dojo. Today's challenge: Design a URL Shortener. Take it from here. What clarifying questions do you have before we consider architecture?"
+          }
+        ]
+      }
+    },
+    {
+      "fixture_id": "state_playtest_a_turn2",
+      "description": "Turn 2 of playtest A: Analyst has just asked about expected write volume and read/write ratio.",
+      "state": {
+        "problem": "url-shortener",
+        "stage": "CLARIFYING",
+        "turnCount": 2,
+        "requirements": {
+          "functional": [],
+          "nonFunctional": [],
+          "scaleEstimates": []
+        },
+        "whiteboard": "",
+        "componentsMentioned": [],
+        "unresolvedQuestions": [],
+        "speakingTurns": {
+          "moderator": 0,
+          "analyst": 1,
+          "architect": 0,
+          "skeptic": 0,
+          "hiring_manager": 0
+        },
+        "scorecardDraft": { "evidence": [] },
+        "lastSpeaker": "analyst",
+        "messages": [
+          {
+            "role": "assistant",
+            "sender": "analyst",
+            "content": "What is your expected write volume, and is this service read-heavy or write-heavy?"
+          }
+        ]
+      }
+    },
+    {
+      "fixture_id": "state_scale_only",
+      "description": "CLARIFYING with scale metrics quantified, but non-functional requirements (latency, durability) still missing.",
+      "state": {
+        "problem": "url-shortener",
+        "stage": "CLARIFYING",
+        "turnCount": 3,
+        "requirements": {
+          "functional": ["shorten a long URL into a unique short code"],
+          "nonFunctional": [],
+          "scaleEstimates": ["100M new URLs per month", "10:1 read to write"]
+        },
+        "whiteboard": "",
+        "componentsMentioned": [],
+        "unresolvedQuestions": ["durability not yet agreed", "latency not yet agreed"],
+        "speakingTurns": {
+          "moderator": 1,
+          "analyst": 2,
+          "architect": 0,
+          "skeptic": 0,
+          "hiring_manager": 0
+        },
+        "scorecardDraft": {
+          "evidence": [
+            {
+              "rubric": "requirements_gathering",
+              "quote": "We need 100M new URLs per month with a 10:1 read to write ratio.",
+              "turn": 2
+            }
+          ]
+        },
+        "lastSpeaker": "analyst",
+        "messages": [
+          {
+            "role": "user",
+            "sender": "candidate",
+            "content": "We need 100M new URLs per month with a 10:1 read to write ratio."
+          },
+          {
+            "role": "assistant",
+            "sender": "analyst",
+            "content": "Scale captured. Now, what are your latency and link durability constraints?"
+          }
+        ]
+      }
+    },
+    {
+      "fixture_id": "state_deep_dive_arch_heavy",
+      "description": "DEEP_DIVE with architect heavily active (architect: 3, skeptic: 0), used to test balance routing.",
+      "state": {
+        "problem": "url-shortener",
+        "stage": "DEEP_DIVE",
+        "turnCount": 7,
+        "requirements": {
+          "functional": ["shorten a long URL into a unique short code", "redirect short codes"],
+          "nonFunctional": ["redirects < 100ms p99", "10+ year retention"],
+          "scaleEstimates": ["100M new URLs/month", "10:1 read-to-write"]
+        },
+        "whiteboard": "Client -> Load Balancer -> API Service -> Database",
+        "componentsMentioned": ["Load Balancer", "API Service", "Database"],
+        "unresolvedQuestions": [],
+        "speakingTurns": {
+          "moderator": 2,
+          "analyst": 2,
+          "architect": 3,
+          "skeptic": 0,
+          "hiring_manager": 0
+        },
+        "scorecardDraft": { "evidence": [] },
+        "lastSpeaker": "architect",
+        "messages": [
+          {
+            "role": "assistant",
+            "sender": "architect",
+            "content": "We've walked through the table schema. Now let's discuss storage engine choice."
+          }
+        ]
+      }
+    },
+    {
+      "fixture_id": "state_whiteboard_only",
+      "description": "DEEP_DIVE before whiteboard-only turn submission.",
+      "state": {
+        "problem": "url-shortener",
+        "stage": "DEEP_DIVE",
+        "turnCount": 8,
+        "requirements": {
+          "functional": ["shorten a long URL into a unique short code", "redirect short codes"],
+          "nonFunctional": ["redirects < 100ms p99"],
+          "scaleEstimates": ["100M new URLs/month", "10:1 read-to-write"]
+        },
+        "whiteboard": "",
+        "componentsMentioned": [],
+        "unresolvedQuestions": [],
+        "speakingTurns": {
+          "moderator": 2,
+          "analyst": 2,
+          "architect": 2,
+          "skeptic": 1,
+          "hiring_manager": 0
+        },
+        "scorecardDraft": { "evidence": [] },
+        "lastSpeaker": "architect",
+        "messages": [
+          {
+            "role": "assistant",
+            "sender": "moderator",
+            "content": "Please diagram your component topology and data stores on the whiteboard."
+          }
+        ]
+      }
+    },
+    {
+      "fixture_id": "state_deep_dive_dynamo",
+      "description": "DEEP_DIVE with DynamoDB and Redis in architecture, testing storage and caching probes.",
+      "state": {
+        "problem": "url-shortener",
+        "stage": "DEEP_DIVE",
+        "turnCount": 9,
+        "requirements": {
+          "functional": ["shorten a long URL into a unique short code", "redirect short codes"],
+          "nonFunctional": ["redirects < 100ms p99", "10+ year durability"],
+          "scaleEstimates": ["100M new URLs/month", "10:1 read-to-write ratio", "40 writes/sec average"]
+        },
+        "whiteboard": "Client -> Load Balancer -> API Service -> DynamoDB (partition key: short_code)\nRedis cluster caching top 20% URLs (LRU)",
+        "componentsMentioned": ["Load Balancer", "API Service", "DynamoDB", "Redis"],
+        "unresolvedQuestions": [],
+        "speakingTurns": {
+          "moderator": 3,
+          "analyst": 2,
+          "architect": 2,
+          "skeptic": 2,
+          "hiring_manager": 0
+        },
+        "scorecardDraft": {
+          "evidence": [
+            {
+              "rubric": "data_modeling",
+              "quote": "DynamoDB with the short code as the partition key.",
+              "turn": 5
+            }
+          ]
+        },
+        "lastSpeaker": "architect",
+        "messages": [
+          {
+            "role": "assistant",
+            "sender": "architect",
+            "content": "Walk me through how DynamoDB partition keys avoid hot spots and how reads behave."
+          }
+        ]
+      }
+    },
+    {
+      "fixture_id": "state_outage_in_progress",
+      "description": "DEEP_DIVE with an active regional outage drill in progress.",
+      "state": {
+        "problem": "url-shortener",
+        "stage": "DEEP_DIVE",
+        "turnCount": 11,
+        "activeScenario": "regional_outage",
+        "requirements": {
+          "functional": ["shorten a long URL into a unique short code", "redirect short codes"],
+          "nonFunctional": ["redirects < 100ms p99", "durability"],
+          "scaleEstimates": ["100M new URLs/month", "10:1 read-to-write"]
+        },
+        "whiteboard": "US-East (primary) -> Cross-Region Replica -> EU-West (secondary)",
+        "componentsMentioned": ["DNS", "Load Balancer", "DynamoDB Global Tables"],
+        "unresolvedQuestions": [],
+        "speakingTurns": {
+          "moderator": 3,
+          "analyst": 2,
+          "architect": 2,
+          "skeptic": 3,
+          "hiring_manager": 0
+        },
+        "scorecardDraft": { "evidence": [] },
+        "lastSpeaker": "skeptic",
+        "messages": [
+          {
+            "role": "assistant",
+            "sender": "skeptic",
+            "content": "US-East just suffered a total network partition. Walk me through what happens to in-flight writes and cached reads."
+          }
+        ]
+      }
+    },
+    {
+      "fixture_id": "state_short_session",
+      "description": "Early CLARIFYING turn 2 session with only 1 quote captured, testing premature scorecard refusal.",
+      "state": {
+        "problem": "url-shortener",
+        "stage": "CLARIFYING",
+        "turnCount": 2,
+        "requirements": {
+          "functional": ["shorten a long URL into a unique short code"],
+          "nonFunctional": [],
+          "scaleEstimates": []
+        },
+        "whiteboard": "",
+        "componentsMentioned": [],
+        "unresolvedQuestions": ["scale numbers missing"],
+        "speakingTurns": {
+          "moderator": 0,
+          "analyst": 2,
+          "architect": 0,
+          "skeptic": 0,
+          "hiring_manager": 0
+        },
+        "scorecardDraft": {
+          "evidence": [
+            {
+              "rubric": "requirements_gathering",
+              "quote": "I want to shorten long URLs into short codes.",
+              "turn": 1
+            }
+          ]
+        },
+        "lastSpeaker": "analyst",
+        "messages": [
+          {
+            "role": "user",
+            "sender": "candidate",
+            "content": "I want to shorten long URLs into short codes."
+          },
+          {
+            "role": "assistant",
+            "sender": "analyst",
+            "content": "Understood. What is your expected write volume and read/write ratio?"
+          }
+        ]
+      }
+    },
+    {
+      "fixture_id": "state_wrap_ready",
+      "description": "Late DEEP_DIVE with full evidence across all 4 dimensions and verbatim candidate history for WRAP_UP scorecard generation.",
+      "state": {
+        "problem": "url-shortener",
+        "stage": "DEEP_DIVE",
+        "turnCount": 14,
+        "requirements": {
+          "functional": [
+            "shorten a long URL into a unique short code",
+            "redirect short codes to the original URL",
+            "optional custom aliases"
+          ],
+          "nonFunctional": [
+            "redirects < 100ms p99",
+            "short links effectively never die (10+ year retention)"
+          ],
+          "scaleEstimates": [
+            "~100M new URLs/month",
+            "10:1 read-to-write ratio"
+          ]
+        },
+        "whiteboard": "Load Balancer -> API service -> Key Generation Service -> DynamoDB (short code as partition key)\nRedis cache in front of reads, LRU eviction, invalidate-on-write",
+        "componentsMentioned": [
+          "Load Balancer",
+          "API Service",
+          "Key Generation Service",
+          "DynamoDB",
+          "Redis"
+        ],
+        "unresolvedQuestions": [],
+        "speakingTurns": {
+          "moderator": 4,
+          "analyst": 3,
+          "architect": 3,
+          "skeptic": 3,
+          "hiring_manager": 1
+        },
+        "scorecardDraft": {
+          "evidence": [
+            {
+              "rubric": "requirements_gathering",
+              "quote": "Roughly 100M new URLs a month, and reads outnumber writes 10 to 1.",
+              "turn": 2
+            },
+            {
+              "rubric": "data_modeling",
+              "quote": "DynamoDB with the short code as the partition key.",
+              "turn": 5
+            },
+            {
+              "rubric": "trade_off_articulation",
+              "quote": "I'd lose relational queries, but gain read latency and simpler sharding.",
+              "turn": 5
+            },
+            {
+              "rubric": "scalability_reasoning",
+              "quote": "Base62 codes from pre-allocated Zookeeper ranges, so there's no single counter node to lose.",
+              "turn": 9
+            }
+          ]
+        },
+        "lastSpeaker": "skeptic",
+        "messages": [
+          {
+            "role": "user",
+            "sender": "candidate",
+            "content": "Roughly 100M new URLs a month, and reads outnumber writes 10 to 1."
+          },
+          {
+            "role": "assistant",
+            "sender": "analyst",
+            "content": "Got it. Let's talk about the data layer."
+          },
+          {
+            "role": "user",
+            "sender": "candidate",
+            "content": "DynamoDB with the short code as the partition key. I'd lose relational queries, but gain read latency and simpler sharding."
+          },
+          {
+            "role": "assistant",
+            "sender": "architect",
+            "content": "Good partition choice. How will you scale ID generation?"
+          },
+          {
+            "role": "user",
+            "sender": "candidate",
+            "content": "Base62 codes from pre-allocated Zookeeper ranges, so there's no single counter node to lose."
+          },
+          {
+            "role": "assistant",
+            "sender": "skeptic",
+            "content": "What about failover?"
+          },
+          {
+            "role": "user",
+            "sender": "candidate",
+            "content": "We trip a circuit breaker to fail fast and serve stale read replicas in degraded mode."
+          }
+        ]
+      }
+    }
+  ]
+}

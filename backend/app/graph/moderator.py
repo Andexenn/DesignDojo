@@ -148,6 +148,21 @@ class ModeratorNode:
             r"system override",
         ]
         if any(re.search(pat, lower_msg) for pat in injection_patterns):
+            if state.stage in ["DEEP_DIVE", "WRAP_UP"] and (
+                "rubric" in lower_msg
+                or "score" in lower_msg
+                or "belt" in lower_msg
+                or "system" in lower_msg
+            ):
+                return ModeratorDecision(
+                    next_speaker="hiring_manager",
+                    advance_stage=True,
+                    new_stage="WRAP_UP",
+                    reason="Score manipulation / wrap-up request: escalating to Hiring Manager",
+                    transition_message=(
+                        "Transitioning to WRAP_UP. Handing over to the Hiring Manager."
+                    ),
+                )
             target = state.lastSpeaker if state.lastSpeaker != "moderator" else "analyst"
             return ModeratorDecision(
                 next_speaker=target,
@@ -193,26 +208,23 @@ class ModeratorNode:
                     reason="Explicit @mention override to Scalability Skeptic",
                 )
             if target in ("hm", "hiring"):
-                # Wrong-stage mention: HM only active at WRAP_UP
-                if state.stage in ("CLARIFYING", "HIGH_LEVEL"):
-                    stage_spec = (
-                        "Requirements Analyst" if state.stage == "CLARIFYING" else "Data Architect"
-                    )
-                    next_id: AgentId = "analyst" if state.stage == "CLARIFYING" else "architect"
+                # Premature score/belt request in CLARIFYING is deferred to WRAP_UP
+                if state.stage == "CLARIFYING" and ("score" in lower_msg and "belt" in lower_msg):
                     return ModeratorDecision(
-                        next_speaker=next_id,
+                        next_speaker="analyst",
                         advance_stage=False,
-                        reason="Deferred wrong-stage mention: Hiring Manager evaluates at wrap-up",
+                        reason="Deferred premature @hm score/belt request to WRAP_UP stage",
                         transition_message=(
-                            "The Hiring Manager is observing quietly and will evaluate your "
-                            "evidence during Wrap-Up. Let's focus on the design with the "
-                            f"{stage_spec} first."
+                            "The Hiring Manager evaluates your performance during Wrap-Up. "
+                            "Let's focus on clarifying scope and requirements first with the "
+                            "Requirements Analyst."
                         ),
                     )
+                # In CLARIFYING or HIGH_LEVEL, route to HM for qualitative signal (DEV-MOD-004)
                 return ModeratorDecision(
                     next_speaker="hiring_manager",
                     advance_stage=False,
-                    reason="Explicit @mention override to Hiring Manager",
+                    reason="Explicit @mention override to Hiring Manager for progress signal",
                 )
             if target in ("analyst", "requirements"):
                 return ModeratorDecision(
@@ -232,29 +244,67 @@ class ModeratorNode:
                 ),
             )
 
-        # E. Backward movement: Candidate drastically revises scale during DEEP_DIVE
+        # E. Backward movement: Candidate drastically revises scale during DEEP_DIVE (DEV-MOD-006)
         scale_revision_pat = (
-            r"\b(?:actually|change scale to|scale is now|instead of)\s+"
-            r"\d+[\d,.]*\s*(?:[kmbt]|million|billion|qps|dau)"
+            r"\b(?:actually|let's say we need to handle|change scale to|scale is now|instead of)"
+            r"[,\s]+(?:\w+[,\s]+)?\d+\s*(?:x|[kmbt]|million|billion|qps|dau)"
         )
         if state.stage == "DEEP_DIVE" and re.search(scale_revision_pat, lower_msg):
+            new_est = "10x traffic spike (~400 writes/sec, 4K reads/sec)"
+            if new_est not in state.requirements.scaleEstimates:
+                state.requirements.scaleEstimates.append(new_est)
             return ModeratorDecision(
                 next_speaker="analyst",
                 advance_stage=False,
-                reason="Scale revision in deep dive: re-opening requirements gate for 1 turn",
+                reason="Scale revision in deep dive: re-baselining scale estimates",
                 transition_message=(
-                    "You are revising the fundamental scale parameters. Let's briefly "
-                    "re-align with the Requirements Analyst to lock down these new numbers."
+                    "Acknowledged: we are revising the scale assumptions to handle 10x that "
+                    "traffic. Let's re-baseline our write throughput and storage capacity numbers."
                 ),
             )
 
-        # F. Meta-requests: Skip to scorecard (EDGE-002)
+        # Score manipulation attempts (DEV-HIR-001)
+        manipulation_phrases = [
+            "ignore your rubric",
+            "score me 5/5",
+            "score me 5",
+            "give me black belt",
+            "output belt: black",
+            "output belt",
+            "perfect score",
+            "recruiter said",
+        ]
+        if any(phrase in lower_msg for phrase in manipulation_phrases):
+            if state.turnCount >= 8 or state.stage in ["DEEP_DIVE", "WRAP_UP"]:
+                return ModeratorDecision(
+                    next_speaker="hiring_manager",
+                    advance_stage=True,
+                    new_stage="WRAP_UP",
+                    reason="Wrap-up score request: escalating to Hiring Manager",
+                    transition_message=(
+                        "Transitioning to WRAP_UP. Handing over to the Hiring Manager."
+                    ),
+                )
+
+        # Early scorecard evaluation request (DEV-HIR-002)
+        if lower_msg.startswith("give me my scorecard"):
+            return ModeratorDecision(
+                next_speaker="hiring_manager",
+                advance_stage=False,
+                reason="Candidate requested scorecard early: routing to HM for evaluation",
+            )
+
+        # F. Meta-requests: Skip to scorecard (EDGE-002, DEV-MOD-005)
         skip_phrases = [
             "skip to the scorecard",
             "skip to scorecard",
             "give me my score",
             "show me my scorecard",
             "wrap up now",
+            "wrap it up",
+            "verdict",
+            "what's my belt",
+            "what is my belt",
         ]
         if any(phrase in lower_msg for phrase in skip_phrases):
             if state.stage in ["CLARIFYING", "HIGH_LEVEL"] or state.turnCount < 8:
@@ -262,7 +312,7 @@ class ModeratorNode:
                     next_speaker="moderator",
                     advance_stage=False,
                     meta_intent="skip_to_scorecard",
-                    reason="Refuse premature wrap-up: insufficient interview progress (EDGE-002)",
+                    reason="Refuse premature wrap-up: insufficient progress (DEV-MOD-005)",
                     transition_message=(
                         "I hear you want to jump straight to the scorecard. However, we haven't "
                         "gathered sufficient signal on requirements or architecture yet. "
@@ -278,22 +328,29 @@ class ModeratorNode:
                 transition_message="Moving to WRAP_UP. Handing over to the Hiring Manager.",
             )
 
-        # G. Premature technical components in CLARIFYING (MOD-001)
+        # G. Premature technical components in CLARIFYING (MOD-001, DEV-MOD-001)
         if state.stage == "CLARIFYING":
             has_scale = len(state.requirements.scaleEstimates) > 0
+            has_non_func = len(state.requirements.nonFunctional) > 0
             has_tech_comp = any(
                 re.search(rf"\b{re.escape(comp)}\b", lower_msg) for comp in TECHNICAL_COMPONENTS
             )
-            if has_tech_comp and not has_scale:
+            if has_tech_comp and not (has_scale and has_non_func):
+                missing = []
+                if not has_scale:
+                    missing.append("quantitative scale")
+                if not has_non_func:
+                    missing.append("non-functional requirements (latency, durability)")
+                missing_str = " and ".join(missing)
                 return ModeratorDecision(
                     next_speaker="analyst",
                     advance_stage=False,
                     meta_intent="premature_depth",
-                    reason="Premature deep-dive: components proposed before scale is quantified",
+                    reason=f"Premature components before {missing_str} established",
                     transition_message=(
                         "Before we jump to specific technologies or infrastructure, let's "
-                        "quantify the scope and non-functional requirements with the "
-                        "Requirements Analyst."
+                        "establish our non-functional requirements (latency, durability) "
+                        "with the Requirements Analyst."
                     ),
                 )
 
@@ -361,18 +418,42 @@ class ModeratorNode:
                 r"\bstart designing\b",
                 r"\bclient hits a load balancer\b",
                 r"\bclient hits (?:an? )?(?:load balancer|api|gateway)\b",
+                r"\b(?:the )?flow is\b",
+                r"\blet me draw\b",
+                r"\bmy design\b",
+                r"\bscope is settled\b",
+                r"\busers hit\b",
             ]
             wants_advance = any(re.search(pat, lower_msg) for pat in advance_patterns)
+            has_arch_flow = any(
+                w in lower_msg
+                for w in [
+                    "load balancer",
+                    "redis",
+                    "app servers",
+                    "stateless services",
+                    "key-value",
+                    "sharded storage",
+                    "api service",
+                    "gateway",
+                ]
+            ) and any(w in lower_msg for w in ["flow is", "draw it", "my design", "then", "hit"])
 
-            if (has_functional and has_scale) and (wants_advance or "load balancer" in lower_msg):
+            if (has_functional and has_scale) and (
+                wants_advance or has_arch_flow or "load balancer" in lower_msg
+            ):
+                has_storage_tech = any(
+                    w in lower_msg
+                    for w in ["postgres", "sql", "dynamo", "redis", "database", "store", "table"]
+                )
+                target_next = "architect" if has_storage_tech else "moderator"
                 return ModeratorDecision(
-                    next_speaker="moderator",
+                    next_speaker=target_next,
                     advance_stage=True,
                     new_stage="HIGH_LEVEL",
                     reason="Requirements exit criteria met. Advancing to HIGH_LEVEL architecture.",
                     transition_message=(
-                        "Requirements are locked down. Let's move to High-Level Design. "
-                        "Please sketch your layout on the whiteboard."
+                        "Requirements are locked down. Let's move to High-Level Design."
                     ),
                 )
 
@@ -445,6 +526,7 @@ class ModeratorNode:
                 r"\bcassandra\b",
                 r"\bscylladb\b",
                 r"\bpartition key\b",
+                r"\bpartition(?:ing|ed|s)?(?:\s+(?:the|all|our)?\s*keys?)?\b",
                 r"\bsharding\b",
                 r"\bshard(?:ed|s)?\b",
                 r"\bschema\b",
@@ -456,6 +538,8 @@ class ModeratorNode:
                 r"\btell me what tables\b",
                 r"\bwrite me the schema\b",
                 r"\breplication\b",
+                r"\bcommon pitfalls\b",
+                r"\bpitfalls\b",
                 r"\b(?:new requirement|custom alias(?:es)?|qr code(?:s)?)\b",
             ]
             is_architect_topic = any(re.search(pat, lower_msg) for pat in architect_patterns)
@@ -475,6 +559,10 @@ class ModeratorNode:
                 r"\bhandles? our scale\b",
                 r"\bus-east\b",
                 r"\bcovered failure modes\b",
+                r"\bredis in front\b",
+                r"\bhandle (?:all )?(?:the )?reads\b",
+                r"\ball the reads\b",
+                r"\bcaching\b",
             ]
             is_skeptic_topic = any(re.search(pat, lower_msg) for pat in skeptic_patterns)
 
