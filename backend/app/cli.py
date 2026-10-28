@@ -124,9 +124,20 @@ def cmd_web(args: argparse.Namespace) -> None:
 
     import uvicorn
 
+    from app.core.network import find_available_port, is_port_in_use
+
     host = getattr(args, "host", "127.0.0.1")
-    port = getattr(args, "port", 8000)
+    requested_port = getattr(args, "port", 8000)
     no_browser = getattr(args, "no_browser", False)
+
+    if is_port_in_use(requested_port, host):
+        port = find_available_port(start_port=requested_port + 1, host=host)
+        print(
+            f"\n\033[33m⚠️  Port {requested_port} is busy. "
+            f"Switched to next available port {port}.\033[0m"
+        )
+    else:
+        port = requested_port
 
     url_host = "localhost" if host in ("0.0.0.0", "127.0.0.1") else host
     url = f"http://{url_host}:{port}"
@@ -151,8 +162,22 @@ def cmd_serve(args: argparse.Namespace) -> None:
     """Starts the FastAPI backend server (headless API mode)."""
     import uvicorn
 
-    print(f"\n🥋 Starting DesignDojo API server on {args.host}:{args.port}...")
-    uvicorn.run("app.main:app", host=args.host, port=args.port, reload=args.reload)
+    from app.core.network import find_available_port, is_port_in_use
+
+    host = getattr(args, "host", "0.0.0.0")
+    requested_port = getattr(args, "port", 8000)
+
+    if is_port_in_use(requested_port, host):
+        port = find_available_port(start_port=requested_port + 1, host=host)
+        print(
+            f"\n\033[33m⚠️  Port {requested_port} is busy. "
+            f"Switched to next available port {port}.\033[0m"
+        )
+    else:
+        port = requested_port
+
+    print(f"\n🥋 Starting DesignDojo API server on {host}:{port}...")
+    uvicorn.run("app.main:app", host=host, port=port, reload=args.reload)
 
 
 def cmd_traces(args: argparse.Namespace) -> None:
