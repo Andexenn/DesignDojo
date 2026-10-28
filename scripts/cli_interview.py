@@ -21,6 +21,15 @@ if BACKEND_DIR not in sys.path:
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
+# Safely reconfigure standard I/O streams to avoid UnicodeDecodeError / UnicodeEncodeError
+for stream in (sys.stdin, sys.stdout, sys.stderr):
+    if hasattr(stream, "reconfigure"):
+        try:
+            stream.reconfigure(errors="replace")
+        except Exception:
+            pass
+
+from app.core.sanitizer import sanitize_str  # noqa: E402
 from app.graph.builder import process_turn  # noqa: E402
 from app.graph.checkpointer import checkpointer  # noqa: E402
 from app.loaders.problem_loader import ProblemLoader  # noqa: E402
@@ -136,7 +145,7 @@ def main() -> None:
     while True:
         try:
             print_status_bar(state)
-            user_input = input(f"{COLOR_BOLD}> You:{COLOR_RESET} ").strip()
+            user_input = sanitize_str(input(f"{COLOR_BOLD}> You:{COLOR_RESET} ").strip())
             if not user_input:
                 continue
             if user_input.lower() in ("exit", "quit", "q"):

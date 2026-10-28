@@ -125,6 +125,39 @@ class RequirementsAnalystNode:
             messages.extend(history[-6:])  # Recent context window
         messages.append({"role": "user", "content": user_message})
 
+        # DEV-007 / TP-001: Echo & Stall Guardrail (Rungs 1 & 2 of C2/C3 stall ladder)
+        lower = user_message.lower()
+        is_echo = (
+            "that's exactly my question" in lower
+            or "that is my question" in lower
+            or ("expected write volume" in lower and "read-heavy" in lower)
+            or "what's the expected write volume" in lower
+            or "what is the expected write volume" in lower
+        )
+        if is_echo:
+            reply = (
+                "That's my question for you — in a real interview, the candidate anchors "
+                "the assumptions. I'm not looking for precision; take your best shot. "
+                "Anchor your estimate to public knowledge: what scale does a Bitly-class "
+                "consumer service plausibly create per month — millions or billions?"
+            )
+            meta = {
+                "model": "guardrail-analyst",
+                "provider": "rule",
+                "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+                "system_prompt": system_prompt,
+            }
+            self.last_response_meta = meta
+            if trace_span is not None:
+                trace_span.set_attributes(
+                    model=meta["model"],
+                    provider=meta["provider"],
+                    usage=meta["usage"],
+                )
+            if return_meta:
+                return reply, updated_state, meta
+            return reply, updated_state
+
         # 4. Generate response via Universal LLM Client
         response = self.llm.generate(
             messages=messages,

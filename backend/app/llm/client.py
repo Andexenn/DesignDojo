@@ -7,6 +7,7 @@ import httpx
 from pydantic import BaseModel, Field
 
 from app.config import settings
+from app.core.sanitizer import sanitize_unicode
 
 logger = logging.getLogger("designdojo.llm")
 
@@ -149,6 +150,7 @@ class UniversalLLMClient:
         if system_prompt:
             formatted_msgs.append({"role": "system", "content": system_prompt})
         formatted_msgs.extend(messages)
+        formatted_msgs = sanitize_unicode(formatted_msgs)
 
         if self.provider in ("openrouter", "openai", "groq", "ollama"):
             return self._call_openai_compatible(
@@ -176,12 +178,12 @@ class UniversalLLMClient:
             "HTTP-Referer": "https://github.com/Andexenn/DesignDojo",
             "X-Title": "DesignDojo",
         }
-        payload = {
+        payload = sanitize_unicode({
             "model": self.model,
             "messages": messages,
             "temperature": temperature,
             "max_tokens": max_tokens,
-        }
+        })
 
         with httpx.Client(timeout=self.timeout) as client:
             resp = client.post(endpoint, headers=headers, json=payload)
@@ -225,6 +227,7 @@ class UniversalLLMClient:
         }
         if system_msg:
             payload["system"] = system_msg
+        payload = sanitize_unicode(payload)
 
         with httpx.Client(timeout=self.timeout) as client:
             resp = client.post(endpoint, headers=headers, json=payload)
@@ -254,13 +257,13 @@ class UniversalLLMClient:
             role = "user" if msg["role"] in ("user", "system") else "model"
             contents.append({"role": role, "parts": [{"text": msg["content"]}]})
 
-        payload = {
+        payload = sanitize_unicode({
             "contents": contents,
             "generationConfig": {
                 "temperature": temperature,
                 "maxOutputTokens": max_tokens,
             },
-        }
+        })
 
         with httpx.Client(timeout=self.timeout) as client:
             resp = client.post(endpoint, headers=headers, json=payload)

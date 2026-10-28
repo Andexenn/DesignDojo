@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Any
 
+from app.core.sanitizer import sanitize_str
 from app.observability.models import Span, SpanEvent, Trace
 from app.observability.store import trace_store
 
@@ -28,9 +29,10 @@ class ActiveSpan:
         self.span.events.append(SpanEvent(name=name, attributes=attributes or {}))
 
     def record_error(self, err: str | Exception) -> None:
+        clean_err = sanitize_str(err)
         self.span.status = "ERROR"
-        self.span.error_message = str(err)
-        self.add_event("exception", {"error": str(err)})
+        self.span.error_message = clean_err
+        self.add_event("exception", {"error": clean_err})
 
     def close(self) -> None:
         self.span.end_time = datetime.now(UTC).isoformat()
@@ -60,9 +62,10 @@ class ActiveTrace:
         try:
             yield active
         except Exception as exc:
-            active.record_error(exc)
+            clean_exc = sanitize_str(exc)
+            active.record_error(clean_exc)
             self.trace.status = "ERROR"
-            self.trace.error_message = str(exc)
+            self.trace.error_message = clean_exc
             raise
         finally:
             active.close()
@@ -119,8 +122,9 @@ def trace_turn(
     try:
         yield active_trace
     except Exception as exc:
+        clean_exc = sanitize_str(exc)
         active_trace.trace.status = "ERROR"
-        active_trace.trace.error_message = str(exc)
+        active_trace.trace.error_message = clean_exc
         raise
     finally:
         active_trace.finish()

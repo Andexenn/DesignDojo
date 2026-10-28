@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from app.config import settings
+from app.core.sanitizer import sanitize_str, sanitize_unicode
 from app.observability.models import Trace
 
 logger = logging.getLogger("designdojo.observability")
@@ -96,23 +97,23 @@ class LocalTraceStore:
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
-                    trace.trace_id,
-                    trace.session_id,
+                    sanitize_str(trace.trace_id),
+                    sanitize_str(trace.session_id),
                     trace.turn_number,
-                    trace.problem_id,
-                    trace.stage,
-                    trace.created_at,
+                    sanitize_str(trace.problem_id),
+                    sanitize_str(trace.stage),
+                    sanitize_str(trace.created_at),
                     trace.duration_ms,
-                    trace.status,
-                    trace.active_speaker,
-                    trace.model,
-                    trace.provider,
+                    sanitize_str(trace.status),
+                    sanitize_str(trace.active_speaker),
+                    sanitize_str(trace.model),
+                    sanitize_str(trace.provider),
                     trace.total_tokens,
                     trace.prompt_tokens,
                     trace.completion_tokens,
-                    trace.user_message,
-                    preview,
-                    trace_json,
+                    sanitize_str(trace.user_message),
+                    sanitize_str(preview),
+                    sanitize_str(trace_json),
                 ),
             )
             conn.commit()
@@ -123,27 +124,33 @@ class LocalTraceStore:
 
     def save_trace(self, trace: Trace) -> None:
         """Persists a complete execution trace into SQLite."""
-        trace_json = json.dumps(trace.model_dump())
-        preview = trace.response_preview or (trace.user_message[:100] if trace.user_message else "")
-
         try:
-            self._write_trace(self.db_path, trace, preview, trace_json)
-        except Exception as e:
-            logger.warning(
-                "Failed to save trace to primary db %s: %s. Attempting fallback.",
-                self.db_path,
-                e,
+            clean_dump = sanitize_unicode(trace.model_dump())
+            trace_json = json.dumps(clean_dump)
+            preview = sanitize_str(
+                trace.response_preview or (trace.user_message[:100] if trace.user_message else "")
             )
+
             try:
-                fallback_path = (Path.home() / ".designdojo" / "traces.db").resolve()
-                fallback_path.parent.mkdir(parents=True, exist_ok=True)
-                if fallback_path != self.db_path:
-                    self.db_path = fallback_path
-                    self._init_db()
-                    self._write_trace(self.db_path, trace, preview, trace_json)
-            except Exception as e2:
-                # Observability telemetry must NEVER crash an active interview session
-                logger.error("Failed to persist observability trace: %s", e2)
+                self._write_trace(self.db_path, trace, preview, trace_json)
+            except Exception as e:
+                logger.warning(
+                    "Failed to save trace to primary db %s: %s. Attempting fallback.",
+                    self.db_path,
+                    e,
+                )
+                try:
+                    fallback_path = (Path.home() / ".designdojo" / "traces.db").resolve()
+                    fallback_path.parent.mkdir(parents=True, exist_ok=True)
+                    if fallback_path != self.db_path:
+                        self.db_path = fallback_path
+                        self._init_db()
+                        self._write_trace(self.db_path, trace, preview, trace_json)
+                except Exception as e2:
+                    # Observability telemetry must NEVER crash an active interview session
+                    logger.error("Failed to persist observability trace: %s", e2)
+        except Exception as outer_err:
+            logger.error("Failed to prepare or persist trace: %s", outer_err)
 
     def get_trace(self, trace_id: str) -> Trace | None:
         """Retrieves and deserializes a single trace by ID."""

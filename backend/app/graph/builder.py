@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.core.sanitizer import sanitize_str
 from app.graph.workflow import InterviewGraphState, interview_workflow
 from app.loaders.problem_loader import ProblemLoader
 from app.models.state import AgentId, ChatMessage, InterviewState
@@ -21,6 +22,7 @@ def process_turn(
     to the active specialist speaker node, and executes post-turn workers
     (CoverageTracker, EvidenceRecorder) while recording local traces.
     """
+    user_message = sanitize_str(user_message)
     updated_state = state.model_copy(deep=True)
     updated_state.turnCount += 1
 

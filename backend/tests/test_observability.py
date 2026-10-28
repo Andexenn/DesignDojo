@@ -121,3 +121,44 @@ def test_process_turn_generates_observability_trace():
     assert stats_res.status_code == 200
     stats = stats_res.json()
     assert stats["total_traces"] >= 1
+
+
+def test_trace_store_surrogate_resilience():
+    """Verifies that traces with surrogate characters do not trigger UnicodeEncodeError."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        db_path = Path(tmpdir) / "test_surrogates.db"
+        store = LocalTraceStore(db_path=db_path)
+
+        # Message with surrogate escape code point \udcc6
+        surrogate_msg = "latency check \udcc6 p99 requirement"
+        trace = Trace(
+            session_id="test-surrogate-session",
+            turn_number=1,
+            problem_id="url-shortener",
+            stage="CLARIFYING",
+            user_message=surrogate_msg,
+            active_speaker="analyst",
+            model="openai/gpt-4o-mini",
+            provider="openrouter",
+            error_message="surrogate \udcc6 in error",
+        )
+
+        # Must not raise UnicodeEncodeError
+        store.save_trace(trace)
+
+        fetched = store.get_trace(trace.trace_id)
+        assert fetched is not None
+        assert "?" in fetched.user_message or "latency" in fetched.user_message
+
+
+def test_process_turn_surrogate_resilience():
+    """Verifies that process_turn safely accepts surrogate characters in user messages."""
+    state = InterviewState(problem="url-shortener", stage="CLARIFYING", turnCount=1)
+    surrogate_input = "what is the maximum lantecy that you can approve \udcc6 ?"
+    speaker, text, updated = process_turn(
+        state=state,
+        user_message=surrogate_input,
+        session_id="surrogate-turn-session",
+    )
+    assert speaker in ("analyst", "moderator")
+    assert len(text) > 0
