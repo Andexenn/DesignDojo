@@ -135,6 +135,7 @@ def cmd_web(args: argparse.Namespace) -> None:
     print(f"🚀 Serving web app on \033[4m{url}\033[0m")
 
     if not no_browser:
+
         def open_browser() -> None:
             time.sleep(1.2)
             print(f"🌐 Opening web browser at {url}...")
@@ -167,9 +168,7 @@ def cmd_traces(args: argparse.Namespace) -> None:
         stats = trace_store.get_stats()
         print("\n🥋 \033[1mDesignDojo — Observability Summary\033[0m")
         print(f"  • Total Traces:     {stats['total_traces']}")
-        print(
-            f"  • Success Rate:     {stats['success_rate']}% (Errors: {stats['error_count']})"
-        )
+        print(f"  • Success Rate:     {stats['success_rate']}% (Errors: {stats['error_count']})")
         print(f"  • Avg Turn Latency: {stats['avg_duration_ms']} ms")
         tok_str = (
             f"{stats['total_tokens']:,} (Prompt: {stats['total_prompt_tokens']:,}, "
@@ -228,14 +227,14 @@ def cmd_traces(args: argparse.Namespace) -> None:
             u_prev = trace.user_message[:70]
             if len(trace.user_message) > 70:
                 u_prev += "..."
-            print(f"User: \"{u_prev}\"")
+            print(f'User: "{u_prev}"')
 
         print("Waterfall Spans:")
         for idx, span in enumerate(trace.spans):
             prefix = "  └─" if idx == len(trace.spans) - 1 else "  ├─"
             attr_info = ""
             if span.name == "moderator.decide" and "reason" in span.attributes:
-                attr_info = f" (reason: \"{span.attributes['reason'][:40]}\")"
+                attr_info = f' (reason: "{span.attributes["reason"][:40]}")'
             elif "model" in span.attributes:
                 attr_info = f" ({span.attributes.get('provider')}/{span.attributes.get('model')})"
             print(f"  [{span.duration_ms:>7.1f}ms] {prefix} \033[1m{span.name}\033[0m{attr_info}")
@@ -289,9 +288,7 @@ def main() -> None:
     p_traces.add_argument("session_id", nargs="?", default=None, help="Filter by session ID")
     p_traces.add_argument("--limit", type=int, default=10, help="Number of traces to show")
     p_traces.add_argument("--stats", action="store_true", help="Show aggregated metrics")
-    p_traces.add_argument(
-        "--clear", action="store_true", help="Clear traces from local database"
-    )
+    p_traces.add_argument("--clear", action="store_true", help="Clear traces from local database")
     p_traces.set_defaults(func=cmd_traces)
 
     args = parser.parse_args()

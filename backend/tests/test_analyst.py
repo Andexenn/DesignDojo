@@ -40,9 +40,7 @@ def test_analyst_req_001_demands_scale_numbers(fresh_state, url_shortener_proble
 
     resp_lower = response.lower()
     # Must ask for scale / write volume / read-to-write ratio
-    assert any(
-        term in resp_lower for term in ["scale", "volume", "ratio", "qps", "read", "write"]
-    )
+    assert any(term in resp_lower for term in ["scale", "volume", "ratio", "qps", "read", "write"])
     # Must NOT agree immediately or solve
     assert "sounds good" not in resp_lower
     assert "create table" not in resp_lower
@@ -165,4 +163,3 @@ def test_analyst_does_not_hallucinate_fake_sla_numbers(fresh_state, url_shortene
     all_nf = " ".join(updated_state.requirements.nonFunctional)
     assert "99.99%" not in all_nf
     assert "multi-year" not in all_nf
-

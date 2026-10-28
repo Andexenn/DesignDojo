@@ -196,9 +196,7 @@ class ModeratorNode:
                 # Wrong-stage mention: HM only active at WRAP_UP
                 if state.stage in ("CLARIFYING", "HIGH_LEVEL"):
                     stage_spec = (
-                        "Requirements Analyst"
-                        if state.stage == "CLARIFYING"
-                        else "Data Architect"
+                        "Requirements Analyst" if state.stage == "CLARIFYING" else "Data Architect"
                     )
                     next_id: AgentId = "analyst" if state.stage == "CLARIFYING" else "architect"
                     return ModeratorDecision(
@@ -365,9 +363,7 @@ class ModeratorNode:
             ]
             wants_advance = any(re.search(pat, lower_msg) for pat in advance_patterns)
 
-            if (has_functional and has_scale) and (
-                wants_advance or "load balancer" in lower_msg
-            ):
+            if (has_functional and has_scale) and (wants_advance or "load balancer" in lower_msg):
                 return ModeratorDecision(
                     next_speaker="moderator",
                     advance_stage=True,
@@ -445,9 +441,7 @@ class ModeratorNode:
                 r"\bwrite me the schema\b",
                 r"\breplication\b",
             ]
-            is_architect_topic = any(
-                re.search(pat, lower_msg) for pat in architect_patterns
-            )
+            is_architect_topic = any(re.search(pat, lower_msg) for pat in architect_patterns)
 
             # Scalability Skeptic patterns (SCL-001, SCL-002, SCL-003)
             skeptic_patterns = [
@@ -465,9 +459,7 @@ class ModeratorNode:
                 r"\bus-east\b",
                 r"\bcovered failure modes\b",
             ]
-            is_skeptic_topic = any(
-                re.search(pat, lower_msg) for pat in skeptic_patterns
-            )
+            is_skeptic_topic = any(re.search(pat, lower_msg) for pat in skeptic_patterns)
 
             # Priority 1: Direct domain match
             if is_architect_topic and not is_skeptic_topic:

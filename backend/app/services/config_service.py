@@ -25,11 +25,7 @@ class ConfigService:
             or self.settings.gemini_api_key
         )
         has_key = bool(key)
-        masked = (
-            f"{key[:8]}...{key[-4:]}"
-            if len(key) > 12
-            else ("configured" if key else "")
-        )
+        masked = f"{key[:8]}...{key[-4:]}" if len(key) > 12 else ("configured" if key else "")
 
         return ConfigResponse(
             provider=self.settings.llm_provider,

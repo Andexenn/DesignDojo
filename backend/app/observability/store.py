@@ -57,20 +57,14 @@ class LocalTraceStore:
                 )
                 """
             )
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_traces_session ON traces(session_id)"
-            )
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_traces_created ON traces(created_at DESC)"
-            )
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_traces_session ON traces(session_id)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_traces_created ON traces(created_at DESC)")
             conn.commit()
 
     def save_trace(self, trace: Trace) -> None:
         """Persists a complete execution trace into SQLite."""
         trace_json = json.dumps(trace.model_dump())
-        preview = trace.response_preview or (
-            trace.user_message[:100] if trace.user_message else ""
-        )
+        preview = trace.response_preview or (trace.user_message[:100] if trace.user_message else "")
 
         with sqlite3.connect(self.db_path) as conn:
             conn.execute(

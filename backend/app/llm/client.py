@@ -75,9 +75,7 @@ class UniversalLLMClient:
                 self.provider = "gemini"
                 self.api_key = api_key or settings.gemini_api_key
                 self.model = model or settings.gemini_model or "gemini-1.5-flash"
-                self.base_url = (
-                    base_url or "https://generativelanguage.googleapis.com/v1beta"
-                )
+                self.base_url = base_url or "https://generativelanguage.googleapis.com/v1beta"
             else:
                 self.provider = "mock"
                 self.api_key = ""
@@ -92,9 +90,7 @@ class UniversalLLMClient:
             elif self.provider == "gemini":
                 self.api_key = api_key if api_key is not None else settings.gemini_api_key
                 self.model = model or settings.gemini_model or "gemini-1.5-flash"
-                self.base_url = (
-                    base_url or "https://generativelanguage.googleapis.com/v1beta"
-                )
+                self.base_url = base_url or "https://generativelanguage.googleapis.com/v1beta"
             elif self.provider == "groq":
                 self.api_key = api_key if api_key is not None else settings.openai_api_key
                 self.model = model or "llama-3.3-70b-versatile"
@@ -103,9 +99,7 @@ class UniversalLLMClient:
                 # Ollama does not require an API key; defaults to local host
                 self.api_key = api_key or "ollama"
                 self.model = model or settings.ollama_model or "qwen2.5-coder:7b"
-                self.base_url = (
-                    base_url or settings.ollama_host or "http://localhost:11434/v1"
-                )
+                self.base_url = base_url or settings.ollama_host or "http://localhost:11434/v1"
             elif self.provider == "openrouter":
                 self.api_key = api_key if api_key is not None else settings.openai_api_key
                 self.model = model or settings.openai_model or "openai/gpt-4o-mini"
@@ -165,9 +159,7 @@ class UniversalLLMClient:
                 formatted_msgs, temperature=temperature, max_tokens=max_tokens
             )
         elif self.provider == "gemini":
-            return self._call_gemini(
-                formatted_msgs, temperature=temperature, max_tokens=max_tokens
-            )
+            return self._call_gemini(formatted_msgs, temperature=temperature, max_tokens=max_tokens)
         else:
             return self._mock_response(messages, system_prompt)
 
@@ -238,9 +230,7 @@ class UniversalLLMClient:
             resp = client.post(endpoint, headers=headers, json=payload)
             resp.raise_for_status()
             data = resp.json()
-            content = "".join(
-                block.get("text", "") for block in data.get("content", [])
-            ).strip()
+            content = "".join(block.get("text", "") for block in data.get("content", [])).strip()
             return LLMResponse(
                 content=content,
                 model=data.get("model", self.model),

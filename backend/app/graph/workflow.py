@@ -199,8 +199,7 @@ def architect_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
     else:
         q_bank = prob.get("question_bank", {}).get("data_architect", [])
         fallback_q = (
-            "Walk me through the data model. What is the primary key and "
-            "partitioning strategy?"
+            "Walk me through the data model. What is the primary key and partitioning strategy?"
         )
         turn_idx = max(0, st.speakingTurns.get("architect", 1) - 1)
         specialist_text = q_bank[turn_idx % len(q_bank)] if q_bank else fallback_q
@@ -263,10 +262,7 @@ def skeptic_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
         st.activeScenario = "regional_outage"
     else:
         q_bank = prob.get("question_bank", {}).get("scalability_skeptic", [])
-        fallback_q = (
-            "What happens at 100x traffic? What breaks first: "
-            "the database or the cache?"
-        )
+        fallback_q = "What happens at 100x traffic? What breaks first: the database or the cache?"
         turn_idx = max(0, st.speakingTurns.get("skeptic", 1) - 1)
         specialist_text = q_bank[turn_idx % len(q_bank)] if q_bank else fallback_q
 

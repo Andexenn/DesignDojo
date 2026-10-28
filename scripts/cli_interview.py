@@ -30,10 +30,10 @@ from app.models.state import InterviewState  # noqa: E402
 COLOR_RESET = "\033[0m"
 COLOR_BOLD = "\033[1m"
 COLOR_DIM = "\033[2m"
-COLOR_AMBER = "\033[38;5;214m"   # Moderator / Sensei
-COLOR_SKY = "\033[38;5;39m"      # Requirements Analyst / Kenshi
-COLOR_INDIGO = "\033[38;5;99m"   # Data Architect / Kaji-shi
-COLOR_CRIMSON = "\033[38;5;196m" # Scalability Skeptic / Kumite
+COLOR_AMBER = "\033[38;5;214m"  # Moderator / Sensei
+COLOR_SKY = "\033[38;5;39m"  # Requirements Analyst / Kenshi
+COLOR_INDIGO = "\033[38;5;99m"  # Data Architect / Kaji-shi
+COLOR_CRIMSON = "\033[38;5;196m"  # Scalability Skeptic / Kumite
 COLOR_EMERALD = "\033[38;5;42m"  # Hiring Manager / Shihan
 COLOR_GRAY = "\033[38;5;244m"
 COLOR_GREEN = "\033[38;5;48m"
@@ -60,10 +60,12 @@ def print_banner(problem_title: str, belt: str, prompt: str) -> None:
     print(f"\n{COLOR_AMBER}{'=' * 68}{COLOR_RESET}")
     print(f"{COLOR_BOLD}{COLOR_AMBER}  🥋 DesignDojo — Terminal Sparring Kata{COLOR_RESET}")
     print(f"{COLOR_AMBER}{'=' * 68}{COLOR_RESET}")
-    print(f"  {COLOR_BOLD}Problem:{COLOR_RESET} {problem_title} ({COLOR_AMBER}{belt.upper()} BELT{COLOR_RESET})")
+    belt_tag = f"({COLOR_AMBER}{belt.upper()} BELT{COLOR_RESET})"
+    print(f"  {COLOR_BOLD}Problem:{COLOR_RESET} {problem_title} {belt_tag}")
     print(f"  {COLOR_DIM}Prompt:{COLOR_RESET}  {prompt}")
     print(f"{COLOR_GRAY}{'-' * 68}{COLOR_RESET}")
-    print(f"  {COLOR_DIM}Commands: Type '@agent' to speak directly. Type 'exit' to quit.{COLOR_RESET}\n")
+    cmd_help = "Commands: Type '@agent' to speak directly. Type 'exit' to quit."
+    print(f"  {COLOR_DIM}{cmd_help}{COLOR_RESET}\n")
 
 
 def print_status_bar(state: InterviewState) -> None:
@@ -71,7 +73,11 @@ def print_status_bar(state: InterviewState) -> None:
     turn_str = f"{COLOR_GRAY}Turn {state.turnCount}/20{COLOR_RESET}"
     scale_count = len(state.requirements.scaleEstimates)
     req_count = len(state.requirements.functional) + len(state.requirements.nonFunctional)
-    metrics_str = f"{COLOR_DIM}Scale: {scale_count} | Reqs: {req_count} | Components: {len(state.componentsMentioned)}{COLOR_RESET}"
+    comp_count = len(state.componentsMentioned)
+    metrics_str = (
+        f"{COLOR_DIM}Scale: {scale_count} | Reqs: {req_count} | "
+        f"Components: {comp_count}{COLOR_RESET}"
+    )
     print(f"\n{COLOR_GRAY}{'─' * 68}{COLOR_RESET}")
     print(f" {stage_str}  {turn_str}  {metrics_str}")
     print(f"{COLOR_GRAY}{'─' * 68}{COLOR_RESET}\n")
@@ -93,7 +99,13 @@ def main() -> None:
         stage="CLARIFYING",
         turnCount=1,
         lastSpeaker="analyst",
-        speakingTurns={"moderator": 0, "analyst": 1, "architect": 0, "skeptic": 0, "hiring_manager": 0},
+        speakingTurns={
+            "moderator": 0,
+            "analyst": 1,
+            "architect": 0,
+            "skeptic": 0,
+            "hiring_manager": 0,
+        },
     )
     checkpointer.save_state(session_id, state)
 
@@ -120,7 +132,8 @@ def main() -> None:
             if not user_input:
                 continue
             if user_input.lower() in ("exit", "quit", "q"):
-                print(f"\n{COLOR_AMBER}Dojo sparring session ended. Bow to the panel (礼). Sayonara!{COLOR_RESET}\n")
+                end_msg = "Dojo sparring session ended. Bow to the panel (礼). Sayonara!"
+                print(f"\n{COLOR_AMBER}{end_msg}{COLOR_RESET}\n")
                 break
 
             # Process turn through Moderator supervisor and panel
@@ -137,11 +150,13 @@ def main() -> None:
             print(f"{response_text}\n")
 
             if state.stage == "WRAP_UP" and speaker == "hiring_manager":
-                print(f"\n{COLOR_BOLD}{COLOR_EMERALD}🥋 Kata Complete! Scorecard compiled.{COLOR_RESET}\n")
+                done_msg = "🥋 Kata Complete! Scorecard compiled."
+                print(f"\n{COLOR_BOLD}{COLOR_EMERALD}{done_msg}{COLOR_RESET}\n")
                 break
 
         except (KeyboardInterrupt, EOFError):
-            print(f"\n\n{COLOR_AMBER}Sparring paused. Progress saved to checkpoint {session_id[:8]}...{COLOR_RESET}\n")
+            pause_msg = f"Sparring paused. Progress saved to checkpoint {session_id[:8]}..."
+            print(f"\n\n{COLOR_AMBER}{pause_msg}{COLOR_RESET}\n")
             break
 
 

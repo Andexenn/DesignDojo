@@ -25,9 +25,7 @@ class ActiveSpan:
             self.span.attributes[k] = v
 
     def add_event(self, name: str, attributes: dict[str, Any] | None = None) -> None:
-        self.span.events.append(
-            SpanEvent(name=name, attributes=attributes or {})
-        )
+        self.span.events.append(SpanEvent(name=name, attributes=attributes or {}))
 
     def record_error(self, err: str | Exception) -> None:
         self.span.status = "ERROR"
@@ -50,11 +48,7 @@ class ActiveTrace:
 
     @contextmanager
     def span(self, name: str) -> Generator[ActiveSpan, None, None]:
-        parent_id = (
-            self._active_span_stack[-1].span.span_id
-            if self._active_span_stack
-            else None
-        )
+        parent_id = self._active_span_stack[-1].span.span_id if self._active_span_stack else None
         raw_span = Span(
             trace_id=self.trace.trace_id,
             parent_span_id=parent_id,

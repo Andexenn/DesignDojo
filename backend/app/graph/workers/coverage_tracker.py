@@ -43,8 +43,7 @@ class CoverageTrackerWorker:
         covered_count = sum(1 for c in state.coverage.values() if c.covered)
         state.exitCriteria["deep_dive_topics_covered"] = covered_count >= 2
         state.exitCriteria["requirements_established"] = (
-            len(state.requirements.scaleEstimates) >= 2
-            and len(state.requirements.functional) >= 2
+            len(state.requirements.scaleEstimates) >= 2 and len(state.requirements.functional) >= 2
         )
 
         return state

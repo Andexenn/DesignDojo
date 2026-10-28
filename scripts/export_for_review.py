@@ -25,9 +25,12 @@ def generate_bundle() -> Path:
     out_file = REPO_ROOT / "docs" / "FOR_CLAUDE_REVIEW.md"
     lines = [
         "# DesignDojo 🥋 — Architecture, Code & Prompt Review Bundle\n",
-        "> This document is a consolidated bundle of DesignDojo's core architecture, "
-        "agent graph logic, system prompts, and behavioral evaluation suites for "
-        "comprehensive code and design review by an advanced AI model (e.g. Claude 3.5 Sonnet).\n",
+        (
+            "> This document is a consolidated bundle of DesignDojo's core architecture, "
+            "agent graph logic, system prompts, and behavioral evaluation suites for "
+            "comprehensive code and design review by an advanced AI model "
+            "(e.g. Claude 3.5 Sonnet).\n"
+        ),
         "---\n",
     ]
 

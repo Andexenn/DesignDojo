@@ -31,7 +31,9 @@ def print_banner(text: str) -> None:
 
 
 def print_beat(beat_num: int, title: str, user_input: str | None = None) -> None:
-    print("\n\033[36m──────────────────────────────────────────────────────────────────────────────\033[0m")
+    print(
+        "\n\033[36m──────────────────────────────────────────────────────────────────────────────\033[0m"
+    )
     print(f"\033[1;33m[BEAT {beat_num}] {title}\033[0m")
     if user_input:
         print(f'\033[32mCandidate:\033[0m "{user_input}"')
@@ -186,8 +188,8 @@ def main() -> int:
     stats = trace_store.get_stats()
     print(f"\n  • Observability Database: \033[1m{stats['db_location']}\033[0m")
     print(f"  • Total Traces Recorded:  \033[1m{stats['total_traces']}\033[0m")
-    succ_rate = stats['success_rate']
-    err_cnt = stats['error_count']
+    succ_rate = stats["success_rate"]
+    err_cnt = stats["error_count"]
     print(f"  • Success Rate:           \033[32m{succ_rate}%\033[0m (Errors: {err_cnt})")
     print(f"  • Avg Turn Latency:       \033[33m{stats['avg_duration_ms']:.1f} ms\033[0m")
     print(f"  • Total Tokens:           \033[35m{stats['total_tokens']}\033[0m")

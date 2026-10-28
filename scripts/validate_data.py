@@ -8,9 +8,10 @@ Verifies structural integrity and cross-references between:
 - evals/dev_evals.yaml
 """
 
-import sys
 import json
+import sys
 from pathlib import Path
+
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -22,30 +23,55 @@ DEV_EVALS_FILE = REPO_ROOT / "evals" / "dev_evals.yaml"
 
 VALID_BELTS = {"white", "green", "blue", "yellow", "black"}
 VALID_STAGES = {"CLARIFYING", "HIGH_LEVEL", "DEEP_DIVE", "WRAP_UP"}
-VALID_AGENTS = {"moderator", "analyst", "requirements_analyst", "architect", "data_architect", "skeptic", "scalability_skeptic", "hiring_manager"}
+VALID_AGENTS = {
+    "moderator",
+    "analyst",
+    "requirements_analyst",
+    "architect",
+    "data_architect",
+    "skeptic",
+    "scalability_skeptic",
+    "hiring_manager",
+}
+
 
 def validate_problems():
     print("--> Checking problem configs in data/problems/...")
     problems = {}
     if not PROBLEMS_DIR.exists():
         return False, ["Problems directory not found: " + str(PROBLEMS_DIR)]
-    
+
     errors = []
     for p_path in sorted(PROBLEMS_DIR.glob("*.json")):
         try:
-            with open(p_path, "r", encoding="utf-8") as f:
+            with open(p_path, encoding="utf-8") as f:
                 data = json.load(f)
         except Exception as e:
             errors.append(f"Failed to parse JSON {p_path.name}: {e}")
             continue
 
-        req_fields = ["id", "title", "belt", "difficulty", "prompt", "seed_requirements", "scale_facts", "expected_components", "common_pitfalls", "question_bank"]
+        req_fields = [
+            "id",
+            "title",
+            "belt",
+            "difficulty",
+            "prompt",
+            "seed_requirements",
+            "scale_facts",
+            "expected_components",
+            "common_pitfalls",
+            "question_bank",
+        ]
         for rf in req_fields:
             if rf not in data:
                 errors.append(f"Problem {p_path.name} is missing required field: '{rf}'")
 
         if data.get("belt") not in VALID_BELTS:
-            errors.append(f"Problem {p_path.name} has invalid belt '{data.get('belt')}'. Expected one of {VALID_BELTS}")
+            belt_err = (
+                f"Problem {p_path.name} has invalid belt '{data.get('belt')}'. "
+                f"Expected one of {VALID_BELTS}"
+            )
+            errors.append(belt_err)
 
         q_bank = data.get("question_bank", {})
         if not isinstance(q_bank, dict):
@@ -53,22 +79,27 @@ def validate_problems():
         else:
             for role in ["requirements_analyst", "data_architect", "scalability_skeptic"]:
                 if role not in q_bank or len(q_bank[role]) == 0:
-                    errors.append(f"Problem {p_path.name} question_bank is missing or has empty questions for role '{role}'")
+                    q_err = (
+                        f"Problem {p_path.name} question_bank is missing or has empty "
+                        f"questions for role '{role}'"
+                    )
+                    errors.append(q_err)
 
         problems[data.get("id", p_path.stem)] = data
 
     print(f"    Loaded {len(problems)} problem configs: {list(problems.keys())}")
     return problems, errors
 
+
 def validate_fixtures():
     print("--> Checking state fixtures in data/fixtures/states.json...")
     fixtures = {}
     if not FIXTURES_FILE.exists():
         return False, ["Fixtures file not found: " + str(FIXTURES_FILE)]
-    
+
     errors = []
     try:
-        with open(FIXTURES_FILE, "r", encoding="utf-8") as f:
+        with open(FIXTURES_FILE, encoding="utf-8") as f:
             data = json.load(f)
     except Exception as e:
         return False, [f"Failed to parse fixtures JSON: {e}"]
@@ -87,27 +118,32 @@ def validate_fixtures():
         if not state:
             errors.append(f"Fixture '{fid}' is missing 'state'")
             continue
-        
+
         for k in ["problem", "stage", "turnCount", "requirements", "speakingTurns"]:
             if k not in state:
                 errors.append(f"Fixture '{fid}' state is missing key '{k}'")
-        
+
         if state.get("stage") not in VALID_STAGES:
-            errors.append(f"Fixture '{fid}' has invalid stage '{state.get('stage')}'. Expected one of {VALID_STAGES}")
+            stage_err = (
+                f"Fixture '{fid}' has invalid stage '{state.get('stage')}'. "
+                f"Expected one of {VALID_STAGES}"
+            )
+            errors.append(stage_err)
 
         fixtures[fid] = fix
 
     print(f"    Loaded {len(fixtures)} fixtures: {list(fixtures.keys())}")
     return fixtures, errors
 
+
 def validate_eval_suite(file_path, suite_name, problems, fixtures):
     print(f"--> Checking {suite_name} in {file_path.relative_to(REPO_ROOT)}...")
     if not file_path.exists():
         return [], [f"{suite_name} file not found: {file_path}"]
-    
+
     errors = []
     try:
-        with open(file_path, "r", encoding="utf-8") as f:
+        with open(file_path, encoding="utf-8") as f:
             cases = yaml.safe_load(f)
     except Exception as e:
         return [], [f"Failed to parse YAML in {file_path.name}: {e}"]
@@ -150,6 +186,7 @@ def validate_eval_suite(file_path, suite_name, problems, fixtures):
     print(f"    Loaded {len(cases)} cases in {suite_name}")
     return cases, errors
 
+
 def main():
     print("=" * 60)
     print("DesignDojo - Dataset & Eval Suite Validation")
@@ -177,9 +214,14 @@ def main():
         sys.exit(1)
     else:
         print("SUCCESS: All datasets, fixtures, and eval suites are consistent and valid!")
-        print(f"Summary: {len(problems)} problems | {len(fixtures)} fixtures | {len(frozen_cases)} frozen cases | {len(dev_cases)} dev cases")
+        summary = (
+            f"Summary: {len(problems)} problems | {len(fixtures)} fixtures | "
+            f"{len(frozen_cases)} frozen cases | {len(dev_cases)} dev cases"
+        )
+        print(summary)
         print("=" * 60)
         sys.exit(0)
+
 
 if __name__ == "__main__":
     main()

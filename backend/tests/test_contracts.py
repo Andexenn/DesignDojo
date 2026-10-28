@@ -134,9 +134,7 @@ def test_dev_req_003_hint_ladder_stuck():
     )
 
     assert (
-        "100m" in response.lower()
-        or "10:1" in response.lower()
-        or "standard" in response.lower()
+        "100m" in response.lower() or "10:1" in response.lower() or "standard" in response.lower()
     )
 
 

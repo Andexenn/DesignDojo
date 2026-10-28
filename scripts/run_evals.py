@@ -862,16 +862,13 @@ def main() -> int:
         assert_stat = f"{passed_asserts}/{total_asserts}"
 
         spk = primary_rec["actual_speaker"]
-        line = (
-            f"{cid:<12} | {case['agent']:<10} | {spk:<10} | "
-            f"{status_str:<19} | {assert_stat:<12}"
-        )
+        line = f"{cid:<12} | {case['agent']:<10} | {spk:<10} | {status_str:<19} | {assert_stat:<12}"
         print(line)
 
         if args.verbose or not final_passed:
             for j in primary_rec["judge"]:
                 mark = "\033[32m✔\033[0m" if j["verdict"] == "PASS" else "\033[31m✖\033[0m"
-                ev_str = j['evidence_quote'][:65]
+                ev_str = j["evidence_quote"][:65]
                 print(f"    {mark} [{j['type']}] \033[1m{j['assertion']}\033[0m: {ev_str}")
             if not final_passed and primary_rec["signals"]["text"]["body"]:
                 preview = primary_rec["signals"]["text"]["body"][:90].replace("\n", " ")

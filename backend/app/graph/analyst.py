@@ -190,10 +190,7 @@ class RequirementsAnalystNode:
             matches = re.findall(pat, message, re.IGNORECASE)
             for m in matches:
                 clean_match = m.strip()
-                if (
-                    len(clean_match) > 2
-                    and clean_match not in state.requirements.scaleEstimates
-                ):
+                if len(clean_match) > 2 and clean_match not in state.requirements.scaleEstimates:
                     state.requirements.scaleEstimates.append(clean_match)
 
         # Functional requirements patterns with word boundaries and negative lookaheads

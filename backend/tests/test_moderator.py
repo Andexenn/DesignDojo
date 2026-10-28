@@ -197,4 +197,3 @@ def test_mod_003_eval_utterance_advances_to_high_level(
     )
     assert decision.advance_stage is True
     assert decision.new_stage == "HIGH_LEVEL"
-

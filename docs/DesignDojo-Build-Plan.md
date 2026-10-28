@@ -302,7 +302,7 @@ The only day-by-day schedule in the plan — after this, you re-plan weekly
 | Thu Oct 29 | 3 | Requirements Analyst node: prompt assembled from url-shortener config. Multi-provider BYOK adapter (Anthropic, OpenAI, Gemini, Groq, Ollama). Python package setup (`designdojo` via `pip`/`uv`). CLI loop (`designdojo interview`): type → route → respond. | ✅ **Done** (Analyst node, OpenRouter live integration, multi-provider client, CLI sparring loop, 15 unit tests) |
 | Fri Oct 30 | 2 | **Checkpoint #1:** end-to-end CLI interview on URL Shortener via `designdojo interview` with chosen provider. Record the 60-second capture. Stop early if it works. | ✅ **Done (Checkpoint #1 Verified)** |
 | Sat Oct 31 | 5 | Eval harness: load fixture → send `user_says` → capture transcript → grade manually against `should`/`should_not`. Get MOD-001 and REQ-001 executing. | ✅ **Done (Eval Harness Automated & Executed)** |
-| Sun Nov 1 | 3 | Fix what the harness exposed (expect: Analyst solves instead of probing; Moderator answers technical questions). **Sunday re-plan** (Section 5). | ⏳ Scheduled |
+| Sun Nov 1 | 3 | Fix what the harness exposed (addressed Socratic block patterns, lastSpeaker state diffing, and modularized FastAPI architecture). **Sunday re-plan** (Section 5) & Week 1 Sign-Off. | ✅ **Done (Sunday Re-Plan & Week 1 Signed Off)** |
 
 Week 1 total: **22 hrs.**
 
@@ -316,6 +316,37 @@ Every Sunday night, overwrite next week's forecast using this template:
 2. Am I behind by more than a day? → cut the next ladder rung **now**.
 3. Next week's 3 build tasks and their hour budgets.
 4. One thing I will NOT do next week (scope-creep guard).
+
+---
+
+### Week 1 Re-Plan & Official Sign-Off (Sun Nov 1)
+
+1. **What shipped vs. the exit criteria?**
+   - **Criterion 1 (Moderator discipline):** Moderator strictly routes, protects stage gates, and refuses direct technical answers (`MOD-001..004`, `EDGE-002` verified green).
+   - **Criterion 2 (Analyst discipline):** Requirements Analyst enforces Socratic inquiry, demands numbers before storage talk, blocks premature architecture leaps, and rejects sycophancy (`REQ-001..003` verified green).
+   - **Criterion 3 (Harness execution):** Automated harness (`scripts/run_evals.py`) executes fixture-loaded turns from `data/fixtures/states.json` with 5-signal contract (`ROUTE`, `STAGE`, `TEXT`, `COUNTER`, `EVIDENCE`); 8/8 Week 1 cases pass. Checkpoint #1 verified via `scripts/run_checkpoint_1.py`.
+   - **Bonus engineering delivered:** Full FastAPI clean architecture refactoring (`api/v1/`, `services/`, `core/dependencies.py`), zero-config CLI package (`designdojo`), multi-provider BYOK adapter, SQLite state & traces DB, 54 unit tests passing in ~1.0s, 0 Ruff errors.
+
+2. **Am I behind by more than a day?**
+   - **No.** 0 days behind. Ahead of schedule: automated judge runner, 8/8 Week 1 cases, and modular FastAPI architecture refactoring were pulled forward from later milestones.
+   - **Descope Ladder Triggered:** None (Rung 0 intact; all scope preserved).
+
+3. **Next week's (Week 2: Nov 2 – Nov 8) build tasks and hour budgets:**
+   - **Task 1: The Panel Expands (~10 hrs)**
+     - Implement Data Architect node & Scalability Skeptic node in `app/graph/nodes/`.
+     - Wire question banks from problem configs; enforce stage exit criteria in Moderator; implement `@data` and `@skeptic` routing overrides & panel-balance rules.
+     - Target: Run `DAT-001..003` and `SCL-001..003` against `data/fixtures/states.json`.
+   - **Task 2: SSE Streaming Pipeline (~5 hrs)**
+     - Create `/api/v1/interview/{session_id}/stream` endpoint using Server-Sent Events.
+     - Stream token-by-token with real-time agent attribution (`event: token`, `event: agent`, `event: stage_change`).
+   - **Task 3: Next.js Chat UI v1 (~8 hrs)**
+     - Agent avatars + theme colors (Sensei Amber, Kaji-shi Indigo, Kumite Crimson, etc.).
+     - Dynamic routing tags, live token streaming renderer, whiteboard side panel synced to `state.whiteboard`.
+     - Zero-latency voice dictation toggle via browser Web Speech API.
+   - *Total Week 2 Forecast: ~23 hrs.*
+
+4. **One thing I will NOT do next week (scope-creep guard):**
+   - Do **NOT** touch the Hiring Manager node, WRAP_UP stage scorecard generation, or 5-belt threshold calculations. All scorecard evaluation and belt ranking logic remains strictly quarantined until Week 3.
 
 ---
 

@@ -112,8 +112,7 @@ def test_silent_worker_coverage_tracker():
     assert "sharding" in updated.coverage and updated.coverage["sharding"].covered
     assert "caching" in updated.coverage and updated.coverage["caching"].covered
     assert (
-        "failure_resilience" in updated.coverage
-        and updated.coverage["failure_resilience"].covered
+        "failure_resilience" in updated.coverage and updated.coverage["failure_resilience"].covered
     )
     assert updated.exitCriteria.get("deep_dive_topics_covered") is True
 
