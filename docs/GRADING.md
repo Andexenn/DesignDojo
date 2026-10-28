@@ -2,6 +2,10 @@
 
 How the 17 cases in `evals/evals.yaml` are executed, graded, and grown. This is the "how much is enough / how do I run it" operating manual for the suite.
 
+> **Related References:**
+> - [EVAL-CASES.md](EVAL-CASES.md) — The per-case specification, assertion glossaries, judge notes, and 5-signal observation contract.
+> - [DEV-SET.md](DEV-SET.md) — The 3-layer calibration surface (Dev, Frozen, Held-out).
+
 ---
 
 ## 1. The contract
