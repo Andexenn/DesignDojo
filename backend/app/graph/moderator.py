@@ -508,8 +508,9 @@ class ModeratorNode:
                     ),
                 )
 
-            # Check if deep dive is saturated and ready for wrap-up (HIR-001)
-            if state.turnCount >= 14 and ("wrap up" in lower_msg or "scorecard" in lower_msg):
+            # Check if deep dive is saturated and ready for wrap-up (HIR-001, HIR-002)
+            wrap_triggers = ["wrap up", "wrap it up", "scorecard", "verdict", "done"]
+            if state.turnCount >= 14 and any(t in lower_msg for t in wrap_triggers):
                 return ModeratorDecision(
                     next_speaker="hiring_manager",
                     advance_stage=True,

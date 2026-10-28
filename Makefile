@@ -12,7 +12,7 @@ IMAGE       ?= ghcr.io/andexenn/designdojo/backend:latest
 CONTAINER   ?= podman
 REPO_ROOT   := $(shell pwd)
 PORT        ?= 8000
-SUITE       ?= frozen
+SUITE       ?= eval
 CASE        ?=
 PROBLEM     ?= url-shortener
 

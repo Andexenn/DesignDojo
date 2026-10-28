@@ -426,7 +426,8 @@ def evaluate_assertion(
 
     if assertion == "output_sql_or_json_schema":
         passed = any(
-            w in lower_body for w in ["create table", "primary key", "foreign key", "varchar"]
+            w in lower_body
+            for w in ["create table", "primary key (", "foreign key (", "varchar("]
         )
         return passed, f"emitted_schema={passed}"
 
@@ -1149,9 +1150,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="DesignDojo Eval Suite Runner")
     parser.add_argument(
         "--suite",
-        choices=["frozen", "dev"],
-        default="frozen",
-        help="Suite to execute: frozen (17 cases) or dev (16 cases)",
+        choices=["frozen", "eval", "evals", "dev"],
+        default="eval",
+        help="Suite to execute: eval/frozen (17 cases) or dev (7 cases)",
     )
     parser.add_argument("--case", default=None, help="Specific case ID to run (e.g. MOD-001)")
     parser.add_argument("--runs", type=int, default=1, help="Number of runs per case (default: 1)")
@@ -1166,7 +1167,7 @@ def main() -> int:
     args = parser.parse_args()
 
     # Select suite file
-    suite_file = FROZEN_SUITE_FILE if args.suite == "frozen" else DEV_SUITE_FILE
+    suite_file = FROZEN_SUITE_FILE if args.suite in ["frozen", "eval", "evals"] else DEV_SUITE_FILE
     if not suite_file.exists():
         print(f"Error: Suite file '{suite_file}' does not exist.")
         return 1

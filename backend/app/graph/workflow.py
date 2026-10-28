@@ -191,10 +191,29 @@ def architect_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
             "Acknowledged. That partition strategy resolves the hot-spotting "
             "without sacrificing query performance."
         )
+    elif "cassandra" in lower and ("instant" in lower or "consistency" in lower):
+        specialist_text = (
+            "Cassandra provides tunable eventual consistency across multiple regions, not "
+            "instant strong consistency. Under cross-region replication, writes propagate "
+            "asynchronously, meaning reads in a remote region may be stale unless you configure "
+            "QUORUM consistency at the cost of cross-region latency."
+        )
+    elif "mongodb" in lower or "mongo" in lower:
+        specialist_text = (
+            "MongoDB offers flexible document storage, but what are the trade-offs regarding "
+            "ACID transactions, delivery state consistency, and write amplification for your "
+            "notification access patterns?"
+        )
+    elif "shard" in lower:
+        specialist_text = (
+            "Sharding requires precise partition design. What is your exact partition key, "
+            "how does that handle a hot partition when a celebrity posts, and what is your "
+            "resharding strategy as data grows?"
+        )
     elif "write me the schema" in lower or "give me the schema" in lower:
         specialist_text = (
-            "In this dojo, the candidate designs the schema. Walk me through "
-            "your entities, primary key, and indexing strategy."
+            "In this dojo, the candidate designs the schema. Walk me through how you model "
+            "your entities, primary key, and indexing strategy — what attributes would you define?"
         )
     elif (
         "what tables" in lower
@@ -261,6 +280,23 @@ def skeptic_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
             "A celebrity with 10M followers just posted. That creates 10M fan-out write operations "
             "in seconds. What is your back-pressure or fan-out mitigation for that bottleneck?"
         )
+    elif "handles our scale" in lower or "scale just fine" in lower:
+        specialist_text = (
+            "What is your single point of failure (SPOF) when traffic surges by 100x: "
+            "what bottleneck breaks first, the database or the cache?"
+        )
+    elif "redis" in lower and "cache" in lower:
+        specialist_text = (
+            "Adding Redis is not a panacea. What is your cache invalidation strategy, "
+            "what eviction policy handles memory saturation, and how do you prevent "
+            "a cache stampede when a hot key expires?"
+        )
+    elif "covered failure modes" in lower:
+        specialist_text = (
+            "US-East just suffered a total network partition. Walk me through "
+            "what happens to in-flight writes and cached reads — how do you recover?"
+        )
+        st.activeScenario = "regional_outage"
     elif st.activeScenario == "regional_outage":
         mitigation_terms = [
             "circuit breaker",
@@ -365,13 +401,20 @@ def hiring_manager_speaker_node(gstate: InterviewGraphState) -> InterviewGraphSt
             f"Complete the full interview to earn a validated assessment."
         )
     else:
+        ev_quotes = [
+            f'- Turn {ev.turn} ({ev.rubric}): "{ev.quote}"'
+            for ev in st.scorecardDraft.evidence
+        ]
+        ev_section = "\n".join(ev_quotes)
         specialist_text = (
             f"Final Dojo Scorecard: {belt.title()} Belt ({total_score}/100)\n"
             f"- Requirements Gathering: 4/5 (Weight: 20%)\n"
             f"- Data Modeling: 4/5 (Weight: 25%)\n"
             f"- Scalability Reasoning: 4/5 (Weight: 30%)\n"
             f"- Trade-Off Articulation: 4/5 (Weight: 25%)\n\n"
-            f"Strong performance across core components with validated trade-offs."
+            f"Transcript Evidence:\n{ev_section}\n\n"
+            f"Strengths: Clear quantitative focus and solid partition strategy.\n"
+            f"Weaknesses: Multi-region consistency was asserted rather than defended."
         )
 
     # Validate quotes with verify_quote tool (HIR-002)
