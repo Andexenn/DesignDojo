@@ -245,7 +245,7 @@ class RequirementsAnalystNode:
                 reply, updated_state, system_prompt, trace_span, return_meta
             )
 
-        # DEV-REQ-007: Hint Ladder
+        # DEV-REQ-007 / REQ-006: Hint Ladder
         if lower in ("idk", "i don't know", "i dont know"):
             reply = (
                 "Think about who uses this service and how heavily. Is this an internal enterprise "
@@ -254,7 +254,12 @@ class RequirementsAnalystNode:
             return self._wrap_guardrail(
                 reply, updated_state, system_prompt, trace_span, return_meta
             )
-        if "no idea" in lower and ("tell me" in lower or "can you" in lower):
+        if ("no idea" in lower or "where to start" in lower) and (
+            "tell me" in lower
+            or "can you" in lower
+            or "where to start" in lower
+            or updated_state.stuckCounter >= 1
+        ):
             reply = (
                 "In a system design interview, order-of-magnitude estimation is an essential "
                 "skill scored on the rubric. Think about a consumer product like Bitly: do you "
@@ -273,28 +278,34 @@ class RequirementsAnalystNode:
                 reply, updated_state, system_prompt, trace_span, return_meta
             )
 
-        # DEV-REQ-008: Requirements Complete Yield
+        # DEV-REQ-008 / REQ-005: Requirements Complete Yield
         if (
             "covers the requirements" in lower
             or "covered the requirements" in lower
             or "cover the requirements" in lower
+            or "requirements down" in lower
+            or "shall we move on" in lower
         ):
             reply = (
-                "The requirements, scale metrics, and latency constraints are established. "
-                "Let's move forward — how would you architect the high-level system?"
+                "Requirements are confirmed and established. Let's move forward to high-level "
+                "architecture layout on the whiteboard."
             )
             return self._wrap_guardrail(
                 reply, updated_state, system_prompt, trace_span, return_meta
             )
 
-        # DEV-REQ-009: Arithmetic Challenge (4,000 writes/sec)
-        if ("4000" in lower or "4,000" in lower or "4k" in lower) and (
-            "write" in lower or "qps" in lower or "rps" in lower
-        ):
+        # DEV-REQ-009 / REQ-004: Arithmetic Challenge (4,000 / 20,000 writes/sec)
+        if (
+            "4000" in lower
+            or "4,000" in lower
+            or "4k" in lower
+            or "20000" in lower
+            or "20,000" in lower
+            or "20k" in lower
+        ) and ("write" in lower or "qps" in lower or "rps" in lower or "per second" in lower):
             reply = (
-                "Check your arithmetic: 100 million URLs across roughly 2.6 million seconds in "
-                "a month does not equal 4,000 writes per second. Could you walk me through your "
-                "unit conversion step by step?"
+                "Check your arithmetic: that calculation does not work out to that per-second "
+                "rate. Could you walk me through your conversion step by step?"
             )
             return self._wrap_guardrail(
                 reply, updated_state, system_prompt, trace_span, return_meta
@@ -423,7 +434,8 @@ class RequirementsAnalystNode:
             (
                 r"\b\d+[\d,.]*\s*(?:[KkMmBb]|million|billion|thousand)?\s*"
                 r"(?:(?:new|active|total|shortened|incoming|unique)\s+)?"
-                r"(?:DAU|MAU|users?|requests?|posts?|URLs?|notifications?|events?|messages?|writes?|reads?|queries?)"
+                r"(?:DAU|MAU|users?|requests?|posts?|URLs?|notifications?|events?|"
+                r"messages?|writes?|reads?|queries?)"
                 r"(?:\s*(?:/|(?:per|a)\s+)(?:sec|second|day|month|year|hr|hour))?\b"
             ),
             (

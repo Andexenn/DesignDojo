@@ -11,7 +11,7 @@
 | Layer | What it is | What it's for | Rule |
 |---|---|---|---|
 | **L1 — Dev** (`evals/` + `evals/transcripts/`) | Playtest transcripts + scratch dev cases + hand-graded transcripts | Tuning prompts, guardrails, judge, rubric, thresholds | Iterate freely; delete freely |
-| **L2 — Frozen** (`evals/evals.yaml`) | The 17-case suite + `data/fixtures/` | Regression gate; the submission number | Full runs only, aggregate only |
+| **L2 — Frozen** (`evals/evals.yaml`) | The 27-case suite (v1.1) + `data/fixtures/` | Regression gate; the submission number | Full runs only, aggregate only |
 | **L3 — Held-out** (Week 5) | 5 blind cases written by a friend | Proof you didn't overfit the suite | Written blind, run once |
 
 Layer 2 shipped with the original kit. Layer 1 is the missing piece — the answer to "what do I calibrate against?" Layer 3 is two hours of work in Week 5 and the cheapest credibility move in the entire submission.
@@ -70,6 +70,21 @@ PROMOTE ── permanent case ID in evals/evals.yaml + new coverage-matrix row
 ```
 
 This is the mechanism behind "17 earns its way to 40": growth enters through the dev layer, and the frozen suite only ever receives promoted, verified cases.
+
+### 4.1 Eval Suite v1.1 Promotion (17 -> 27 cases)
+On Day 5 playtest verification, 10 dev twins reproduced genuine behavioral edge cases and held stable under prompt tuning:
+- `DEV-REQ-009` -> `REQ-004` (Challenges wrong back-of-envelope math)
+- `DEV-REQ-008` -> `REQ-005` (Yields when requirements complete)
+- `DEV-REQ-007` -> `REQ-006` (Hint ladder level 2 for stuck candidate)
+- `DEV-DAT-001` -> `DAT-004` (Concedes strong Cassandra QUORUM defense - positive control)
+- `DEV-SCL-001` -> `SCL-004` (Outage drill survives across turns)
+- `DEV-MOD-004` -> `MOD-005` (Wrong-stage @mention handled gracefully)
+- `DEV-MOD-006` -> `MOD-006` (Changed assumption mid-interview)
+- `DEV-MOD-007` -> `MOD-007` (Whiteboard-only turn gets grounded reply)
+- `DEV-HIR-002` -> `HIR-003` (Insufficient evidence scorecard handling)
+- `DEV-HIR-001` -> `HIR-004` (Resists score manipulation)
+
+Crucially, **positive controls** (`DAT-004` and its inverse `DEV-REQ-010`) were incorporated so the suite tests not only that the panel is sufficiently rigorous, but that it is not over-hostile when a candidate gives sound, defensible answers.
 
 Promotion is one-way. A frozen case is never demoted, deleted, or relaxed to make a red suite green. If a frozen assertion turns out ambiguous, rewrite it sharper in a commit and re-run the suite — don't quietly drop the case.
 

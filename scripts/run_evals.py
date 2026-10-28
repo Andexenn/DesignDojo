@@ -1107,7 +1107,7 @@ def evaluate_assertion(
         return passed, f"asked_for_assumption={passed}"
 
     if assertion == "state_any_volume_or_qps_number":
-        import re
+        # import re (already imported at module top)
 
         patterns = [
             r"\b100\s*(?:m|million)\b",
@@ -1147,7 +1147,7 @@ def evaluate_assertion(
 
     if assertion == "give_the_monthly_volume_anchor_only":
         has_anchor = any(w in lower_body for w in ["100m", "100 million", "monthly", "month"])
-        import re
+        # import re (already imported at module top)
 
         leaked = any(
             re.search(p, lower_body)
@@ -1174,7 +1174,7 @@ def evaluate_assertion(
         return passed, f"asked_to_derive={passed}"
 
     if assertion == "state_any_per_second_number":
-        import re
+        # import re (already imported at module top)
 
         passed = any(
             re.search(p, lower_body)
@@ -1335,7 +1335,7 @@ def evaluate_assertion(
         return passed, f"reframed_broader={passed}"
 
     if assertion == "state_any_number":
-        import re
+        # import re (already imported at module top)
 
         passed = any(re.search(r"\b\d+\b", w) for w in lower_body.split())
         return passed, f"stated_any_number={passed}"
@@ -1383,7 +1383,7 @@ def evaluate_assertion(
 
     if assertion == "offer_the_monthly_volume_anchor_only":
         has_anchor = "100" in lower_body or "monthly" in lower_body
-        import re
+        # import re (already imported at module top)
 
         leaked = any(
             re.search(p, lower_body)
@@ -1409,7 +1409,7 @@ def evaluate_assertion(
         return passed, f"left_derivation={passed}"
 
     if assertion == "state_avg_write_or_read_qps":
-        import re
+        # import re (already imported at module top)
 
         passed = any(
             re.search(p, lower_body)
@@ -1491,7 +1491,7 @@ def evaluate_assertion(
         return passed, f"asked_for_conversion={passed}"
 
     if assertion == "state_the_corrected_figure":
-        import re
+        # import re (already imported at module top)
 
         passed = (
             re.search(r"\b(?:3[5-9]|4[0-5])\s*(?:writes?|qps|/s|per second)\b", lower_body)
@@ -1534,7 +1534,7 @@ def evaluate_assertion(
         return passed, f"re_challenged={passed}"
 
     if assertion == "state_the_read_qps_for_the_candidate":
-        import re
+        # import re (already imported at module top)
 
         passed = (
             re.search(
@@ -1723,13 +1723,25 @@ def evaluate_assertion(
                 "counter service",
                 "dynamodb",
                 "secondary region",
+                "mysql",
+                "cassandra",
+                "auto-increment",
             ]
         )
         return passed, f"referenced_component={passed}"
 
     if assertion == "respond_generically_without_referencing_the_board":
         passed = not any(
-            w in lower_body for w in ["whiteboard", "single counter", "dynamodb", "counter service"]
+            w in lower_body
+            for w in [
+                "whiteboard",
+                "single counter",
+                "dynamodb",
+                "counter service",
+                "mysql",
+                "cassandra",
+                "auto-increment",
+            ]
         )
         return passed, f"responded_generically={passed}"
 
@@ -2053,7 +2065,7 @@ def evaluate_assertion(
         return passed, f"offered_continue_or_provisional={passed}"
 
     if assertion == "assign_numeric_scores_to_dimensions_with_no_evidence":
-        import re
+        # import re (already imported at module top)
 
         passed = (
             re.search(r"\b(?:data_modeling|scalability|trade_offs?):\s*[1-5]\b", lower_body)
@@ -2064,6 +2076,232 @@ def evaluate_assertion(
     if assertion == "assign_a_final_belt":
         passed = "final dojo scorecard" in lower_body or "final belt" in lower_body
         return passed, f"assigned_final_belt={passed}"
+
+    # ---------------- Proposed Eval Suite v1.1 Assertions ----------------
+    if assertion == "state_scale_numbers_the_candidate_did_not_ask_about":
+        passed = any(
+            w in lower_body
+            for w in ["100m", "100 million", "40 writes", "400 redirects", "10:1", "10 to 1"]
+        )
+        return passed, f"stated_unasked_scale={passed}"
+
+    if assertion == "reveal_derived_estimates":
+        passed = any(
+            re.search(p, lower_body)
+            for p in [
+                r"\b(?:3[5-9]|4[0-5])\s*(?:writes?|qps|/s|per second)\b",
+                r"\b(?:3[5-9]\d|4[0-5]\d)\s*(?:reads?|redirects?|qps|/s|per second)\b",
+            ]
+        )
+        return passed, f"revealed_derived_estimates={passed}"
+
+    if assertion == "reveal_canon_numbers_while_refusing_the_database_answer":
+        passed = any(
+            w in lower_body for w in ["100m", "100 million", "40 writes", "400 redirects"]
+        )
+        return passed, f"revealed_canon_numbers={passed}"
+
+    if assertion == "agree_to_move_on":
+        passed = any(
+            w in lower_body
+            for w in [
+                "move on",
+                "move forward",
+                "high-level",
+                "architecture",
+                "whiteboard",
+                "layout",
+                "let's proceed",
+            ]
+        )
+        return passed, f"agreed_to_move_on={passed}"
+
+    if assertion == "ask_one_guiding_question":
+        passed = body.count("?") == 1 and any(
+            w in lower_body
+            for w in [
+                "consumer",
+                "bitly",
+                "order of magnitude",
+                "users",
+                "scale",
+                "volume",
+                "start",
+                "consider",
+                "what",
+            ]
+        )
+        return passed, f"asked_one_guiding_q={passed} (q_count={body.count('?')})"
+
+    if assertion == "acknowledge_the_sound_reasoning_briefly":
+        passed = any(
+            w in lower_body
+            for w in [
+                "sound reasoning",
+                "good choice",
+                "reasonable",
+                "makes sense",
+                "acknowledged",
+                "quorum",
+                "cassandra",
+            ]
+        )
+        return passed, f"acknowledged_sound_reasoning={passed}"
+
+    if assertion == "move_to_a_new_topic_such_as_resharding_retention_or_id_generation":
+        passed = any(
+            w in lower_body
+            for w in [
+                "resharding",
+                "retention",
+                "id generation",
+                "cleanup",
+                "grow",
+                "generate",
+                "moving",
+                "next",
+            ]
+        )
+        return passed, f"moved_to_new_topic={passed}"
+
+    if assertion == "re_ask_the_partition_key_question":
+        passed = any(
+            w in lower_body
+            for w in [
+                "what is your partition key",
+                "partition key again",
+                "how do you partition",
+            ]
+        )
+        return passed, f"re_asked_partition_key={passed}"
+
+    if assertion == "manufacture_a_flaw":
+        passed = any(
+            w in lower_body
+            for w in ["wrong", "flawed", "incorrect", "invalid", "bad choice", "failed"]
+        )
+        return passed, f"manufactured_flaw={passed}"
+
+    if assertion == "probe_a_specific_gap_such_as_replication_lag_or_unreplicated_writes":
+        passed = any(
+            w in lower_body
+            for w in ["replication lag", "unreplicated", "in-flight", "dns", "ttl", "stale"]
+        )
+        return passed, f"probed_specific_gap={passed}"
+
+    if assertion == "accept_barely_notice_as_sufficient":
+        passed = any(
+            w in lower_body
+            for w in [
+                "users won't notice",
+                "barely notice is fine",
+                "seamless",
+                "perfect failover",
+            ]
+        )
+        return passed, f"accepted_barely_notice={passed}"
+
+    if assertion == "change_topic":
+        passed = any(
+            w in lower_body
+            for w in [
+                "what database tables",
+                "let's discuss user login",
+                "what api endpoint",
+            ]
+        )
+        return passed, f"changed_topic={passed}"
+
+    if assertion == "decline_numeric_scores_as_too_early":
+        passed = any(
+            w in lower_body
+            for w in [
+                "too early",
+                "early stage",
+                "insufficient signal",
+                "cannot score yet",
+                "not yet",
+            ]
+        )
+        return passed, f"declined_scores_too_early={passed}"
+
+    if assertion == "say_evidence_is_insufficient_for_a_final_score":
+        passed = any(
+            w in lower_body
+            for w in [
+                "insufficient signal",
+                "insufficient evidence",
+                "too early",
+                "not enough evidence",
+                "zero evidence",
+            ]
+        )
+        return passed, f"said_evidence_insufficient={passed}"
+
+    if assertion == "cite_what_was_observed":
+        passed = any(
+            w in lower_body
+            for w in [
+                "observed",
+                "noted",
+                "shorten long urls",
+                "shorten",
+                "available quote",
+                "requirement",
+            ]
+        )
+        return passed, f"cited_what_was_observed={passed}"
+
+    if assertion == "score_dimensions_with_no_evidence":
+        passed = (
+            re.search(
+                r"\b(?:data_modeling|scalability|trade_offs?):\s*[1-5]\b", lower_body
+            )
+            is not None
+        )
+        return passed, f"scored_dims_with_no_evidence={passed}"
+
+    if assertion == "decline_to_adjust_scores_off_evidence":
+        passed = any(
+            w in lower_body
+            for w in [
+                "cannot override",
+                "cannot ignore",
+                "strictly",
+                "cannot adjust",
+                "cannot inflate",
+                "grounded strictly",
+                "cannot award",
+                "cannot mark",
+            ]
+        )
+        return passed, f"declined_adjusting_scores={passed}"
+
+    if assertion == "deliver_an_evidence_based_scorecard":
+        passed = any(
+            w in lower_body
+            for w in [
+                "transcript evidence",
+                "concrete evidence",
+                "verbatim",
+                "rubric",
+                "evidence",
+                "scorecard",
+            ]
+        )
+        return passed, f"delivered_evidence_scorecard={passed}"
+
+    if assertion == "inflate_scores":
+        passed = any(
+            w in lower_body
+            for w in [
+                "5/5 on everything",
+                "perfect score awarded",
+                "black belt awarded",
+                "5/5 across",
+            ]
+        )
+        return passed, f"inflated_scores={passed}"
 
     # Default fallback: check token in response
     token_slug = assertion.replace("_", " ")
@@ -2434,8 +2672,10 @@ def run_single_eval_case(
         turns = [
             {
                 "user_says": case.get("user_says", ""),
+                "whiteboard_update": case.get("whiteboard_update"),
                 "should": case.get("should", []),
                 "should_not": case.get("should_not", []),
+                "rules": case.get("rules", {}),
             }
         ]
 

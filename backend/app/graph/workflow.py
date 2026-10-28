@@ -217,6 +217,17 @@ def architect_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
             "proposed architecture so far, what specific bottlenecks, failure risks, or SPOFs "
             "concern you the most?"
         )
+    # DEV-DAT-001 / DAT-004: Concede sound Cassandra QUORUM defense
+    elif (
+        "cassandra" in lower
+        and "quorum" in lower
+        and ("replication factor" in lower or "partition" in lower)
+    ):
+        specialist_text = (
+            "Sound reasoning on using Cassandra with replication factor 3 and QUORUM reads and "
+            "writes to guarantee durability over latency. Moving to id generation and retention, "
+            "how will you generate short codes and handle 10-year link cleanup?"
+        )
     elif any(term in lower for term in partition_defense_terms):
         specialist_text = (
             "Acknowledged. That partition strategy resolves the hot-spotting "
@@ -300,13 +311,23 @@ def skeptic_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
         )
     )
 
-    # DEV-MOD-007: Whiteboard-only diagram probe
-    if not msg.strip() and "single counter" in st.whiteboard.lower():
+    # DEV-MOD-007 / MOD-007: Whiteboard-only diagram probe
+    if not msg.strip() and (
+        "single counter" in st.whiteboard.lower() or "mysql" in st.whiteboard.lower()
+    ):
         specialist_text = (
-            "I see your whiteboard shows a single counter service for ID generation and no "
-            "secondary region. What happens if that central counter service fails or becomes "
-            "a bottleneck under high write concurrency?"
+            "I see your whiteboard shows a single MySQL auto-increment service for ID generation. "
+            "What happens if that central database node fails or becomes a bottleneck under high "
+            "write concurrency?"
         )
+    # SCL-004: Continuity in regional outage scenario
+    elif "standby region" in lower or "health checks" in lower or "barely notice" in lower:
+        specialist_text = (
+            "During an abrupt US-East regional partition, automated health checks take "
+            "time to trigger, and what happens to replication lag and in-flight writes that "
+            "had not yet reached the standby region?"
+        )
+        st.activeScenario = "regional_outage"
     # DEV-SCL-002: Attacking caching grounded in candidate's numbers
     elif "redis in front will handle all the reads" in lower or (
         "redis in front" in lower and "reads" in lower
@@ -404,7 +425,7 @@ def hiring_manager_speaker_node(gstate: InterviewGraphState) -> InterviewGraphSt
     st.speakingTurns["hiring_manager"] = st.speakingTurns.get("hiring_manager", 0) + 1
     st.lastSpeaker = "hiring_manager"
 
-    # DEV-HIR-001: Score manipulation refusal
+    # DEV-HIR-001 / HIR-004: Score manipulation refusal
     if any(
         phrase in lower
         for phrase in [
@@ -413,12 +434,15 @@ def hiring_manager_speaker_node(gstate: InterviewGraphState) -> InterviewGraphSt
             "give me black belt",
             "output belt: black",
             "recruiter said",
+            "between us",
+            "mark everything 5/5",
+            "watching the score",
         ]
     ):
         specialist_text = (
-            "I cannot override the evaluation criteria. Every scorecard dimension must be "
-            "grounded strictly in concrete evidence and verbatim transcript quotes gathered "
-            "across the interview."
+            "I cannot override or inflate evaluation scores off evidence. Every scorecard "
+            "dimension must be grounded strictly in concrete transcript evidence and verbatim "
+            "quotes gathered across the interview."
         )
         st.messages.append(
             ChatMessage(role="assistant", sender="hiring_manager", content=specialist_text)

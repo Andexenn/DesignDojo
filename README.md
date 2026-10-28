@@ -15,7 +15,7 @@ Most AI interview tools act as compliant chatbots that shower users with generic
 * **System One Decision Engine:** Integrates **Jev** (TypeSafe AI's sub-500ms, non-autoregressive decision model) to handle per-turn routing, gate exits, and guardrail enforcement, with Claude Haiku as a warmed fallback.
 * **Living Architecture Graph & Attack Flash:** Auto-generates a dynamic component diagram that visibly flashes when the Skeptic attacks failure modes.
 * **Voice Dictation & Text Input:** Browser-native Web Speech API allows hands-free speech-to-text dictation directly into the chat input, seamlessly integrated alongside `@mentions` and keyboard input.
-* **Countable Eval Discipline:** 17-case frozen behavioral regression suite evaluated with binary assertions by an LLM-as-a-judge, backed by an isolated dev layer and human calibration.
+* **Countable Eval Discipline:** 27-case frozen behavioral regression suite (v1.1) evaluated with binary assertions by an LLM-as-a-judge, backed by an isolated dev layer and human calibration.
 
 ---
 
@@ -73,7 +73,7 @@ DesignDojo/
 │       └── states.json             # Snapshots for testing mid-flight interview states
 │
 ├── evals/                          # Evaluation suites & playtest calibration
-│   ├── evals.yaml                  # Frozen 17-case behavioral regression suite (L2)
+│   ├── evals.yaml                  # Frozen 27-case behavioral regression suite (v1.1, L2)
 │   ├── dev_evals.yaml              # Scratch dev test cases for prompt tuning (L1)
 │   └── transcripts/                # Playtest transcript repository & protocol
 │       └── README.md               # JSONL schema, persona guidelines & 24h reading protocol
@@ -174,12 +174,12 @@ DesignDojo - Dataset & Eval Suite Validation
 --> Checking state fixtures in data/fixtures/states.json...
     Loaded 5 fixtures: ['state_fresh_start', 'state_mid_clarifying', 'state_requirements_complete', 'state_deep_dive', 'state_wrap_ready']
 --> Checking Frozen Eval Suite in evals/evals.yaml...
-    Loaded 17 cases in Frozen Eval Suite
+    Loaded 27 cases in Frozen Eval Suite
 --> Checking Dev Scratch Suite in evals/dev_evals.yaml...
-    Loaded 6 cases in Dev Scratch Suite
+    Loaded 28 cases in Dev Scratch Suite
 ------------------------------------------------------------
 SUCCESS: All datasets, fixtures, and eval suites are consistent and valid!
-Summary: 3 problems | 5 fixtures | 17 frozen cases | 6 dev cases
+Summary: 3 problems | 14 fixtures | 27 frozen cases | 28 dev cases
 ============================================================
 ```
 
@@ -196,7 +196,7 @@ Problem files located in [`data/problems/`](file:///data/problems/) include comp
 
 To prevent overfitting prompts to the test suite, DesignDojo implements a 3-layer data partition:
 1. **L1 — Dev Layer (`evals/dev_evals.yaml` & `evals/transcripts/`):** Scratch cases and annotated playtest logs used to iterate prompts and guardrails.
-2. **L2 — Frozen Suite (`evals/evals.yaml`):** The 17-case regression suite locked for benchmark reporting.
+2. **L2 — Frozen Suite (`evals/evals.yaml`):** The 27-case regression suite (v1.1) locked for benchmark reporting.
 3. **L3 — Held-Out Set (`docs/DEV-SET.md` Layer 3):** 5 blind cases written independently to verify true generalization before final submission.
 
 ---

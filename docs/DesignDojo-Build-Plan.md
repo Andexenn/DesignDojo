@@ -14,7 +14,7 @@
 ## 0. The Verdict, Honestly
 
 The complete build is **~115 core hours** of focused engineering: 5 agents,
-a 4-stage state machine, 3 problems, a 17-case eval suite pushed to green, a
+a 4-stage state machine, 3 problems, a 27-case eval suite (v1.1, backed by 28 dev cases) pushed to green, a
 streaming UI, and a deployed demo — plus a 5-hour, always-descopable **Jev
 decision layer** (Weeks 2–3, Rung 0.5) and a **win tier** of
 visible-architecture UI (~14 hrs gross, ~7 net — it replaces the W5 polish
@@ -32,7 +32,7 @@ lack:
 
 Also in your favor: **Week 0 is already banked.** The data kit
 (`designdojo-data-kit/`) contains the problem library (3 configs), the eval
-suite (17 cases), the grading protocol, and the state fixtures. That is
+suite (expanded to 27 cases in v1.1), the grading protocol, and the state fixtures. That is
 roughly two days of authoring you do not have to do.
 
 **Assumptions** (if any is wrong, Section 8 re-cuts the plan): ~20 hrs/week;
@@ -75,7 +75,7 @@ Five rules. They are the difference between this plan and a wish list.
 | 7 | Session resume (checkpointer → real persistence) | 4 | W3 |
 | 8 | Wire problems 2 and 3 (notification-service, news-feed) | 4 | W3 |
 | 9 | UI v2: scorecard view, transcript replay | 4 | W3 |
-| 10 | LLM judge automation + iterate suite to 17/17 green | 14 | W4 |
+| 10 | LLM judge automation + iterate suite to 27/27 green (v1.1) | 14 | W4 |
 | 11 | Deploy (Fly.io + Vercel) + LangSmith tracing | 6 | W4 |
 | 12 | Polish + README + architecture diagram + demo rehearsal | 12 | W5 |
 | 13 | Demo video + submission packaging + final buffer | 12 | W6 |
@@ -197,7 +197,7 @@ plan never depends on it).
 
 ### Week 4 (Nov 16 – 22) — The Eval Push + Deploy
 
-**Goal:** 17/17 green, deployed URL, every routing decision traceable.
+**Goal:** 27/27 green (v1.1), deployed URL, every routing decision traceable.
 
 **Build:**
 - Automate the judge per `docs/GRADING.md`: Haiku-class judge, binary assertions,
@@ -283,7 +283,7 @@ done. Record the best run.
 - Submit by **Sat Dec 5** — never the deadline day
 
 **Definition of submitted:** live demo URL; repo with data kit visible;
-17/17 pass-rate evidence; 5-minute video; README with architecture diagram.
+27/27 pass-rate evidence (v1.1); 5-minute video; README with architecture diagram.
 
 **~18 hrs.** (Tier A spill; ~28-30 with Tier B)
 
