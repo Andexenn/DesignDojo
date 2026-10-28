@@ -3,7 +3,7 @@
 # ==============================================================================
 
 .DEFAULT_GOAL := help
-.PHONY: help all test units unit evals eval checkpoint validate lint format interview clean
+.PHONY: help all test units unit evals eval checkpoint validate lint format interview serve web clean
 
 # ------------------------------------------------------------------------------
 # Configuration Variables
@@ -11,6 +11,7 @@
 IMAGE       ?= ghcr.io/andexenn/designdojo/backend:latest
 CONTAINER   ?= podman
 REPO_ROOT   := $(shell pwd)
+PORT        ?= 8000
 SUITE       ?= frozen
 CASE        ?=
 PROBLEM     ?= url-shortener
@@ -98,6 +99,20 @@ format: ## Format code using Ruff
 interview: ## Start interactive CLI sparring session (PROBLEM=url-shortener)
 	@echo "🥋 Entering Dojo Interactive Sparring Kata ($(PROBLEM))..."
 	@$(RUN_INTERACTIVE) python3 /app/scripts/cli_interview.py $(PROBLEM)
+
+serve: ## Launch DesignDojo Web UI & API server on http://localhost:8000
+	@echo "🥋 Launching DesignDojo Web App on \033[1;32mhttp://localhost:$(PORT)\033[0m ..."
+	@$(CONTAINER) run -it --user root --rm \
+		-p $(PORT):$(PORT) \
+		-v $(REPO_ROOT)/backend/app:/app/app:Z \
+		-v $(REPO_ROOT)/backend:/app/backend:Z \
+		-v $(REPO_ROOT)/data:/app/data:Z \
+		-v $(REPO_ROOT)/evals:/app/evals:Z \
+		-v $(REPO_ROOT)/scripts:/app/scripts:Z \
+		-e PYTHONPATH="/app/backend:/install/lib/python3.11/site-packages" \
+		$(IMAGE) uvicorn app.main:app --host 0.0.0.0 --port $(PORT)
+
+web: serve ## Alias for 'serve'
 
 clean: ## Clean up caches and temporary database files
 	@echo "🧹 Cleaning temporary files and caches..."
