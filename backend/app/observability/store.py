@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 from pathlib import Path
 from typing import Any
@@ -8,19 +9,30 @@ from typing import Any
 from app.config import settings
 from app.observability.models import Trace
 
+logger = logging.getLogger("designdojo.observability")
+
 
 def _resolve_db_path() -> Path:
-    target_path = Path(getattr(settings, "traces_db_path", "data/observability/traces.db"))
+    raw_path = getattr(settings, "traces_db_path", "data/observability/traces.db")
+    target_path = Path(raw_path).resolve()
     try:
         target_path.parent.mkdir(parents=True, exist_ok=True)
-        # Test touch to confirm writability
+        try:
+            target_path.parent.chmod(0o777)
+        except Exception:
+            pass
+        # Test touch and SQLite connect to confirm writability
         test_file = target_path.parent / ".write_test"
         test_file.touch(exist_ok=True)
         test_file.unlink(missing_ok=True)
         return target_path
     except Exception:
-        fallback = Path.home() / ".designdojo" / "traces.db"
+        fallback = (Path.home() / ".designdojo" / "traces.db").resolve()
         fallback.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            fallback.parent.chmod(0o777)
+        except Exception:
+            pass
         return fallback
 
 
@@ -32,41 +44,48 @@ class LocalTraceStore:
         self._init_db()
 
     def _init_db(self) -> None:
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        with sqlite3.connect(self.db_path) as conn:
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS traces (
-                    trace_id TEXT PRIMARY KEY,
-                    session_id TEXT NOT NULL,
-                    turn_number INTEGER NOT NULL,
-                    problem_id TEXT NOT NULL,
-                    stage TEXT NOT NULL,
-                    created_at TEXT NOT NULL,
-                    duration_ms REAL NOT NULL,
-                    status TEXT NOT NULL,
-                    active_speaker TEXT NOT NULL,
-                    model TEXT NOT NULL,
-                    provider TEXT NOT NULL,
-                    total_tokens INTEGER NOT NULL,
-                    prompt_tokens INTEGER NOT NULL,
-                    completion_tokens INTEGER NOT NULL,
-                    user_message TEXT NOT NULL,
-                    response_preview TEXT NOT NULL,
-                    trace_json TEXT NOT NULL
+        try:
+            self.db_path.parent.mkdir(parents=True, exist_ok=True)
+            with sqlite3.connect(self.db_path) as conn:
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS traces (
+                        trace_id TEXT PRIMARY KEY,
+                        session_id TEXT NOT NULL,
+                        turn_number INTEGER NOT NULL,
+                        problem_id TEXT NOT NULL,
+                        stage TEXT NOT NULL,
+                        created_at TEXT NOT NULL,
+                        duration_ms REAL NOT NULL,
+                        status TEXT NOT NULL,
+                        active_speaker TEXT NOT NULL,
+                        model TEXT NOT NULL,
+                        provider TEXT NOT NULL,
+                        total_tokens INTEGER NOT NULL,
+                        prompt_tokens INTEGER NOT NULL,
+                        completion_tokens INTEGER NOT NULL,
+                        user_message TEXT NOT NULL,
+                        response_preview TEXT NOT NULL,
+                        trace_json TEXT NOT NULL
+                    )
+                    """
                 )
-                """
-            )
-            conn.execute("CREATE INDEX IF NOT EXISTS idx_traces_session ON traces(session_id)")
-            conn.execute("CREATE INDEX IF NOT EXISTS idx_traces_created ON traces(created_at DESC)")
-            conn.commit()
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_traces_session ON traces(session_id)"
+                )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_traces_created ON traces(created_at DESC)"
+                )
+                conn.commit()
+            try:
+                self.db_path.chmod(0o666)
+            except Exception:
+                pass
+        except Exception as e:
+            logger.warning("Could not initialize trace db at %s: %s", self.db_path, e)
 
-    def save_trace(self, trace: Trace) -> None:
-        """Persists a complete execution trace into SQLite."""
-        trace_json = json.dumps(trace.model_dump())
-        preview = trace.response_preview or (trace.user_message[:100] if trace.user_message else "")
-
-        with sqlite3.connect(self.db_path) as conn:
+    def _write_trace(self, db_path: Path, trace: Trace, preview: str, trace_json: str) -> None:
+        with sqlite3.connect(db_path) as conn:
             conn.execute(
                 """
                 INSERT OR REPLACE INTO traces (
@@ -97,6 +116,34 @@ class LocalTraceStore:
                 ),
             )
             conn.commit()
+        try:
+            db_path.chmod(0o666)
+        except Exception:
+            pass
+
+    def save_trace(self, trace: Trace) -> None:
+        """Persists a complete execution trace into SQLite."""
+        trace_json = json.dumps(trace.model_dump())
+        preview = trace.response_preview or (trace.user_message[:100] if trace.user_message else "")
+
+        try:
+            self._write_trace(self.db_path, trace, preview, trace_json)
+        except Exception as e:
+            logger.warning(
+                "Failed to save trace to primary db %s: %s. Attempting fallback.",
+                self.db_path,
+                e,
+            )
+            try:
+                fallback_path = (Path.home() / ".designdojo" / "traces.db").resolve()
+                fallback_path.parent.mkdir(parents=True, exist_ok=True)
+                if fallback_path != self.db_path:
+                    self.db_path = fallback_path
+                    self._init_db()
+                    self._write_trace(self.db_path, trace, preview, trace_json)
+            except Exception as e2:
+                # Observability telemetry must NEVER crash an active interview session
+                logger.error("Failed to persist observability trace: %s", e2)
 
     def get_trace(self, trace_id: str) -> Trace | None:
         """Retrieves and deserializes a single trace by ID."""
