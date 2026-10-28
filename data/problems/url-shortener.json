@@ -24,6 +24,19 @@
     "Latency anchors (Hello Interview, Numbers to Know, 2026): sub-1ms intra-AZ, 1-2ms cross-AZ, 50-150ms cross-region. A cached redirect well under 100ms p99 is achievable; uncached DB lookups are where p99 dies.",
     "This is the canonical first case study in Alex Xu's System Design Interview Vol 1 — interviewers expect the 301/302 and key-generation discussions to be crisp."
   ],
+  "disclosure_policy": {
+    "problem_facts": {
+      "monthly_volume": { "value": "100M new URLs per month", "policy": "on_request" },
+      "read_write_ratio": { "value": "10:1 read-to-write ratio", "policy": "on_request" },
+      "retention": { "value": "10+ year retention (effectively permanent)", "policy": "on_request" },
+      "record_size": { "value": "~500 bytes per record", "policy": "hint_level_2" }
+    },
+    "derived_metrics": {
+      "write_qps": { "value": "~40 writes/sec average (~80-160 peak)", "policy": "never" },
+      "read_qps": { "value": "~400 redirects/sec average (~1-1.6K peak)", "policy": "never" },
+      "annual_storage": { "value": "~600 GB per year", "policy": "never" }
+    }
+  },
   "expected_components": [
     "Load Balancer",
     "API Gateway",

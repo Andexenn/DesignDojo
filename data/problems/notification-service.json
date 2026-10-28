@@ -24,6 +24,17 @@
     "Real-world anchor: Discord ran 177 Cassandra nodes for trillions of messages and still fought hot partitions — a viral campaign hammering one partition is the same failure mode. Their p99 read fix (ScyllaDB + request coalescing, 40-125ms down to 15ms) is the reference story for hot-partition mitigation.",
     "Latency anchors: sub-1ms intra-AZ, 1-2ms cross-AZ, 50-150ms cross-region (Hello Interview, Numbers to Know, 2026). Synchronous sends in the request path will blow the 30s push budget on any hiccup."
   ],
+  "disclosure_policy": {
+    "problem_facts": {
+      "dau": { "value": "10M DAU", "policy": "on_request" },
+      "notifications_per_user": { "value": "~10 notifications per user per day (100M total/day)", "policy": "on_request" },
+      "delivery_slas": { "value": "Push <30s, Email <1min, SMS <1min", "policy": "on_request" }
+    },
+    "derived_metrics": {
+      "average_send_rate": { "value": "~1,150 sends/sec", "policy": "never" },
+      "peak_burst_rate": { "value": "~10,000 sends/sec peak", "policy": "never" }
+    }
+  },
   "expected_components": [
     "API Gateway + Rate Limiter",
     "Notification DB (history + status)",

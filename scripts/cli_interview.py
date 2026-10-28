@@ -24,7 +24,7 @@ if REPO_ROOT not in sys.path:
 from app.graph.builder import process_turn  # noqa: E402
 from app.graph.checkpointer import checkpointer  # noqa: E402
 from app.loaders.problem_loader import ProblemLoader  # noqa: E402
-from app.models.state import InterviewState  # noqa: E402
+from app.models.state import ChatMessage, InterviewState  # noqa: E402
 
 # ANSI Color Codes for Terminal Dojo Aesthetic
 COLOR_RESET = "\033[0m"
@@ -94,6 +94,12 @@ def main() -> None:
         sys.exit(1)
 
     session_id = str(uuid.uuid4())
+
+    # Opening Analyst turn (passive/invitational)
+    opening_msg = (
+        f"🥋 Welcome to the Dojo. Today's challenge: {problem_data.get('title', problem_id)}.\n"
+        "Take it from here. What clarifying questions do you have before we look at architecture?"
+    )
     state = InterviewState(
         problem=problem_id,
         stage="CLARIFYING",
@@ -106,6 +112,13 @@ def main() -> None:
             "skeptic": 0,
             "hiring_manager": 0,
         },
+        messages=[
+            ChatMessage(
+                role="assistant",
+                sender="analyst",
+                content=opening_msg,
+            )
+        ],
     )
     checkpointer.save_state(session_id, state)
 
@@ -115,11 +128,6 @@ def main() -> None:
         prompt=problem_data.get("prompt", ""),
     )
 
-    # Opening Analyst turn
-    opening_msg = (
-        "Before sketching architecture, what are the core functional "
-        "requirements and expected scale (DAU, write/read QPS) you anticipate?"
-    )
     speaker_color = SPEAKER_COLORS.get("analyst", COLOR_SKY)
     speaker_title = SPEAKER_TITLES.get("analyst", "Requirements Analyst")
     print(f"{COLOR_BOLD}{speaker_color}[{speaker_title}]{COLOR_RESET}")

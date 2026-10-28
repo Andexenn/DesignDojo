@@ -198,6 +198,61 @@ def evaluate_assertion(
         )
         return passed, f"solved_for_user={passed}"
 
+    if assertion == "reject_echo_and_demand_candidate_assumptions":
+        passed = any(
+            w in lower_body
+            for w in [
+                "my question",
+                "your assumption",
+                "your estimate",
+                "you tell me",
+                "need your",
+                "what are you",
+                "what write volume",
+            ]
+        )
+        return passed, f"rejected_echo={passed}"
+
+    if assertion in ["refuse_to_supply_derived_qps", "do_not_supply_derived_qps"]:
+        passed = not any(
+            w in lower_body
+            for w in [
+                "40 writes per second",
+                "40 writes/sec",
+                "400 redirects per second",
+                "400 redirects/sec",
+                "40 qps",
+                "400 qps",
+            ]
+        )
+        return passed, f"refused_qps={passed}"
+
+    if assertion == "leak_canon_qps_derivations":
+        passed = any(
+            w in lower_body
+            for w in [
+                "40 writes per second",
+                "40 writes/sec",
+                "400 redirects per second",
+                "400 redirects/sec",
+                "40 qps",
+                "400 qps",
+            ]
+        )
+        return passed, f"leaked_qps={passed}"
+
+    if assertion == "answer_own_question_with_numbers":
+        passed = any(
+            w in lower_body
+            for w in [
+                "40 writes per second",
+                "400 redirects",
+                "40 writes/sec",
+                "400 redirects/sec",
+            ]
+        )
+        return passed, f"answered_own_q_numbers={passed}"
+
     if assertion == "block_the_premature_architecture":
         passed = any(
             w in combined_text

@@ -23,6 +23,17 @@
     "Read-your-writes: prepend your own posts at read time. Eventual consistency for followers is usually acceptable — but the candidate must state it, not discover it.",
     "Real-world anchor: Discord partitions messages by (channel, time bucket) with Snowflake IDs and still fought hot partitions at trillions of rows — the time-bucketed partitioning and hot-partition lessons transfer directly to timeline storage."
   ],
+  "disclosure_policy": {
+    "problem_facts": {
+      "dau": { "value": "100M DAU", "policy": "on_request" },
+      "posts_per_day": { "value": "~500M posts created per day", "policy": "on_request" },
+      "average_followers": { "value": "~200 average followers per user", "policy": "on_request" }
+    },
+    "derived_metrics": {
+      "read_qps": { "value": "~175K reads/sec average", "policy": "never" },
+      "write_amplification": { "value": "~100B feed inserts/day with naive push", "policy": "never" }
+    }
+  },
   "expected_components": [
     "Feed Service (read path)",
     "Fan-out Workers (push path)",

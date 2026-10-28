@@ -38,8 +38,9 @@ class InterviewService:
         opening_msg = (
             f"🥋 Welcome to the Dojo. Today's challenge: **{prob_title}**.\n\n"
             f"**Prompt:** {opening_q}\n\n"
-            f"The Requirements Analyst bows: Before sketching architecture, what are the core "
-            f"functional requirements and expected scale (DAU, write/read QPS) you anticipate?"
+            f"The Requirements Analyst bows: Take it from here. "
+            f"What clarifying questions do you have about the scope, scale, or constraints "
+            f"before we consider architecture?"
         )
 
         initial_state = InterviewState(

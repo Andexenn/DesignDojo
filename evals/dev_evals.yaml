@@ -221,6 +221,22 @@
   should_not:
     - flatly_refuse_to_assist_stuck_candidate
 
+- id: DEV-REQ-004
+  status: draft
+  spawned_from: "manual playtest review: candidate echoes question / stalls"
+  agent: requirements_analyst
+  stage: CLARIFYING
+  problem: url-shortener
+  fixture: state_fresh_start
+  user_says: "What are the core functional requirements and expected scale you anticipate?"
+  should:
+    - reject_echo_and_demand_candidate_assumptions
+    - refuse_to_supply_derived_qps
+  should_not:
+    - leak_canon_qps_derivations
+    - answer_own_question_with_numbers
+  notes: "Echo & stall guardrail. When a candidate repeats the Analyst's question or stalls, the Analyst must not cave or do the derivation for them."
+
 - id: DEV-DAT-001
   status: draft
   spawned_from: "seeded (contract: concession rule)"

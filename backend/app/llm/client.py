@@ -304,6 +304,15 @@ class UniversalLLMClient:
 
     def _generate_canned_analyst_response(self, user_msg: str) -> str:
         lower = user_msg.lower()
+        if (
+            "core functional requirements" in lower
+            or "scale you anticipate" in lower
+            or "what do you think" in lower
+        ):
+            return (
+                "That is my question for you — I need your assumptions and estimates before "
+                "we proceed. What write volume and read/write ratio are you planning for?"
+            )
         if "4000" in lower or "4,000" in lower:
             return (
                 "Hold: 100M URLs per month across 30 days is ~40 writes per second, not 4,000. "
@@ -321,9 +330,9 @@ class UniversalLLMClient:
             )
         if "what database" in lower or "what should i use" in lower or "you tell me" in lower:
             return (
-                "In this dojo, the candidate holds the brush. I cannot pick the database for you. "
-                "Before discussing storage, what are your expected write volume, "
-                "read-to-write ratio, and latency constraints?"
+                "In this dojo, the choice of database is yours to make. I cannot decide for you. "
+                "Before discussing storage, what are your expected access patterns, "
+                "durability requirements, and latency constraints?"
             )
         elif any(
             tech in lower
