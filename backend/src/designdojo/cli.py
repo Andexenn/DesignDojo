@@ -267,6 +267,25 @@ def cmd_traces(args: argparse.Namespace) -> None:
     print("─" * 78 + "\n")
 
 
+def cmd_mcp(args: argparse.Namespace) -> None:
+    """Runs the DesignDojo MCP STDIO server for Claude Desktop, Cursor, or Antigravity."""
+    # Load configuration if available
+    cfg_path = get_config_path()
+    if cfg_path.exists():
+        try:
+            with open(cfg_path, encoding="utf-8") as f:
+                cfg = json.load(f)
+            for k, v in cfg.items():
+                if k not in os.environ and v:
+                    os.environ[k.upper()] = v
+        except Exception:
+            pass
+
+    from designdojo.mcp.server import run_stdio
+
+    run_stdio()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="designdojo",
@@ -315,6 +334,13 @@ def main() -> None:
     p_traces.add_argument("--stats", action="store_true", help="Show aggregated metrics")
     p_traces.add_argument("--clear", action="store_true", help="Clear traces from local database")
     p_traces.set_defaults(func=cmd_traces)
+
+    # `designdojo mcp`
+    p_mcp = subparsers.add_parser(
+        "mcp",
+        help="Run Model Context Protocol (MCP) STDIO server for Claude Desktop / Cursor / Antigravity",
+    )
+    p_mcp.set_defaults(func=cmd_mcp)
 
     args = parser.parse_args()
     if not args.command:
