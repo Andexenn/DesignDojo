@@ -37,7 +37,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY --from=builder /install /install
 
 # Copy backend application and shared problem dataset
-COPY --chown=appuser:appuser backend/app/ ./app/
+COPY --chown=appuser:appuser backend/src/designdojo/ ./designdojo/
 COPY --chown=appuser:appuser data/ ./data/
 
 # Ensure runtime directories exist and /app is owned by appuser
@@ -50,4 +50,4 @@ ENV PORT=8000
 EXPOSE 8000
 
 # Use shell form of CMD so $PORT evaluates dynamically
-CMD uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1
+CMD uvicorn designdojo.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1

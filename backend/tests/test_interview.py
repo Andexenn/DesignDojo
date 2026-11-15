@@ -1,7 +1,7 @@
 from fastapi.testclient import TestClient
 
-from app.main import app
-from app.models.state import InterviewState
+from designdojo.main import app
+from designdojo.models.state import InterviewState
 
 client = TestClient(app)
 
@@ -88,7 +88,7 @@ def test_interview_lifecycle_and_checkpointer():
 
 def test_specialist_question_bank_rotates():
     """Verifies that Architect and Skeptic do not repeat the same question on every turn."""
-    from app.graph.builder import process_turn
+    from designdojo.graph.builder import process_turn
 
     state = InterviewState(
         problem="url-shortener",

@@ -5,19 +5,19 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from app.graph.builder import process_turn
-from app.main import app
-from app.models.state import InterviewState
-from app.observability.models import Trace
-from app.observability.store import LocalTraceStore
-from app.observability.tracer import trace_turn
+from designdojo.graph.builder import process_turn
+from designdojo.main import app
+from designdojo.models.state import InterviewState
+from designdojo.observability.models import Trace
+from designdojo.observability.store import LocalTraceStore
+from designdojo.observability.tracer import trace_turn
 
 client = TestClient(app)
 
 
 def test_local_trace_store_lifecycle():
     """Verifies that traces can be persisted, retrieved, and summarized in SQLite."""
-    with tempfile.TemporaryDirectory() as tmpdir:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
         db_path = Path(tmpdir) / "test_traces.db"
         store = LocalTraceStore(db_path=db_path)
 
@@ -64,7 +64,7 @@ def test_local_trace_store_lifecycle():
 
 def test_trace_turn_context_manager():
     """Verifies span timing, nesting, and error capture."""
-    with tempfile.TemporaryDirectory() as tmpdir:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
         db_path = Path(tmpdir) / "test_tracer.db"
         _ = LocalTraceStore(db_path=db_path)
 
@@ -125,7 +125,7 @@ def test_process_turn_generates_observability_trace():
 
 def test_trace_store_surrogate_resilience():
     """Verifies that traces with surrogate characters do not trigger UnicodeEncodeError."""
-    with tempfile.TemporaryDirectory() as tmpdir:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
         db_path = Path(tmpdir) / "test_surrogates.db"
         store = LocalTraceStore(db_path=db_path)
 

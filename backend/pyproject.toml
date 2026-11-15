@@ -25,10 +25,13 @@ dependencies = [
 ]
 
 [project.scripts]
-designdojo = "app.cli:main"
+designdojo = "designdojo.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
 
 [tool.setuptools.package-data]
-"app" = ["static/**/*", "data/**/*"]
+"designdojo" = ["static/**/*", "data/**/*"]
 
 [project.optional-dependencies]
 dev = [

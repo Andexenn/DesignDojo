@@ -1,18 +1,18 @@
 from __future__ import annotations
 
-from app.graph.workers import (
+from designdojo.graph.workers import (
     coverage_worker,
     extractor_worker,
     fact_worker,
     graph_worker,
 )
-from app.graph.workflow import InterviewGraphState, interview_workflow
-from app.models.state import ChatMessage, InterviewState
-from app.tools.analyst_tools import estimate_qps
-from app.tools.architect_tools import get_consistency_reference
-from app.tools.hiring_tools import calculate_score, verify_quote
-from app.tools.moderator_tools import stage_gate_status
-from app.tools.skeptic_tools import simulate_load
+from designdojo.graph.workflow import InterviewGraphState, interview_workflow
+from designdojo.models.state import ChatMessage, InterviewState
+from designdojo.tools.analyst_tools import estimate_qps
+from designdojo.tools.architect_tools import get_consistency_reference
+from designdojo.tools.hiring_tools import calculate_score, verify_quote
+from designdojo.tools.moderator_tools import stage_gate_status
+from designdojo.tools.skeptic_tools import simulate_load
 
 
 def test_analyst_tools_estimate_qps():

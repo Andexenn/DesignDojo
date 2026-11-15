@@ -6,8 +6,8 @@ from typing import Any
 
 import pytest
 
-from app.graph.moderator import ModeratorDecision, ModeratorNode
-from app.models.state import InterviewState
+from designdojo.graph.moderator import ModeratorDecision, ModeratorNode
+from designdojo.models.state import InterviewState
 
 
 def load_fixtures() -> dict[str, Any]:

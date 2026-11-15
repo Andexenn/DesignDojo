@@ -15,14 +15,14 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-# Add backend directory to sys.path
-backend_dir = Path(__file__).resolve().parent.parent / "backend"
-if str(backend_dir) not in sys.path:
-    sys.path.insert(0, str(backend_dir))
+# Add backend/src directory to sys.path
+backend_src = Path(__file__).resolve().parent.parent / "backend" / "src"
+if str(backend_src) not in sys.path:
+    sys.path.insert(0, str(backend_src))
 
-from app.graph.checkpointer import checkpointer  # noqa: E402
-from app.main import app  # noqa: E402
-from app.observability.store import trace_store  # noqa: E402
+from designdojo.graph.checkpointer import checkpointer  # noqa: E402
+from designdojo.main import app  # noqa: E402
+from designdojo.observability.store import trace_store  # noqa: E402
 
 
 def print_banner(text: str) -> None:

@@ -1,0 +1,60 @@
+"""DesignDojo FastAPI Application Entrypoint.
+
+Provides the application factory `create_app()`, mounts versioned API routers,
+and serves static web UI assets.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+
+from designdojo.api.router import api_router
+from designdojo.config import Settings, settings
+
+
+def create_app(custom_settings: Settings | None = None) -> FastAPI:
+    """Application factory for DesignDojo backend service."""
+    cfg = custom_settings or settings
+
+    application = FastAPI(
+        title="DesignDojo API",
+        description="Backend service for DesignDojo - The AI System Design Interview Panel",
+        version="0.2.0",
+    )
+
+    # CORS configuration allowing frontend origin
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=cfg.cors_origins_list or ["*"],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    # Include modular API routers
+    application.include_router(api_router)
+
+    # Mount static files for packaged web client if available
+    static_dir = Path(__file__).resolve().parent / "static"
+    if static_dir.exists() and static_dir.is_dir():
+        application.mount("/", StaticFiles(directory=str(static_dir), html=True), name="static")
+    else:
+
+        @application.get("/")
+        async def root():
+            return {
+                "service": "DesignDojo API",
+                "status": "online",
+                "version": "0.2.0",
+                "stage": "Week 1 - Day 6 Automated Eval Harness",
+            }
+
+    return application
+
+
+# Global application instance for ASGI servers (Uvicorn) and tests
+app = create_app()

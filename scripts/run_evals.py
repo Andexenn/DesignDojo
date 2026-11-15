@@ -25,17 +25,17 @@ from typing import Any
 import yaml
 from fastapi.testclient import TestClient
 
-# Add backend directory to sys.path
-backend_dir = Path(__file__).resolve().parent.parent / "backend"
-if str(backend_dir) not in sys.path:
-    sys.path.insert(0, str(backend_dir))
+# Add backend/src directory to sys.path
+backend_src = Path(__file__).resolve().parent.parent / "backend" / "src"
+if str(backend_src) not in sys.path:
+    sys.path.insert(0, str(backend_src))
 
-from app.graph.checkpointer import checkpointer  # noqa: E402
-from app.graph.workers.extractor import RequirementsExtractorWorker  # noqa: E402
-from app.loaders.problem_loader import ProblemLoader  # noqa: E402
-from app.main import app  # noqa: E402
-from app.models.state import InterviewState  # noqa: E402
-from app.tools.hiring_tools import calculate_score  # noqa: E402
+from designdojo.graph.checkpointer import checkpointer  # noqa: E402
+from designdojo.graph.workers.extractor import RequirementsExtractorWorker  # noqa: E402
+from designdojo.loaders.problem_loader import ProblemLoader  # noqa: E402
+from designdojo.main import app  # noqa: E402
+from designdojo.models.state import InterviewState  # noqa: E402
+from designdojo.tools.hiring_tools import calculate_score  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 FIXTURES_FILE = REPO_ROOT / "data" / "fixtures" / "states.json"

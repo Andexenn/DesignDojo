@@ -4,7 +4,7 @@ import socket
 
 import pytest
 
-from app.core.network import find_available_port, is_port_in_use
+from designdojo.core.network import find_available_port, is_port_in_use
 
 
 def test_is_port_in_use_on_free_port():
@@ -53,7 +53,7 @@ def test_cli_cmd_web_switches_when_port_busy(monkeypatch):
     import argparse
     from unittest.mock import patch
 
-    from app.cli import cmd_web
+    from designdojo.cli import cmd_web
 
     # Occupy port 8000
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:

@@ -17,7 +17,7 @@ CASE        ?=
 PROBLEM     ?= url-shortener
 
 RUN_CONTAINER = $(CONTAINER) run --user root --rm \
-	-v $(REPO_ROOT)/backend/app:/app/app:Z \
+	-v $(REPO_ROOT)/backend/src/designdojo:/app/designdojo:Z \
 	-v $(REPO_ROOT)/backend:/app/backend:Z \
 	-v $(REPO_ROOT)/data:/app/data:Z \
 	-v $(REPO_ROOT)/evals:/app/evals:Z \
@@ -26,11 +26,11 @@ RUN_CONTAINER = $(CONTAINER) run --user root --rm \
 	-e PYTHONIOENCODING="utf-8" \
 	-e LANG="C.UTF-8" \
 	-e LC_ALL="C.UTF-8" \
-	-e PYTHONPATH="/app/backend:/install/lib/python3.11/site-packages" \
+	-e PYTHONPATH="/app/backend/src:/install/lib/python3.11/site-packages" \
 	$(IMAGE)
 
 RUN_INTERACTIVE = $(CONTAINER) run -it --user root --rm \
-	-v $(REPO_ROOT)/backend/app:/app/app:Z \
+	-v $(REPO_ROOT)/backend/src/designdojo:/app/designdojo:Z \
 	-v $(REPO_ROOT)/backend:/app/backend:Z \
 	-v $(REPO_ROOT)/data:/app/data:Z \
 	-v $(REPO_ROOT)/evals:/app/evals:Z \
@@ -39,7 +39,7 @@ RUN_INTERACTIVE = $(CONTAINER) run -it --user root --rm \
 	-e PYTHONIOENCODING="utf-8" \
 	-e LANG="C.UTF-8" \
 	-e LC_ALL="C.UTF-8" \
-	-e PYTHONPATH="/app/backend:/install/lib/python3.11/site-packages" \
+	-e PYTHONPATH="/app/backend/src:/install/lib/python3.11/site-packages" \
 	$(IMAGE)
 
 # ------------------------------------------------------------------------------
@@ -110,7 +110,7 @@ serve: ## Launch DesignDojo Web UI & API server on http://localhost:8000
 	@echo "🥋 Launching DesignDojo Web App on \033[1;32mhttp://localhost:$(PORT)\033[0m ..."
 	@$(CONTAINER) run -it --user root --rm \
 		-p $(PORT):$(PORT) \
-		-v $(REPO_ROOT)/backend/app:/app/app:Z \
+		-v $(REPO_ROOT)/backend/src/designdojo:/app/designdojo:Z \
 		-v $(REPO_ROOT)/backend:/app/backend:Z \
 		-v $(REPO_ROOT)/data:/app/data:Z \
 		-v $(REPO_ROOT)/evals:/app/evals:Z \
@@ -118,8 +118,8 @@ serve: ## Launch DesignDojo Web UI & API server on http://localhost:8000
 		-e PYTHONIOENCODING="utf-8" \
 		-e LANG="C.UTF-8" \
 		-e LC_ALL="C.UTF-8" \
-		-e PYTHONPATH="/app/backend:/install/lib/python3.11/site-packages" \
-		$(IMAGE) uvicorn app.main:app --host 0.0.0.0 --port $(PORT)
+		-e PYTHONPATH="/app/backend/src:/install/lib/python3.11/site-packages" \
+		$(IMAGE) uvicorn designdojo.main:app --host 0.0.0.0 --port $(PORT)
 
 web: serve ## Alias for 'serve'
 

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.llm.client import UniversalLLMClient, _normalize_usage
+from designdojo.llm.client import UniversalLLMClient, _normalize_usage
 
 
 def test_normalize_usage_openai_format():

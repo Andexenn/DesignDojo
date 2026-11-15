@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-from app.graph.analyst import analyst_node
-from app.graph.builder import process_turn
-from app.graph.moderator import ModeratorNode
-from app.loaders.problem_loader import ProblemLoader
-from app.models.state import InterviewState, RequirementsState
+from designdojo.graph.analyst import analyst_node
+from designdojo.graph.builder import process_turn
+from designdojo.graph.moderator import ModeratorNode
+from designdojo.loaders.problem_loader import ProblemLoader
+from designdojo.models.state import InterviewState, RequirementsState
 
 
 def test_dev_mod_001_wrong_stage_mention_deferred():

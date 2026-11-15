@@ -15,7 +15,10 @@ import uuid
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.abspath(os.path.join(SCRIPT_DIR, ".."))
 BACKEND_DIR = os.path.join(REPO_ROOT, "backend")
+BACKEND_SRC = os.path.join(REPO_ROOT, "backend", "src")
 
+if BACKEND_SRC not in sys.path:
+    sys.path.insert(0, BACKEND_SRC)
 if BACKEND_DIR not in sys.path:
     sys.path.insert(0, BACKEND_DIR)
 if REPO_ROOT not in sys.path:
@@ -29,11 +32,11 @@ for stream in (sys.stdin, sys.stdout, sys.stderr):
         except Exception:
             pass
 
-from app.core.sanitizer import sanitize_str  # noqa: E402
-from app.graph.builder import process_turn  # noqa: E402
-from app.graph.checkpointer import checkpointer  # noqa: E402
-from app.loaders.problem_loader import ProblemLoader  # noqa: E402
-from app.models.state import ChatMessage, InterviewState  # noqa: E402
+from designdojo.core.sanitizer import sanitize_str  # noqa: E402
+from designdojo.graph.builder import process_turn  # noqa: E402
+from designdojo.graph.checkpointer import checkpointer  # noqa: E402
+from designdojo.loaders.problem_loader import ProblemLoader  # noqa: E402
+from designdojo.models.state import ChatMessage, InterviewState  # noqa: E402
 
 # ANSI Color Codes for Terminal Dojo Aesthetic
 COLOR_RESET = "\033[0m"

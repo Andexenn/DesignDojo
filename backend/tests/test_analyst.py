@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import pytest
 
-from app.graph.analyst import analyst_node
-from app.loaders.problem_loader import ProblemLoader
-from app.models.state import InterviewState
+from designdojo.graph.analyst import analyst_node
+from designdojo.loaders.problem_loader import ProblemLoader
+from designdojo.models.state import InterviewState
 
 
 @pytest.fixture
