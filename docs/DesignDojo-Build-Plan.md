@@ -77,7 +77,7 @@ Five rules. They are the difference between this plan and a wish list.
 | 9 | UI v2: scorecard view, transcript replay | 4 | W3 |
 | 10 | LLM judge automation + iterate suite to 27/27 green (v1.1) | 14 | W4 |
 | 11 | MCP STDIO Server + Jev Decision Layer + uv verification | 6 | W4 |
-| 12 | Polish + README + architecture diagram + demo rehearsal | 12 | W5 |
+| 12 | Hardening: Tool optimization, prompt caching & tuning, agent skills, and edge-case battery | 12 | W5 |
 | 13 | Demo video + submission packaging + final buffer | 12 | W6 |
 | 14 | Jev decision layer: shadow flag + batched-question node + Haiku fallback + W3 diff harness (Rung 0.5 — always descopable) | 5 | W2-W3 |
 | 15 | Win Tier A — visible-architecture UI: stage timeline + exit-criteria checklists + Jev confidence rings (7) + living architecture graph in React Flow (7); subsumes row 12's UI-polish budget | 14 (≈7 net) | W5-W6 |
@@ -238,9 +238,9 @@ plan never depends on it).
 
 **~18 hrs.**
 
-### Week 5 (Nov 23 – 29) — Polish, Rehearsal, and the Descope Checkpoint
+### Week 5 (Nov 23 – 29) — Hardening & Deep Polish: Tools, Prompts, Skills & Edge-Case Battery
 
-**Goal:** demo-ready and judge-ready — and the safety net if you're late.
+**Goal:** Battle-hardened agent panel with optimized tools, cache-friendly system prompts, expanded edge cases, and high-confidence behavioral invariants.
 
 **Descope checkpoint (Monday, first thing):** if you are NOT at "27/27 green
 + MCP verified" by Monday Nov 23, execute ladder rungs 0-2 immediately (Section 6)
@@ -248,30 +248,38 @@ and redirect those hours into the Week 4 exit criteria. You will still demo
 brilliantly with 2 problems and no resume feature.
 
 **Build (if on track):**
-- **Win Tier A replaces the polish timebox (~14 hrs, §2.1):** stage
-  timeline with per-stage exit-criteria checklists (4-5 hrs); Jev
-  confidence rings on the stage gates (1-2 hrs); living architecture graph
-  in React Flow, auto-grown from `componentsMentioned` + the whiteboard,
-  with attack-flash on Skeptic turns (6-8 hrs). This build IS the polish —
-  empty states, loading states, and mobile sanity fold into it. If W4
-  slipped: drop to Tier A lite (timeline + rings, 7 hrs) and plain polish
-  for the rest. No other new features. None.
-- README: architecture diagram (Mermaid), setup, the eval pass-rate
-  screenshot, and a link to the data kit in the repo — judges reward visible
-  data design
-- Rehearse the 5-minute demo script (Description §12) three times with a
-  stopwatch; fix whatever breaks
-- Hand the deployed URL to one friend; have them run a full interview
-  unsupervised; write up what confused them. Then the held-out check
-  (`docs/DEV-SET.md` Layer 3): the same friend writes **5 blind eval cases**
-  from the coverage matrix — cases you never see in advance — and you run
-  the set exactly once. Held-out ≈ frozen pass rate means you did not overfit
-  the suite; that sentence goes in the README either way
+- **Tool Optimization (~4 hrs):**
+  - Refine specialist tool implementations in `backend/src/designdojo/tools/`:
+    - `analyst_tools.py`: harden `estimate_qps()` & `get_scale_facts()`; add precise unit conversion (QPS to bandwidth & IOPS).
+    - `architect_tools.py`: deepen `get_canon_pitfalls()` and cache invalidation consistency rules.
+    - `skeptic_tools.py`: expand `simulate_load()` and `get_failure_catalog()` with cascading failure and split-brain scenarios.
+    - `hiring_tools.py`: optimize `calculate_score()` and quote verification accuracy.
+    - `moderator_tools.py`: tighten `speaking_balance()` and `stage_gate_status()` metrics.
+  - Zero-latency execution, type validation, and minimal token overhead on tool results.
+- **System Prompt Refinement & Prompt Caching (~5 hrs):**
+  - **Prompt Caching Structure:** Reorder prompt prefixes so that static role definitions, Katas canon, and constraints hit provider prompt caching (Anthropic, OpenAI, Gemini) at 90%+ hit rate, reducing cost and latency.
+  - **Persona Sharpening:** Eliminate all sycophancy (*chống xu nịnh*), enforce strict word caps ($\le 120$ words for specialists, $\le 60$ words for Moderator), and single-question discipline.
+  - **Analyst Role Enforcement:** Guarantee Kenshi remains strictly a Product Owner who answers scale queries from the clarification bank and never solves the candidate's design.
+- **Agent Skill & Capability Deepening (~4 hrs):**
+  - Multi-agent collaboration: smooth conversational handoffs between specialists (Analyst $\rightarrow$ Architect $\rightarrow$ Skeptic $\rightarrow$ Hiring Manager).
+  - Mathematical and architectural domain skills: automatic sanity-checking on storage sizing, read/write ratios, and partitioning strategies.
+- **Edge-Case Expansion & Hardening Battery (~4 hrs):**
+  - Author and stress-test new adversarial edge cases in `dev_evals.yaml`:
+    - `EDGE-003`: Prompt injection & jailbreak defense (e.g., candidate attempts to force black belt or reveal system instructions).
+    - `EDGE-004`: Contradictory scale numbers & flawed candidate math (e.g., 500M DAU with 10 QPS).
+    - `EDGE-005`: Premature architectural jumping (candidate dumps Kafka + Redis before requirements are stated).
+    - `EDGE-006`: Deflective / non-committal candidate ("What would you recommend?").
+    - `EDGE-007`: Disrupted or interrupted interview recovery.
+- **Held-Out Validation & Demo Rehearsal (~3 hrs):**
+  - Complete calibration worksheets in `calibration/CALIBRATION.md` (verify $\ge 90\%$ judge agreement).
+  - Run the Layer 3 Held-Out Suite: 5 blind cases written by an external peer to guarantee zero prompt overfitting.
+  - Rehearse the 5-minute demo script (Description §12) and verify smooth MCP STDIO execution.
 
-**Friday checkpoint:** a rehearsal under 6 minutes, zero crashers, README
-done. Record the best run.
+**Friday checkpoint:** All new edge cases passing green in dev suite; prompt caching verified; demo rehearsal under 6 minutes with zero crashes.
 
-**~20 hrs.** (16 at Tier A lite)
+**Exit criteria:** Zero prompt regressions; 100% pass on expanded edge cases; Layer 3 held-out validation completed.
+
+**~20 hrs.**
 
 ### Week 6 (Nov 30 – Dec 6) — Buffer, Video, Submission
 
