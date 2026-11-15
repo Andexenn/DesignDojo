@@ -123,9 +123,10 @@ harness able to execute a fixture end-to-end.
   checkpointer wired now (it becomes resume for free in W3)
 - Moderator node on the cheap model with **structured output**:
   `{next_speaker, advance_stage, reason}` — routing as JSON, never prose
-- Requirements Analyst node: system prompt assembled from the url-shortener
-  config (seed requirements + `question_bank.requirements_analyst`)
-- Problem library loader reading `data/problems/`
+- Requirements Analyst node: product-owner prompt assembled from the
+  url-shortener config (`clarification_bank` + seed requirements — it answers
+  requirement questions, never interrogates)
+- Problem library loader reading `designdojo-data-kit/problems/` (or `data/problems/`)
 - Eval harness: load fixture from `data/fixtures/states.json` → send `user_says` → capture
   transcript → grade manually against the case's `should`/`should_not`
 - Deploy hello-worlds: Vercel frontend stub + Fly.io backend stub, **day one**
@@ -134,7 +135,8 @@ harness able to execute a fixture end-to-end.
 runs MOD-001 and REQ-001 (manual grading is fine).
 
 **Exit criteria:** Moderator refuses to answer technical questions itself;
-Analyst asks for numbers before anything else; harness executes a
+Analyst opens with the brief + invitation and answers requirement questions
+from the config (never interrogates); harness executes a
 fixture-loaded turn. Do not start Week 2 work without these.
 
 **~22 hrs.**
@@ -299,10 +301,10 @@ The only day-by-day schedule in the plan — after this, you re-plan weekly
 | Mon Oct 26 | 3 | **Ramp day for your weak side.** New to Next.js: do the Next.js + Tailwind tutorial, init shadcn/ui, deploy hello-world to Vercel. New to LangGraph: run the official quickstart graph, read the supervisor reference. Scaffold the monorepo, git init, `.env` handling. | ✅ **Done** (Monorepo scaffold, Next.js landing, Dockerfile, GitOps CD) |
 | Tue Oct 27 | 3 | FastAPI service: `/interview/start`, `/interview/turn`. Pydantic `InterviewState` models mirroring the TS interface. SQLite checkpointer wired (W3's resume is then free). | ✅ **Done** (Pydantic state schemas, SQLite checkpointer, core REST API, Ruff linter) |
 | Wed Oct 28 | 3 | Moderator node: cheap model, structured output `{next_speaker, advance_stage, reason}`. Dry-run routing against hardcoded states from `states.json`. Deploy backend hello-world to Fly.io **today**. | ✅ **Done** (`ModeratorNode`, stage gates, `@mention` override, fixture dry-run tests) |
-| Thu Oct 29 | 3 | Requirements Analyst node: prompt assembled from url-shortener config. Multi-provider BYOK adapter (Anthropic, OpenAI, Gemini, Groq, Ollama). Python package setup (`designdojo` via `pip`/`uv`). CLI loop (`designdojo interview`): type → route → respond. | ✅ **Done** (Analyst node, OpenRouter live integration, multi-provider client, CLI sparring loop, 15 unit tests) |
+| Thu Oct 29 | 3 | Requirements Analyst node: product-owner prompt assembled from url-shortener config (`clarification_bank`). Problem library loader. CLI loop: type → route → respond. | ✅ **Done** (Analyst node as Product Owner, OpenRouter live integration, multi-provider client, CLI sparring loop, 15 unit tests) |
 | Fri Oct 30 | 2 | **Checkpoint #1:** end-to-end CLI interview on URL Shortener via `designdojo interview` with chosen provider. Record the 60-second capture. Stop early if it works. | ✅ **Done (Checkpoint #1 Verified)** |
 | Sat Oct 31 | 5 | Eval harness: load fixture → send `user_says` → capture transcript → grade manually against `should`/`should_not`. Get MOD-001 and REQ-001 executing. | ✅ **Done (Eval Harness Automated & Executed)** |
-| Sun Nov 1 | 3 | Fix what the harness exposed (addressed Socratic block patterns, lastSpeaker state diffing, and modularized FastAPI architecture). **Sunday re-plan** (Section 5) & Week 1 Sign-Off. | ✅ **Done (Sunday Re-Plan & Week 1 Signed Off)** |
+| Sun Nov 1 | 3 | Fix what the harness exposed (expect: Analyst interrogates instead of answering as product owner; Moderator answers technical questions). **Sunday re-plan** (Section 5) & Week 1 Sign-Off. | ✅ **Done (Sunday Re-Plan & Week 1 Signed Off)** |
 
 Week 1 total: **22 hrs.**
 
@@ -323,7 +325,7 @@ Every Sunday night, overwrite next week's forecast using this template:
 
 1. **What shipped vs. the exit criteria?**
    - **Criterion 1 (Moderator discipline):** Moderator strictly routes, protects stage gates, and refuses direct technical answers (`MOD-001..004`, `EDGE-002` verified green).
-   - **Criterion 2 (Analyst discipline):** Requirements Analyst enforces Socratic inquiry, demands numbers before storage talk, blocks premature architecture leaps, and rejects sycophancy (`REQ-001..003` verified green).
+   - **Criterion 2 (Analyst discipline):** Requirements Analyst acts strictly as Product Owner (opens with brief + invitation, answers scale/scope questions from config `clarification_bank`, never interrogates, deflects tech/design questions; `REQ-001..003` verified green).
    - **Criterion 3 (Harness execution):** Automated harness (`scripts/run_evals.py`) executes fixture-loaded turns from `data/fixtures/states.json` with 5-signal contract (`ROUTE`, `STAGE`, `TEXT`, `COUNTER`, `EVIDENCE`); 8/8 Week 1 cases pass. Checkpoint #1 verified via `scripts/run_checkpoint_1.py`.
    - **Bonus engineering delivered:** Full FastAPI clean architecture refactoring (`api/v1/`, `services/`, `core/dependencies.py`), zero-config CLI package (`designdojo`), multi-provider BYOK adapter, SQLite state & traces DB, 54 unit tests passing in ~1.0s, 0 Ruff errors.
 

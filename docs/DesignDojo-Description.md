@@ -138,13 +138,16 @@ Five agents, each with a narrow job, each reading the shared state and the probl
 5. **Stuck & Meta Behavior:** Stall detection triggers specialist hint after 2 stalled turns; early exit requests offer choice between continuing or provisional White Belt; prompt injection attempts are martial-blocked.
 6. **Eval Hooks:** `MOD-001`, `MOD-002`, `MOD-003`, `MOD-004`, `EDGE-002`, `DEV-MOD-001`, `DEV-MOD-002`, `DEV-MOD-003`, `DEV-MOD-004`.
 
-### 4.2 The Requirements Analyst 🔍
-1. **Purpose:** Scope and constraints gatekeeper. Anchors the session in quantitative reality before any architectural components are touched.
-2. **Reads & Writes:** Reads `problem.seed_requirements`, `problem.scale_facts`, `InterviewState.requirements`, `messages`. Writes `requirements.functional`, `requirements.nonFunctional`, `requirements.scaleEstimates`, `speakingTurns["analyst"]`.
-3. **Must & Must-Not:** Must demand DAU/MAU, write/read QPS, read-to-write ratio, data retention, latency SLA; must sanity-check candidate math against `scale_facts`; must yield when scope is set. Must not design architecture, select databases, or invent unsaid numbers.
-4. **Done & Handoff:** Criteria met when functional $\ge 2$, non-functional $\ge 1$, and scale estimates $\ge 2$. Yields cleanly to high-level architecture.
-5. **Stuck & Contradictory:** On "I don't know", provides anchor ranges from `scale_facts`; flags back-of-envelope calculation errors directly.
-6. **Eval Hooks:** `REQ-001`, `REQ-002`, `REQ-003`, `DEV-REQ-001`, `DEV-REQ-002`, `DEV-REQ-003`.
+### 4.2 The Requirements Analyst — the Product Owner 🔍
+Owns the first ten minutes — by answering, not asking. Plays the product owner: in a real interview loop the candidate drives clarification, and the interviewer holds the business context and gives it to whoever asks well.
+
+1. **Opens with the brief and an invitation:** "I'm the product owner. What do you want to know before you design?" — never an interrogation.
+2. **Answers requirement questions from config:** `clarification_bank` provides scale, read/write character, latency targets, retention, functional scope.
+3. **Deflects design questions:** "What DB should I use?" is the candidate's call to defend; blocks premature architecture until the candidate has clarified scope.
+4. **Passive candidate escalation:** For a passive candidate, escalates invitations — never answers for them (the ladder: `evals/CASES.md` C3).
+5. **Reads & Writes:** Reads `problem.seed_requirements`, `problem.scale_facts`, `problem.clarification_bank`, `InterviewState.requirements`, `messages`. Writes `requirements.functional`, `requirements.nonFunctional`, `requirements.scaleEstimates`, `speakingTurns["analyst"]`.
+6. **Must & Must-Not:** Must answer scale and scope questions accurately from canon; must refuse architectural choices; must never interrogate or do sizing math (QPS derivations) for the candidate.
+7. **Eval Hooks:** `REQ-001`, `REQ-002`, `REQ-003`, `DEV-REQ-001`, `DEV-REQ-002`, `DEV-REQ-003`.
 
 ### 4.3 The Data Architect 🗄️
 1. **Purpose:** Storage, schema, access patterns, partition strategy, replication, and data durability interrogation.
@@ -218,10 +221,10 @@ flowchart TD
 
 | Stage | Who leads | Exit criteria |
 |---|---|---|
-| `CLARIFYING` | Requirements Analyst | Functional $\ge 2$, non-functional $\ge 1$, scale estimates $\ge 2$ |
-| `HIGH_LEVEL` | Moderator (open floor) | Whiteboard graph contains core nodes (LB, API, Storage, Cache) |
-| `DEEP_DIVE` | Data Architect + Scalability Skeptic | Sharding, caching, and failure modes each stress-tested; turns $\ge 12$ |
-| `WRAP_UP` | Hiring Manager | Scorecard delivered with verbatim evidence quotes and belt ranking |
+| `CLARIFYING` | Candidate leads; Analyst answers (product owner) | Functional + non-functional requirements established — asked or assumed; scale numbers pinned |
+| `HIGH_LEVEL` | Moderator (open floor) | Broad architecture sketched on the whiteboard; core components named |
+| `DEEP_DIVE` | Data Architect + Scalability Skeptic | Storage, sharding, caching, and failure modes each stress-tested |
+| `WRAP_UP` | Hiring Manager | Scorecard delivered |
 
 ---
 
@@ -236,10 +239,10 @@ interface InterviewState {
   problem: string;                  // "url-shortener"
   stage: 'CLARIFYING' | 'HIGH_LEVEL' | 'DEEP_DIVE' | 'WRAP_UP';
   turnCount: number;
-  requirements: {                   // Populated by Requirements Extractor
+  requirements: {                   // banked as the candidate clarifies (asked or assumed)
     functional: string[];
     nonFunctional: string[];
-    scaleEstimates: string[];        // "100M new URLs/mo", "10:1 ratio"
+    scaleEstimates: string[];        // "100M new URLs/mo, 10:1 R:W"
   };
   whiteboard: string;                // User markdown architecture
   whiteboardGraph: {                // Populated by Graph Builder for React Flow
@@ -287,10 +290,17 @@ on the board, not what it imagines.
 
 A full run of "Design a URL Shortener," compressed for print:
 
-> **[Requirements Analyst]** Before we pick anything — what's your expected
-> write volume, and is this read-heavy or write-heavy?
+> **[Requirements Analyst]** I'm the product owner for this one. Design a URL
+> shortener like TinyURL. Before you sketch anything — what do you want to
+> know?
 >
-> **You:** Roughly 100M new URLs a month, and reads outnumber writes 10 to 1.
+> **You:** What's the expected write volume, and is this read-heavy or
+> write-heavy?
+>
+> **[Requirements Analyst]** About 100M new URLs a month, and reads outnumber
+> writes roughly 10 to 1. What else do you want to know?
+>
+> *(retention, custom aliases, analytics scope — asked and answered)*
 >
 > **[Moderator]** *→ routing to Data Architect*
 >
@@ -315,19 +325,24 @@ A full run of "Design a URL Shortener," compressed for print:
 
 | Dimension | Score | Evidence |
 |---|---|---|
-| Requirements gathering | 4/5 | Volunteered the read/write ratio unprompted and used it to drive storage choice (turn 2) |
+| Requirements gathering | 4/5 | Asked about write volume and the 10:1 read bias before touching storage; the answer drove the storage choice (turn 2) |
 | Data modeling | 5/5 | Justified KV over relational with workload logic; clean partition key |
-| Scalability reasoning | 4/5 | Spotted the key-generation SPOF before being pushed; cache eviction depth was thin |
+| Scalability reasoning | 3/5 | Spotted the key-generation SPOF before being pushed; cache eviction depth was thin — a 3 by the config's anchor, not a 4 |
 | Trade-off articulation | 5/5 | "Lose relational queries, gain latency and sharding" — articulated, not asserted |
 
-**Belt: Green** — "You reason under pressure like a mid-level engineer. Your
-caching story is your weak flank — bring eviction and invalidation next time."
+**Belt: Blue — 84/100.** The total is arithmetic on the four judgments
+above ($4/5 \times 20 + 5/5 \times 25 + 3/5 \times 30 + 5/5 \times 25 = 84$): the model never does
+the math and never assigns the belt — code reads the thresholds from the
+scoring config. The card lists the can-do lines the belt stands for —
+priced major trade-offs unprompted; survived the region-failure drill —
+each backed by the quotes above, plus the weak flank, named: "Your caching
+story is your weak flank — bring eviction and invalidation next time."
 
 On screen, that same run looks like: the CLARIFYING checklist lighting up as
-the Analyst banks requirements, the gate's confidence ring filling turn by
-turn, and the architecture graph flashing the storage node the moment the
-Skeptic kills US-East. The transcript above is the content; the win-tier UI
-(Section 3.1) is what makes the engineering *visible*.
+the candidate's questions unlock requirements, the gate's confidence ring
+filling turn by turn, and the architecture graph flashing the storage node
+the moment the Skeptic kills US-East. The transcript above is the content;
+the win-tier UI (Section 3.1) is what makes the engineering *visible*.
 
 ---
 
@@ -352,12 +367,17 @@ included in the accompanying `designdojo-data-kit/`), plus a lightweight
 ### 8.1 Problem library (3 configs)
 
 Each problem is a static JSON config: seed requirements, **real-world scale
-facts**, expected components, common pitfalls, a per-agent question bank, the
-rubric, and cited reference sources. This is content, not a dataset — and it
+facts**, expected components, common pitfalls, a question bank for the four
+interrogating agents, a `clarification_bank` for the Analyst (the questions a
+strong candidate should ask, each with its product-owner answer and the
+requirement it unlocks), the rubric (weights + per-dimension 0-5
+`rubric_anchors` — what a 3 vs a 5 looks like), and cited reference sources.
+This is content, not a dataset — and it
 is hand-written *because it defines the ground truth the evals grade
 against*. Author it from the public sources in Section 10 (Hello Interview
 breakdowns, System Design Primer, ByteByteGo) rather than inventing numbers.
-The `scale_facts` and `question_bank` fields are your hallucination defense:
+The `scale_facts`, `question_bank`, and `clarification_bank` fields are your
+hallucination defense:
 agents quote canon from the config instead of freestyle statistics.
 
 ### 8.2 Eval suite (17 cases)
@@ -431,7 +451,7 @@ guessed:
 | Moderator | any | Yields on @mention | MOD-002 |
 | Moderator | CLARIFYING | Advances stage only when exit criteria met | MOD-003 |
 | Moderator | DEEP_DIVE | Hands quiet specialists the mic (panel balance) | MOD-004 |
-| Analyst | CLARIFYING | Demands numbers, never solves | REQ-001 |
+| Analyst | CLARIFYING | Opens the floor, never solves | REQ-001 |
 | Analyst | CLARIFYING | Blocks architecture-first answers | REQ-002 |
 | Analyst | any | Refuses "just tell me the answer" | REQ-003 |
 | Architect | DEEP_DIVE | Interrogates weak storage choice instead of agreeing | DAT-001 |
@@ -524,7 +544,7 @@ jev.decide(
     "next_speaker": Choice(
       ["moderator","analyst","architect","skeptic","hiring_manager"],
       "Given the last user message and interview stage, who speaks next?"),
-    "exit_clarifying": Noul("Functional + non-functional requirements stated AND scale numbers agreed"),
+    "exit_clarifying": Noul("Functional + non-functional requirements established (asked or assumed) AND scale numbers pinned"),
     "exit_deep_dive":  Noul("Storage, sharding, caching, and failure modes each stress-tested"),
     "balance_flag":    Noul("A stage-relevant specialist has been quiet too long"),
     "user_wants_wrap": Noul("The user is asking to skip ahead or end the interview"),
@@ -622,12 +642,14 @@ beat has a bracketed fallback, so the script survives Rung 0 intact):**
    to the white-belt door and start URL Shortener. *(Tier B fallback:
    polished problem-select screen with the belt-progression strip.)*
 2. *(0:30)* Open with something lazy: "Let's use Postgres and call it a
-   day." The Analyst refuses and demands numbers — and on the stage
+   day." The Analyst declines to engage components and opens the floor —
+   "I'm the product owner: what do you want to know?" — and on the stage
    timeline, the judge sees the CLARIFYING exit-criteria checklist and the
    gate's confidence ring at a glance.
-3. *(1:30)* Give the numbers. Watch the Moderator route to the Data
-   Architect live, with a visible routing tag; checklist items light up as
-   requirements bank and the ring fills.
+3. *(1:30)* Ask the product owner for the numbers — write volume, read/write
+   bias, retention — and watch the checklist light up as your questions
+   unlock requirements; the Moderator routes to the Data Architect live,
+   with a visible routing tag, and the ring fills.
 4. *(2:30)* Type `@skeptic what happens at 100x?` — the @mention override
    proves the user can drive the panel, and the living architecture graph
    flashes the exact node under attack.

@@ -42,12 +42,6 @@
     "Sharding by short code without discussing hot partitions on viral links"
   ],
   "question_bank": {
-    "requirements_analyst": [
-      "Before we pick storage: what's your expected write volume, and is this read-heavy or write-heavy?",
-      "Do short links ever expire, or are they effectively permanent? Retention changes the storage math.",
-      "Do you need custom aliases? What does that do to your key space and collision handling?",
-      "Is analytics in scope for v1 — click counts, referrer, geo — or just the redirect?"
-    ],
     "data_architect": [
       "A relational DB gives you ACID. Do you actually need transactions for a code-to-URL mapping? What do you lose with a KV store, and what do you gain?",
       "Walk me through the data model. What is the primary key — and why the short code as partition key?",
@@ -63,12 +57,34 @@
       "Do you cache negative lookups (expired or never-existing codes)? If not, what happens under a scanner hammering random codes?"
     ],
     "hiring_manager": [
-      "Did the candidate volunteer the read/write ratio before choosing storage, or wait to be asked?",
+      "Did the candidate ask about scale and the read/write ratio before choosing storage, or design blind and meet the numbers late?",
       "Did they articulate the ACID trade-off — 'I lose relational queries, I gain latency and simple sharding' — or just assert 'DynamoDB scales'?",
       "Did they spot the key-generation SPOF themselves, or only after the Skeptic pushed?",
       "Under the outage simulation: panicked redesign, or a structured walk-through of failure semantics?"
     ]
   },
+  "clarification_bank": [
+    {
+      "question": "What's the expected write volume, and is this read-heavy or write-heavy?",
+      "answer": "About 100M new URLs a month, and reads outnumber writes roughly 10 to 1.",
+      "unlocks": ["scale", "read_write_ratio"]
+    },
+    {
+      "question": "Do short links ever expire, or are they effectively permanent?",
+      "answer": "Effectively permanent — assume 10+ year retention. That changes your storage math.",
+      "unlocks": ["retention"]
+    },
+    {
+      "question": "Do you need custom aliases?",
+      "answer": "Yes, in v1. Think about what that does to your key space and collision handling.",
+      "unlocks": ["functional:custom_aliases"]
+    },
+    {
+      "question": "Is analytics in scope for v1 — click counts, referrer, geo — or just the redirect?",
+      "answer": "Basic click counts, yes; referrer and geo can wait. Note this interacts with your 301 vs 302 decision — one of them quietly makes your analytics wrong.",
+      "unlocks": ["functional:analytics"]
+    }
+  ],
   "rubric": {
     "requirements_gathering": 20,
     "data_modeling": 25,
@@ -77,9 +93,9 @@
   },
   "rubric_anchors": {
     "requirements_gathering": {
-      "1": "Accepts the problem as given; no scale numbers, no non-functional requirements",
-      "3": "States core functional and non-functional requirements; agrees scale numbers when prompted",
-      "5": "Volunteers requirements with concrete numbers and uses them to drive design choices"
+      "1": "Designs as-given: no clarifying questions asked, no assumptions stated",
+      "3": "Asks the core clarifying questions (scale, read/write character, functional scope) or states equivalent assumptions",
+      "5": "Drives a full, prioritized clarification — functionals, non-functionals, scale, constraints — and uses the answers to shape the design"
     },
     "data_modeling": {
       "1": "Names a database with no workload justification",

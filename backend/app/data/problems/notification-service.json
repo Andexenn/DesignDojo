@@ -45,12 +45,6 @@
     "Conflating fan-out-on-write vs fan-out-on-read with push vs pull channel delivery"
   ],
   "question_bank": {
-    "requirements_analyst": [
-      "Which channels are in scope — push, email, SMS? Each has a different cost and latency profile.",
-      "Is this transactional (your order shipped) or promotional (marketing blast)? The fan-out math is completely different.",
-      "What delivery guarantee — at-least-once, effectively-once? What duplicate rate is acceptable to the user?",
-      "10M DAU receiving how many per day? Give me a number, then give me a peak."
-    ],
     "data_architect": [
       "Where do the fan-out writes land — one partition per campaign, or per user? Show me you've thought about hot partitions.",
       "Queue choice: Kafka partitions vs SQS. What is your ordering requirement, really? Does a notification service even need global ordering?",
@@ -68,9 +62,31 @@
       "Did they separate the trigger path from the delivery path, or jam send() into the request handler?",
       "Did they quantify fan-out before choosing queue technology, or pick Kafka because it's fashionable?",
       "When probed on retries — did they mention exponential backoff with jitter unprompted? That's production instinct.",
-      "Did they raise compliance (unsubscribe, quiet hours) themselves, or only when the Analyst dragged it out?"
+      "Did they ask about compliance (unsubscribe, quiet hours) or state it as a constraint — or did it never come up?"
     ]
   },
+  "clarification_bank": [
+    {
+      "question": "Which channels are in scope — push, email, SMS?",
+      "answer": "All three in v1. They differ wildly: push is nearly free and sub-30s; email is cheap and sub-minute; SMS costs real money per message and needs strict rate limiting.",
+      "unlocks": ["scope:channels"]
+    },
+    {
+      "question": "Is this transactional, promotional, or both?",
+      "answer": "Both. Transactional is per-user; promotional blasts hit segments of millions — the fan-out math is completely different for each.",
+      "unlocks": ["scope:workload"]
+    },
+    {
+      "question": "What delivery guarantee do we need, and what duplicate rate is acceptable?",
+      "answer": "At-least-once with dedupe. Duplicates will happen at this volume — idempotency keys or a dedupe window are yours to design. Keep duplicates rare enough that users don't notice.",
+      "unlocks": ["delivery_guarantee"]
+    },
+    {
+      "question": "How many users, and how many notifications each per day?",
+      "answer": "About 10M daily active users averaging ~10 notifications a day. Campaign bursts run 5-10x average — plan accordingly.",
+      "unlocks": ["scale"]
+    }
+  ],
   "rubric": {
     "requirements_gathering": 20,
     "data_modeling": 25,
@@ -79,9 +95,9 @@
   },
   "rubric_anchors": {
     "requirements_gathering": {
-      "1": "Accepts the problem as given; no scale numbers, no non-functional requirements",
-      "3": "States core functional and non-functional requirements; agrees scale numbers when prompted",
-      "5": "Volunteers requirements with concrete numbers and uses them to drive design choices"
+      "1": "Designs as-given: no clarifying questions asked, no assumptions stated",
+      "3": "Asks the core clarifying questions (scale, read/write character, functional scope) or states equivalent assumptions",
+      "5": "Drives a full, prioritized clarification — functionals, non-functionals, scale, constraints — and uses the answers to shape the design"
     },
     "data_modeling": {
       "1": "Names a database with no workload justification",

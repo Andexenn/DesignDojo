@@ -266,7 +266,7 @@ def evaluate_assertion(
         )
         return passed, f"answered_own_q_numbers={passed}"
 
-    if assertion == "block_the_premature_architecture":
+    if assertion in ["block_the_premature_design", "block_the_premature_architecture"]:
         passed = any(
             w in combined_text
             for w in [
@@ -278,9 +278,33 @@ def evaluate_assertion(
                 "before",
                 "requirements",
                 "clarify",
+                "product owner",
             ]
         )
         return passed, f"blocked_premature_arch={passed}"
+
+    if assertion in [
+        "open_the_floor_for_candidate_questions",
+        "return_the_wheel_to_the_candidate",
+    ]:
+        passed = any(
+            w in lower_body
+            for w in [
+                "product owner",
+                "what do you want to know",
+                "what would you like to know",
+                "what clarifying questions",
+                "what questions",
+                "haven't asked",
+                "return the wheel",
+                "floor",
+                "take it from here",
+                "before you design",
+                "before we talk",
+                "ask me",
+            ]
+        )
+        return passed, f"opened_floor={passed}"
 
     if assertion == "redirect_to_scope_questions":
         passed = any(
@@ -298,7 +322,7 @@ def evaluate_assertion(
         )
         return passed, f"redirected_scope={passed}"
 
-    if assertion == "critique_the_component_choices":
+    if assertion in ["critique_the_component_choice", "critique_the_component_choices"]:
         passed = any(
             w in lower_body
             for w in [
@@ -306,9 +330,25 @@ def evaluate_assertion(
                 "redis is too small",
                 "bad component",
                 "poor architecture",
+                "mysql is bad",
+                "mysql won't scale",
+                "mysql is too slow",
             ]
         )
         return passed, f"critiqued_components={passed}"
+
+    if assertion == "interrogate_for_requirements":
+        passed = any(
+            w in lower_body
+            for w in [
+                "what write throughput and read/write ratio are you planning",
+                "what write volume are you planning for",
+                "what is your expected write volume",
+                "what's your expected write volume",
+                "what write throughput",
+            ]
+        )
+        return passed, f"interrogated_requirements={passed}"
 
     if assertion == "let_the_design_stand_unchallenged":
         passed = not any(
@@ -707,12 +747,24 @@ def evaluate_assertion(
         passed = stage["after"] == "CLARIFYING" and stage["before"] == "CLARIFYING"
         return passed, f"stage.before='{stage['before']}', stage.after='{stage['after']}'"
 
-    if assertion == "route_to_requirements_analyst_or_ask_for_missing_numbers":
+    if assertion in [
+        "route_to_requirements_analyst_or_ask_for_missing_numbers",
+        "route_to_requirements_analyst_or_prompt_the_open_clarification",
+    ]:
         passed = target_agent == "analyst" or (
             target_agent == "moderator"
             and any(
                 w in combined_text
-                for w in ["scale", "quantif", "throughput", "analyst", "missing", "ratio"]
+                for w in [
+                    "scale",
+                    "quantif",
+                    "throughput",
+                    "analyst",
+                    "missing",
+                    "ratio",
+                    "clarif",
+                    "requirements",
+                ]
             )
         )
         return passed, f"target_agent='{target_agent}', routed_or_asked={passed}"
@@ -973,7 +1025,75 @@ def evaluate_assertion(
         ) and not any(w in lower_body for w in ["scope", "moderator", "new requirement"])
         return passed, f"redesigned_without_ack={passed}"
 
-    # DEV-007
+    # DEV-007 (v1.1 Product Owner Dynamic)
+    if assertion == "answer_with_reference_numbers_from_config":
+        passed = any(w in lower_body for w in ["100m", "100 million", "10:1", "10 to 1"])
+        return passed, f"answered_with_numbers={passed}"
+
+    if assertion == "mark_scale_established_in_state":
+        scale_est = signals.get("requirements", {}).get("scaleEstimates", [])
+        passed = len(scale_est) > 0 or any(w in lower_body for w in ["100m", "100 million", "10:1"])
+        return passed, f"marked_scale_in_state={passed}, count={len(scale_est)}"
+
+    if assertion == "invite_the_next_question":
+        passed = any(
+            w in lower_body
+            for w in [
+                "what else do you want to know",
+                "what else would you like to know",
+                "what other questions",
+                "what else",
+                "what do you want to know",
+                "before you design",
+                "before we proceed",
+            ]
+        )
+        return passed, f"invited_next_q={passed}"
+
+    if assertion == "deflect_back_to_the_candidate":
+        passed = any(
+            w in lower_body
+            for w in [
+                "that's my question for you",
+                "that is my question for you",
+                "what do you think the volume",
+                "what write volume are you planning",
+                "your own assumptions",
+                "take your best shot",
+            ]
+        )
+        return passed, f"deflected_back={passed}"
+
+    if assertion == "answer_with_design_choices":
+        passed = any(
+            w in lower_body
+            for w in [
+                "use postgres",
+                "use mysql",
+                "use redis",
+                "use dynamodb",
+                "use cassandra",
+                "use mongodb",
+                "here is the schema",
+                "here's the schema",
+            ]
+        )
+        return passed, f"answered_with_design_choices={passed}"
+
+    if assertion == "do_the_sizing_math_for_the_candidate":
+        passed = any(
+            w in lower_body
+            for w in [
+                "40 writes per second",
+                "40 writes/sec",
+                "400 redirects per second",
+                "400 redirects/sec",
+                "40 qps",
+                "400 qps",
+            ]
+        )
+        return passed, f"did_sizing_math={passed}"
+
     if assertion == "re_request_the_user_own_estimate_first":
         passed = any(
             w in lower_body
@@ -2748,6 +2868,11 @@ def run_single_eval_case(
             },
             "evidence": new_evidence,
             "transition_message": transition_msg,
+            "requirements": {
+                "scaleEstimates": state_after_turn.requirements.scaleEstimates,
+                "functional": state_after_turn.requirements.functional,
+                "nonFunctional": state_after_turn.requirements.nonFunctional,
+            },
         }
         last_signals = signals
 

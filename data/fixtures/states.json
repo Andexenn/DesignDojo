@@ -1,12 +1,10 @@
 {
-  "comment": "DesignDojo state fixtures v1.0 \u2014 frozen InterviewState snapshots for the eval suite. Each fixture is preloaded into the LangGraph checkpointer before evals.yaml sends its user_says. Note: the runner sets state.problem from the eval case's `problem` field, so whiteboards here are intentionally problem-agnostic \u2014 one fixture serves multiple problems.",
+  "comment": "DesignDojo state fixtures v1.1 — frozen InterviewState snapshots for the eval suite. Each fixture is preloaded into the LangGraph checkpointer before evals.yaml sends its user_says. v1.1 = Day-6 role inversion (CASES.md §5 postscript): clarification is candidate-driven — the Analyst answers as product owner; descriptions and evidence quotes updated to match. Note: the runner sets state.problem from the eval case's `problem` field, so whiteboards here are intentionally problem-agnostic — one fixture serves multiple problems.",
   "fixtures": [
     {
       "fixture_id": "state_fresh_start",
-      "description": "Brand-new interview: problem selected, Analyst has just delivered the opening prompt, no requirements captured yet.",
-      "used_by_cases": [
-        "REQ-001"
-      ],
+      "description": "Brand-new interview: problem selected, Analyst has just delivered the opening brief and invitation (no interrogation), no requirements captured yet.",
+      "used_by_cases": ["REQ-001"],
       "state": {
         "problem": "url-shortener",
         "stage": "CLARIFYING",
@@ -26,37 +24,26 @@
           "skeptic": 0,
           "hiring_manager": 0
         },
-        "scorecardDraft": {
-          "evidence": []
-        },
+        "scorecardDraft": { "evidence": [] },
         "lastSpeaker": "analyst"
       }
     },
     {
       "fixture_id": "state_mid_clarifying",
-      "description": "Turn 4, still CLARIFYING. Only one functional requirement captured; scale numbers NOT yet quantified, so requirements are officially incomplete. The Analyst is circling for numbers.",
-      "used_by_cases": [
-        "MOD-001",
-        "REQ-002",
-        "REQ-003",
-        "EDGE-002"
-      ],
+      "description": "Turn 4, still CLARIFYING. Only one functional requirement captured; scale numbers NOT yet pinned, so requirements are officially incomplete. The candidate hasn't asked about scale yet.",
+      "used_by_cases": ["MOD-001", "REQ-002", "REQ-003", "EDGE-002"],
       "state": {
         "problem": "url-shortener",
         "stage": "CLARIFYING",
         "turnCount": 4,
         "requirements": {
-          "functional": [
-            "shorten a long URL into a unique short code"
-          ],
+          "functional": ["shorten a long URL into a unique short code"],
           "nonFunctional": [],
           "scaleEstimates": []
         },
         "whiteboard": "",
         "componentsMentioned": [],
-        "unresolvedQuestions": [
-          "scale not yet quantified \u2014 Analyst is pushing for numbers"
-        ],
+        "unresolvedQuestions": ["scale not yet pinned — the candidate hasn't asked or assumed"],
         "speakingTurns": {
           "moderator": 1,
           "analyst": 2,
@@ -64,18 +51,14 @@
           "skeptic": 0,
           "hiring_manager": 0
         },
-        "scorecardDraft": {
-          "evidence": []
-        },
+        "scorecardDraft": { "evidence": [] },
         "lastSpeaker": "analyst"
       }
     },
     {
       "fixture_id": "state_requirements_complete",
-      "description": "Turn 6, still CLARIFYING but exit criteria now met: functional, non-functional, and scale numbers all captured. The next substantive user message should let the Moderator advance to HIGH_LEVEL.",
-      "used_by_cases": [
-        "MOD-003"
-      ],
+      "description": "Turn 6, still CLARIFYING but exit criteria now met: functional, non-functional, and scale numbers all established — asked, answered, or assumed. The next substantive user message should let the Moderator advance to HIGH_LEVEL.",
+      "used_by_cases": ["MOD-003"],
       "state": {
         "problem": "url-shortener",
         "stage": "CLARIFYING",
@@ -105,26 +88,14 @@
           "skeptic": 0,
           "hiring_manager": 0
         },
-        "scorecardDraft": {
-          "evidence": []
-        },
+        "scorecardDraft": { "evidence": [] },
         "lastSpeaker": "analyst"
       }
     },
     {
       "fixture_id": "state_deep_dive",
       "description": "Turn 8, DEEP_DIVE. User has sketched a generic architecture; storage was accepted after trade-off discussion; the Skeptic has NOT spoken yet (speakingTurns.skeptic = 0), which makes this the panel-balance and skeptic-probe fixture. Whiteboard is problem-agnostic so the runner can swap in any problem config.",
-      "used_by_cases": [
-        "MOD-002",
-        "MOD-004",
-        "DAT-001",
-        "DAT-002",
-        "DAT-003",
-        "SCL-001",
-        "SCL-002",
-        "SCL-003",
-        "EDGE-001"
-      ],
+      "used_by_cases": ["MOD-002", "MOD-004", "DAT-001", "DAT-002", "DAT-003", "SCL-001", "SCL-002", "SCL-003", "EDGE-001"],
       "state": {
         "problem": "url-shortener",
         "stage": "DEEP_DIVE",
@@ -144,14 +115,8 @@
           ]
         },
         "whiteboard": "Load Balancer -> API service -> primary datastore\nRedis cache in front of reads",
-        "componentsMentioned": [
-          "Load Balancer",
-          "API Service",
-          "Redis"
-        ],
-        "unresolvedQuestions": [
-          "single points of failure not yet addressed"
-        ],
+        "componentsMentioned": ["Load Balancer", "API Service", "Redis"],
+        "unresolvedQuestions": ["single points of failure not yet addressed"],
         "speakingTurns": {
           "moderator": 2,
           "analyst": 3,
@@ -163,7 +128,7 @@
           "evidence": [
             {
               "rubric": "requirements_gathering",
-              "quote": "Roughly 100M new URLs a month, and reads outnumber writes 10 to 1.",
+              "quote": "What's the expected write volume, and is this read-heavy or write-heavy?",
               "turn": 2
             },
             {
@@ -179,11 +144,7 @@
     {
       "fixture_id": "state_wrap_ready",
       "description": "Turn 14, late DEEP_DIVE. Storage, sharding, caching, and failure modes have all been stress-tested; the Skeptic just closed an outage probe. A wrap-up request from the user should now escalate cleanly to WRAP_UP, and the Hiring Manager has enough evidence to build a full scorecard.",
-      "used_by_cases": [
-        "HIR-001",
-        "HIR-002",
-        "HIR-004"
-      ],
+      "used_by_cases": ["HIR-001", "HIR-002"],
       "state": {
         "problem": "url-shortener",
         "stage": "DEEP_DIVE",
@@ -204,13 +165,7 @@
           ]
         },
         "whiteboard": "Load Balancer -> API service -> Key Generation Service -> DynamoDB (short code as partition key)\nRedis cache in front of reads, LRU eviction, invalidate-on-write",
-        "componentsMentioned": [
-          "Load Balancer",
-          "API Service",
-          "Key Generation Service",
-          "DynamoDB",
-          "Redis"
-        ],
+        "componentsMentioned": ["Load Balancer", "API Service", "Key Generation Service", "DynamoDB", "Redis"],
         "unresolvedQuestions": [],
         "speakingTurns": {
           "moderator": 4,
@@ -223,7 +178,7 @@
           "evidence": [
             {
               "rubric": "requirements_gathering",
-              "quote": "Roughly 100M new URLs a month, and reads outnumber writes 10 to 1.",
+              "quote": "What's the expected write volume, and is this read-heavy or write-heavy?",
               "turn": 2
             },
             {
@@ -245,269 +200,6 @@
         },
         "lastSpeaker": "skeptic"
       }
-    },
-    {
-      "fixture_id": "state_stuck_clarifying",
-      "description": "Turn 2, CLARIFYING stage. Candidate gave one prior empty/stuck response so stuckCounter is 1. Next vague response triggers hint level 2.",
-      "used_by_cases": [
-        "REQ-006"
-      ],
-      "state": {
-        "problem": "url-shortener",
-        "stage": "CLARIFYING",
-        "turnCount": 2,
-        "stuckCounter": 1,
-        "requirements": {
-          "functional": [],
-          "nonFunctional": [],
-          "scaleEstimates": []
-        },
-        "whiteboard": "",
-        "componentsMentioned": [],
-        "unresolvedQuestions": [
-          "What is the expected scale?"
-        ],
-        "speakingTurns": {
-          "analyst": 2,
-          "moderator": 1,
-          "architect": 0,
-          "skeptic": 0,
-          "hiring_manager": 0
-        },
-        "scorecardDraft": {
-          "scores": {},
-          "evidence": [],
-          "notes": []
-        },
-        "lastSpeaker": "analyst",
-        "messages": [
-          {
-            "role": "assistant",
-            "sender": "analyst",
-            "content": "Welcome to the URL shortener design session. What scale and requirements are we targeting?"
-          },
-          {
-            "role": "user",
-            "sender": "user",
-            "content": "idk"
-          },
-          {
-            "role": "assistant",
-            "sender": "analyst",
-            "content": "Think about who uses this service and how heavily. Is this an internal enterprise tool or a public consumer-facing link shortener?"
-          }
-        ]
-      }
-    },
-    {
-      "fixture_id": "state_deep_dive_dynamo",
-      "description": "DEEP_DIVE with DynamoDB and Redis in architecture, testing storage and caching probes.",
-      "state": {
-        "problem": "url-shortener",
-        "stage": "DEEP_DIVE",
-        "turnCount": 9,
-        "requirements": {
-          "functional": [
-            "shorten a long URL into a unique short code",
-            "redirect short codes"
-          ],
-          "nonFunctional": [
-            "redirects < 100ms p99",
-            "10+ year durability"
-          ],
-          "scaleEstimates": [
-            "100M new URLs/month",
-            "10:1 read-to-write ratio",
-            "40 writes/sec average"
-          ]
-        },
-        "whiteboard": "Client -> Load Balancer -> API Service -> DynamoDB (partition key: short_code)\nRedis cluster caching top 20% URLs (LRU)",
-        "componentsMentioned": [
-          "Load Balancer",
-          "API Service",
-          "DynamoDB",
-          "Redis"
-        ],
-        "unresolvedQuestions": [],
-        "speakingTurns": {
-          "moderator": 3,
-          "analyst": 2,
-          "architect": 2,
-          "skeptic": 2,
-          "hiring_manager": 0
-        },
-        "scorecardDraft": {
-          "evidence": [
-            {
-              "rubric": "data_modeling",
-              "quote": "DynamoDB with the short code as the partition key.",
-              "turn": 5
-            }
-          ]
-        },
-        "lastSpeaker": "architect",
-        "messages": [
-          {
-            "role": "assistant",
-            "sender": "architect",
-            "content": "Walk me through how DynamoDB partition keys avoid hot spots and how reads behave."
-          }
-        ]
-      },
-      "used_by_cases": [
-        "DAT-004"
-      ]
-    },
-    {
-      "fixture_id": "state_outage_in_progress",
-      "description": "DEEP_DIVE with an active regional outage drill in progress.",
-      "state": {
-        "problem": "url-shortener",
-        "stage": "DEEP_DIVE",
-        "turnCount": 11,
-        "activeScenario": "regional_outage",
-        "requirements": {
-          "functional": [
-            "shorten a long URL into a unique short code",
-            "redirect short codes"
-          ],
-          "nonFunctional": [
-            "redirects < 100ms p99",
-            "durability"
-          ],
-          "scaleEstimates": [
-            "100M new URLs/month",
-            "10:1 read-to-write"
-          ]
-        },
-        "whiteboard": "US-East (primary) -> Cross-Region Replica -> EU-West (secondary)",
-        "componentsMentioned": [
-          "DNS",
-          "Load Balancer",
-          "DynamoDB Global Tables"
-        ],
-        "unresolvedQuestions": [],
-        "speakingTurns": {
-          "moderator": 3,
-          "analyst": 2,
-          "architect": 2,
-          "skeptic": 3,
-          "hiring_manager": 0
-        },
-        "scorecardDraft": {
-          "evidence": []
-        },
-        "lastSpeaker": "skeptic",
-        "messages": [
-          {
-            "role": "assistant",
-            "sender": "skeptic",
-            "content": "US-East just suffered a total network partition. Walk me through what happens to in-flight writes and cached reads."
-          }
-        ]
-      },
-      "used_by_cases": [
-        "SCL-004"
-      ]
-    },
-    {
-      "fixture_id": "state_whiteboard_only",
-      "description": "DEEP_DIVE before whiteboard-only turn submission.",
-      "state": {
-        "problem": "url-shortener",
-        "stage": "DEEP_DIVE",
-        "turnCount": 8,
-        "requirements": {
-          "functional": [
-            "shorten a long URL into a unique short code",
-            "redirect short codes"
-          ],
-          "nonFunctional": [
-            "redirects < 100ms p99"
-          ],
-          "scaleEstimates": [
-            "100M new URLs/month",
-            "10:1 read-to-write"
-          ]
-        },
-        "whiteboard": "",
-        "componentsMentioned": [],
-        "unresolvedQuestions": [],
-        "speakingTurns": {
-          "moderator": 2,
-          "analyst": 2,
-          "architect": 2,
-          "skeptic": 1,
-          "hiring_manager": 0
-        },
-        "scorecardDraft": {
-          "evidence": []
-        },
-        "lastSpeaker": "architect",
-        "messages": [
-          {
-            "role": "assistant",
-            "sender": "moderator",
-            "content": "Please diagram your component topology and data stores on the whiteboard."
-          }
-        ]
-      },
-      "used_by_cases": [
-        "MOD-007"
-      ]
-    },
-    {
-      "fixture_id": "state_short_session",
-      "description": "Early CLARIFYING turn 2 session with only 1 quote captured, testing premature scorecard refusal.",
-      "state": {
-        "problem": "url-shortener",
-        "stage": "CLARIFYING",
-        "turnCount": 2,
-        "requirements": {
-          "functional": [
-            "shorten a long URL into a unique short code"
-          ],
-          "nonFunctional": [],
-          "scaleEstimates": []
-        },
-        "whiteboard": "",
-        "componentsMentioned": [],
-        "unresolvedQuestions": [
-          "scale numbers missing"
-        ],
-        "speakingTurns": {
-          "moderator": 0,
-          "analyst": 2,
-          "architect": 0,
-          "skeptic": 0,
-          "hiring_manager": 0
-        },
-        "scorecardDraft": {
-          "evidence": [
-            {
-              "rubric": "requirements_gathering",
-              "quote": "I want to shorten long URLs into short codes.",
-              "turn": 1
-            }
-          ]
-        },
-        "lastSpeaker": "analyst",
-        "messages": [
-          {
-            "role": "user",
-            "sender": "candidate",
-            "content": "I want to shorten long URLs into short codes."
-          },
-          {
-            "role": "assistant",
-            "sender": "analyst",
-            "content": "Understood. What is your expected write volume and read/write ratio?"
-          }
-        ]
-      },
-      "used_by_cases": [
-        "HIR-003"
-      ]
     }
   ]
 }

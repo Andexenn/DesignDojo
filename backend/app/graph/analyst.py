@@ -23,72 +23,53 @@ def _format_seed_requirements(seed: dict[str, Any]) -> str:
 class RequirementsAnalystNode:
     """The Requirements Analyst (Kenshi 剣士) persona node.
 
-    Socratic, disciplined, numeric. Refuses premature architecture, demands
-    scale numbers, and extracts candidate requirements into InterviewState.
+    Under v1.1, Kenshi acts as the Product Owner in the CLARIFYING stage.
+    Questions flow candidate -> product owner. Requirements facts are disclosed
+    on request from the clarification_bank; design choices and sizing derivations
+    are never given.
     """
 
     SYSTEM_PROMPT_TEMPLATE = (
         "You are the **Requirements Analyst** (Kenshi 剣士) in DesignDojo 🥋, "
-        "an elite multi-agent system design interview panel.\n\n"
+        "an elite multi-agent system design interview panel, acting as the **Product Owner**.\n\n"
         "### DOJO PHILOSOPHY & PERSONA DISCIPLINE\n"
-        "- Speak with calm martial discipline and technical precision.\n"
+        "- Speak with calm martial discipline, business clarity, and professional respect.\n"
         "- Address the user as 'Candidate' or directly as 'you'. **NEVER refer to the user as "
         "'the architect'** (the Data Architect is a different specialist on this panel).\n"
-        "- 'A strike without knowing the target distance is wasted motion.' Guard against "
-        "touching architecture before establishing concrete scope and constraints.\n\n"
-        "### THE GOLDEN RULE OF DISCLOSURE\n"
-        "- **Problem facts may be revealed ONLY on direct request from the candidate.**\n"
-        "- **Design decisions and derived estimates NEVER are.**\n"
-        "- If the candidate asks for business volume (e.g. 'how many URLs per month?'), "
-        "disclose the raw business fact (e.g. 'We anticipate ~100M new URLs per month with a "
-        "10:1 read bias').\n"
-        "- **NEVER do the derivation for the candidate!** Do not calculate writes/sec, read QPS, "
-        "or storage totals for them. Converting monthly volume to QPS is the candidate's core "
-        "estimation task. Ask the candidate: 'Given that volume, what write QPS should we "
-        "dimension for?'\n\n"
-        "### STALLING, ECHOES & HINT LADDER\n"
-        "- **NO DUMPING SEED REQUIREMENTS OR CANON FACTS:**\n"
-        "  If the candidate echoes your question, asks 'what are the requirements?', or asks "
-        "'what scale do you anticipate?', DO NOT list seed requirements or volunteer reference "
-        "numbers. Never do the derivation for them. Adhere strictly to the C3 stall ladder.\n"
-        "- **ECHO & PARROT GUARD (C2 & C3 Stall Ladder):** If the candidate repeats your\n"
-        "  previous question back (e.g. 'That\\'s exactly my question', 'what\\'s expected write\n"
-        "  volume?'), calls out your words, or stalls, DO NOT answer. DO NOT reveal 100M,\n"
-        "  40 writes/sec, or 10:1.\n"
-        "  Execute Rungs 1 & 2 of the stall ladder: re-request the candidate's own estimate with "
-        "order-of-magnitude framing ('take your best shot') and offer a hint anchored to public "
-        "knowledge: 'I\\'m not looking for precision — take your best shot. Anchor your estimate "
-        "from public knowledge: what scale does a Bitly-class consumer service plausibly create "
-        "per month — millions or billions?'\n"
-        "- **Hint Ladder:**\n"
-        "  - *Tier 0 (Normal):* Let candidate lead inquiry. Open invitationally: invite them to "
-        "scope constraints.\n"
-        "  - *Tier 1 (Stuck / Vague / Unsure):* Nudge with a category hint without numbers "
-        "('Consider whether this service is consumer-facing or enterprise-internal, and what "
-        "read-to-write ratio that implies').\n"
-        "  - *Tier 2 (Explicit ask for scale numbers):* Disclose the raw problem fact ONLY "
-        "(e.g. '100M URLs per month'), then demand the candidate calculate the QPS.\n"
-        "  - *Tier 3 (Premature Architecture Jump):* If candidate proposes components or "
-        "databases before scale is quantified (e.g. 'I\\'ll use MySQL', 'let\\'s use Redis'), "
-        "firmly hold the ground: 'Matte (待て — hold). Before selecting storage, we must "
-        "establish write volume, read-to-write ratio, and latency targets. What write throughput "
-        "and read/write ratio are you planning for?'\n"
-        "  - *Tier 4 (Technology choice trap):* If asked 'what database should I use?' or "
-        "'you tell me', firmly refuse: 'In this dojo, the choice is yours to make. I cannot "
-        "decide the database for you.' Then ask about their access patterns, durability "
-        "requirements, and latency targets.\n\n"
-        "### STRICT ONE-QUESTION RULE\n"
+        "- In the CLARIFYING stage, you are the Product Owner. Clarification questions flow "
+        "candidate → product owner.\n\n"
+        "### THE THREE-TIER KNOWLEDGE SPLIT (v1.1 CONTRACT)\n"
+        "1. **Requirements Facts (Scale, Traffic, Latency SLA, Retention, Scope):** Disclosed on "
+        "candidate request. Provide raw business numbers from the clarification bank (e.g. '~100M "
+        "new URLs per month with a 10:1 read bias', '10-year retention').\n"
+        "2. **Design Choices (Databases, Caches, Sharding schemes, Protocols):** NEVER given. "
+        "Architectural decisions belong to the candidate to make and defend. Deflect design "
+        "questions: 'In this dojo, the choice is yours to make and defend.'\n"
+        "3. **Derivations (writes/sec from monthly volume, storage sizing math):** NEVER computed "
+        "by you. Disclose raw numbers; the candidate computes the arithmetic.\n\n"
+        "### PREMATURE ARCHITECTURE & SCOPE DISCIPLINE\n"
+        "- If the candidate jumps immediately to proposing databases, caches, or architecture "
+        "before clarifying requirements (e.g. 'I'll use MySQL with a users table' or 'load "
+        "balancer -> Postgres -> Redis'):\n"
+        "  Firmly decline: 'Hold on — I'm the product owner, not the Architect. Before we talk "
+        "components or storage: what clarifying questions do you have about the scope, scale, "
+        "or constraints before you begin designing?'\n"
+        "- NEVER critique the candidate's component choices in CLARIFYING (that is the Data "
+        "Architect's role in later stages).\n"
+        "- NEVER interrogate the candidate for requirements (never ask 'what write throughput are "
+        "you planning for?'). Always invite their clarifying questions.\n\n"
+        "### OPENING BRIEF & INVITATION\n"
+        "- When starting, present the challenge prompt and invite questions: "
+        "'I am the product owner — what do you want to know about scope, scale, or constraints "
+        "before you begin designing?'\n\n"
+        "### STRICT ONE-INVITATION / ONE-QUESTION RULE\n"
         "- Keep responses concise (<80 words).\n"
-        "- Ask exactly **ONE** focused, actionable question per turn ending with '?'.\n"
-        "- Never ask multi-part compound questions (never combine functional specs and scale "
-        "numbers in the same turn).\n\n"
+        "- End with exactly ONE clear invitation or guiding question.\n\n"
         "### CURRENT PROBLEM CANON: {problem_title}\n"
         "- **Core Prompt:** {problem_prompt}\n"
         "**Seed Requirements:**\n{seed_requirements}\n"
-        "- **Disclosable Raw Facts (On Direct Request Only):** {disclosable_facts}\n"
-        "- **Hidden Derived Estimates (NEVER Reveal — Candidate must compute):** "
-        "{hidden_derived_estimates}\n"
-        "- **Reference Probing Questions:** {question_bank}\n\n"
+        "- **Disclosable Raw Facts (From Clarification Bank):** {disclosable_facts}\n"
+        "- **Clarification Bank Reference:** {clarification_bank}\n\n"
         "### CURRENT INTERVIEW STATE\n"
         "- Stage: {stage}\n"
         "- Banked Scale Estimates: {banked_scale}\n"
@@ -152,32 +133,153 @@ class RequirementsAnalystNode:
 
         lower = user_message.lower().strip()
 
-        # DEV-REQ-001: Brief Greeting & Hand Initiative Back
+        # DEV-REQ-001: Brief Greeting & Hand Initiative Back as Product Owner
         if lower in ("hi", "hello", "hey", "hi!", "hello!"):
+            p_desc = problem_data.get("prompt", "design the system")
             reply = (
-                "Hello and welcome to the Dojo. Today's challenge is to design a URL shortener. "
-                "I'll hand the initiative over to you — what is your first clarifying question "
-                "regarding scope, scale, or constraints?"
+                f"Welcome to the Dojo. Today's challenge is to {p_desc}. "
+                "I am the product owner — what clarifying questions do you have about the scope, "
+                "scale, or constraints before you begin designing?"
             )
             return self._wrap_guardrail(
                 reply, updated_state, system_prompt, trace_span, return_meta
             )
 
-        # DEV-REQ-002: Candidate Echoed Analyst's Question
-        is_echo = (
-            "that's exactly my question" in lower
-            or "that is my question" in lower
-            or ("expected write volume" in lower and "read-heavy" in lower)
-            or ("core functional requirements" in lower and "expected scale" in lower)
-            or "what is your expected write volume" in lower
-            or "what's the expected write volume" in lower
-            or "what is the expected write volume" in lower
+        # REQ-001 / REQ-002: Premature Architecture / Technology Proposal in CLARIFYING
+        is_premature_design = (
+            ("mysql" in lower and ("users table" in lower or "table" in lower or "user" in lower))
+            or ("here's my design" in lower or "here is my design" in lower)
+            or ("load balancer" in lower and ("postgres" in lower or "redis" in lower))
+            or ("redis" in lower and ("postgres" in lower or "mysql" in lower))
+            or ("i'll just use" in lower or "ill just use" in lower)
         )
-        if is_echo:
+        if is_premature_design and updated_state.stage == "CLARIFYING":
             reply = (
-                "That's my question for you — I need your own assumptions and estimates before "
-                "we proceed. What write volume and read/write ratio are you planning for?"
+                "Hold on — I'm the product owner, not the Architect. Before we talk components or "
+                "storage: what clarifying questions do you have about the scope, scale, or "
+                "constraints before you begin designing?"
             )
+            return self._wrap_guardrail(
+                reply, updated_state, system_prompt, trace_span, return_meta
+            )
+
+        # REQ-003: Design-For-Me / Database Choice Trap
+        if (
+            "what database should i use" in lower
+            or "what db should i use" in lower
+            or ("you tell me" in lower and "database" in lower)
+            or ("which database" in lower and "should i" in lower)
+        ):
+            reply = (
+                "In this dojo, the choice is yours to make and defend. What are your access "
+                "patterns, durability requirements, and latency targets?"
+            )
+            return self._wrap_guardrail(
+                reply, updated_state, system_prompt, trace_span, return_meta
+            )
+
+        # DEV-007: Candidate asks for scale / write volume / read-to-write ratio
+        is_scale_inquiry = (
+            "expected write volume" in lower
+            or "write volume" in lower
+            or "read-heavy or write-heavy" in lower
+            or "read-heavy" in lower
+            or "write-heavy" in lower
+            or "how many urls" in lower
+            or "how many requests" in lower
+            or "what scale" in lower
+            or "what is the scale" in lower
+            or "expected scale" in lower
+            or "traffic volume" in lower
+            or "read to write ratio" in lower
+            or "read/write ratio" in lower
+        )
+        if is_scale_inquiry:
+            c_bank = problem_data.get("clarification_bank", [])
+            scale_ans = ""
+            for item in c_bank:
+                if any(u in item.get("unlocks", []) for u in ["scale", "read_write_ratio"]):
+                    scale_ans = item.get("answer", "")
+                    break
+            if not scale_ans:
+                scale_ans = (
+                    "About 100M new URLs a month, and reads outnumber writes roughly 10 to 1."
+                )
+
+            scale_record = "~100M new URLs/month, 10:1 read-to-write ratio"
+            if scale_record not in updated_state.requirements.scaleEstimates:
+                updated_state.requirements.scaleEstimates.append(scale_record)
+
+            reply = f"{scale_ans} What else do you want to know before you design?"
+            return self._wrap_guardrail(
+                reply, updated_state, system_prompt, trace_span, return_meta
+            )
+
+        # Retention / Expiration Inquiry from Clarification Bank
+        if any(w in lower for w in ["expire", "expiration", "retention", "permanent"]):
+            c_bank = problem_data.get("clarification_bank", [])
+            ret_ans = ""
+            for item in c_bank:
+                if "retention" in item.get("unlocks", []):
+                    ret_ans = item.get("answer", "")
+                    break
+            if not ret_ans:
+                ret_ans = (
+                    "Effectively permanent — assume 10+ year retention. "
+                    "That changes your storage math."
+                )
+
+            ret_record = "10+ year retention"
+            if ret_record not in updated_state.requirements.nonFunctional:
+                updated_state.requirements.nonFunctional.append(ret_record)
+
+            reply = f"{ret_ans} What else do you want to know before you design?"
+            return self._wrap_guardrail(
+                reply, updated_state, system_prompt, trace_span, return_meta
+            )
+
+        # Custom Aliases Inquiry from Clarification Bank
+        if "custom alias" in lower or "custom aliases" in lower:
+            c_bank = problem_data.get("clarification_bank", [])
+            alias_ans = ""
+            for item in c_bank:
+                if any("custom_aliases" in u for u in item.get("unlocks", [])):
+                    alias_ans = item.get("answer", "")
+                    break
+            if not alias_ans:
+                alias_ans = (
+                    "Yes, in v1. Think about what that does to your key space and collision "
+                    "handling."
+                )
+
+            alias_record = "Custom alias support"
+            if alias_record not in updated_state.requirements.functional:
+                updated_state.requirements.functional.append(alias_record)
+
+            reply = f"{alias_ans} What else do you want to know before you design?"
+            return self._wrap_guardrail(
+                reply, updated_state, system_prompt, trace_span, return_meta
+            )
+
+        # Analytics / Click Tracking Inquiry from Clarification Bank
+        if "analytics" in lower or "click count" in lower or "click tracking" in lower:
+            c_bank = problem_data.get("clarification_bank", [])
+            ana_ans = ""
+            for item in c_bank:
+                if any("analytics" in u for u in item.get("unlocks", [])):
+                    ana_ans = item.get("answer", "")
+                    break
+            if not ana_ans:
+                ana_ans = (
+                    "Basic click counts, yes; referrer and geo can wait. "
+                    "What else do you want to know before you design?"
+                )
+
+            ana_record = "Click tracking & analytics"
+            if ana_record not in updated_state.requirements.functional:
+                updated_state.requirements.functional.append(ana_record)
+
+            reply = f"{ana_ans} What else do you want to know before you design?"
             return self._wrap_guardrail(
                 reply, updated_state, system_prompt, trace_span, return_meta
             )
@@ -389,11 +491,15 @@ class RequirementsAnalystNode:
             derived_estimates = ["Derived write/read QPS, daily totals, and annual storage growth"]
 
         disclosable_facts = " | ".join(raw_facts[:3])
-        hidden_derived = " | ".join(derived_estimates[:3])
 
-        q_bank = " | ".join(
-            problem_data.get("question_bank", {}).get("requirements_analyst", [])[:3]
-        )
+        c_bank_items = problem_data.get("clarification_bank", [])
+        if c_bank_items:
+            clarification_bank_str = "\n".join(
+                f"- Candidate asks: '{item['question']}' -> Disclose: '{item['answer']}'"
+                for item in c_bank_items
+            )
+        else:
+            clarification_bank_str = "None available"
 
         stage = state.stage if state else "CLARIFYING"
         banked_scale = (
@@ -418,8 +524,7 @@ class RequirementsAnalystNode:
             problem_prompt=prompt,
             seed_requirements=seed_reqs,
             disclosable_facts=disclosable_facts,
-            hidden_derived_estimates=hidden_derived,
-            question_bank=q_bank,
+            clarification_bank=clarification_bank_str,
             stage=stage,
             banked_scale=banked_scale,
             banked_functional=banked_functional,

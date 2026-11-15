@@ -78,7 +78,16 @@ def validate_problems():
         if not isinstance(q_bank, dict):
             errors.append(f"Problem {p_path.name} question_bank must be a dictionary")
         else:
-            for role in ["requirements_analyst", "data_architect", "scalability_skeptic"]:
+            has_clarification_bank = (
+                "clarification_bank" in data
+                and isinstance(data["clarification_bank"], list)
+                and len(data["clarification_bank"]) > 0
+            )
+            required_roles = ["data_architect", "scalability_skeptic"]
+            if not has_clarification_bank:
+                required_roles.append("requirements_analyst")
+
+            for role in required_roles:
                 if role not in q_bank or len(q_bank[role]) == 0:
                     q_err = (
                         f"Problem {p_path.name} question_bank is missing or has empty "

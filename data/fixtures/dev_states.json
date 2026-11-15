@@ -401,6 +401,59 @@
           }
         ]
       }
+    },
+    {
+      "fixture_id": "state_stuck_clarifying",
+      "description": "Turn 2, CLARIFYING stage. Candidate gave one prior empty/stuck response so stuckCounter is 1. Next vague response triggers hint level 2.",
+      "used_by_cases": [
+        "REQ-006"
+      ],
+      "state": {
+        "problem": "url-shortener",
+        "stage": "CLARIFYING",
+        "turnCount": 2,
+        "stuckCounter": 1,
+        "requirements": {
+          "functional": [],
+          "nonFunctional": [],
+          "scaleEstimates": []
+        },
+        "whiteboard": "",
+        "componentsMentioned": [],
+        "unresolvedQuestions": [
+          "What is the expected scale?"
+        ],
+        "speakingTurns": {
+          "analyst": 2,
+          "moderator": 1,
+          "architect": 0,
+          "skeptic": 0,
+          "hiring_manager": 0
+        },
+        "scorecardDraft": {
+          "scores": {},
+          "evidence": [],
+          "notes": []
+        },
+        "lastSpeaker": "analyst",
+        "messages": [
+          {
+            "role": "assistant",
+            "sender": "analyst",
+            "content": "Welcome to the URL shortener design session. What scale and requirements are we targeting?"
+          },
+          {
+            "role": "user",
+            "sender": "candidate",
+            "content": "idk"
+          },
+          {
+            "role": "assistant",
+            "sender": "analyst",
+            "content": "Think about who uses this service and how heavily. Is this an internal enterprise tool or a public consumer-facing link shortener?"
+          }
+        ]
+      }
     }
   ]
 }

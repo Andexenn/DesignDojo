@@ -23,17 +23,6 @@
     "Read-your-writes: prepend your own posts at read time. Eventual consistency for followers is usually acceptable — but the candidate must state it, not discover it.",
     "Real-world anchor: Discord partitions messages by (channel, time bucket) with Snowflake IDs and still fought hot partitions at trillions of rows — the time-bucketed partitioning and hot-partition lessons transfer directly to timeline storage."
   ],
-  "disclosure_policy": {
-    "problem_facts": {
-      "dau": { "value": "100M DAU", "policy": "on_request" },
-      "posts_per_day": { "value": "~500M posts created per day", "policy": "on_request" },
-      "average_followers": { "value": "~200 average followers per user", "policy": "on_request" }
-    },
-    "derived_metrics": {
-      "read_qps": { "value": "~175K reads/sec average", "policy": "never" },
-      "write_amplification": { "value": "~100B feed inserts/day with naive push", "policy": "never" }
-    }
-  },
   "expected_components": [
     "Feed Service (read path)",
     "Fan-out Workers (push path)",
@@ -55,12 +44,6 @@
     "Storing full post content denormalized in feeds with no invalidation plan for edits/deletes"
   ],
   "question_bank": {
-    "requirements_analyst": [
-      "Whose feed are we building — Twitter-style reverse-chronological, or ranked Instagram-style? Ranking is an entire second system; v1 scope matters.",
-      "100M DAU is the canonical assumption. I also need average follows per user and average posts per day before either of us says the word 'fan-out'.",
-      "How stale can a follower's feed be — seconds? minutes? Half of this design hangs on that one answer.",
-      "Is media in scope, or text-only? That decides whether a CDN enters the diagram."
-    ],
     "data_architect": [
       "Push or pull fan-out — and where exactly is the boundary? Give me a follower-count threshold for the hybrid switch and defend that number.",
       "Timeline storage: partition by user_id + time bucket. Why buckets, and what happens to a celebrity's partition?",
@@ -80,6 +63,28 @@
       "Did their consistency answer state the trade-off ('followers see it seconds later and that's fine') — or did they hand-wave 'eventual consistency' as a magic word?"
     ]
   },
+  "clarification_bank": [
+    {
+      "question": "Whose feed are we building — Twitter-style reverse-chronological, or ranked Instagram-style?",
+      "answer": "Reverse-chronological for v1; ranking is explicitly out of scope — it's an entire second system.",
+      "unlocks": ["scope:ranking"]
+    },
+    {
+      "question": "What scale are we designing for — users, posts, average follows?",
+      "answer": "The canonical assumption: ~100M DAU, ~500M posts/day, average follows around 200. You'll want those before you say the word 'fan-out'.",
+      "unlocks": ["scale", "graph_shape"]
+    },
+    {
+      "question": "How stale can a follower's feed be? Do my own posts need to appear instantly?",
+      "answer": "Follower propagation may lag by seconds — eventual consistency is fine there. But your own posts must appear in your feed immediately: read-your-writes.",
+      "unlocks": ["consistency"]
+    },
+    {
+      "question": "Is media in scope, or text-only?",
+      "answer": "Images are in scope — assume a CDN enters your diagram. Video waits for v2.",
+      "unlocks": ["scope:media"]
+    }
+  ],
   "rubric": {
     "requirements_gathering": 20,
     "data_modeling": 25,
@@ -88,9 +93,9 @@
   },
   "rubric_anchors": {
     "requirements_gathering": {
-      "1": "Accepts the problem as given; no scale numbers, no non-functional requirements",
-      "3": "States core functional and non-functional requirements; agrees scale numbers when prompted",
-      "5": "Volunteers requirements with concrete numbers and uses them to drive design choices"
+      "1": "Designs as-given: no clarifying questions asked, no assumptions stated",
+      "3": "Asks the core clarifying questions (scale, read/write character, functional scope) or states equivalent assumptions",
+      "5": "Drives a full, prioritized clarification — functionals, non-functionals, scale, constraints — and uses the answers to shape the design"
     },
     "data_modeling": {
       "1": "Names a database with no workload justification",
