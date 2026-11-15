@@ -76,7 +76,7 @@ Five rules. They are the difference between this plan and a wish list.
 | 8 | Wire problems 2 and 3 (notification-service, news-feed) | 4 | W3 |
 | 9 | UI v2: scorecard view, transcript replay | 4 | W3 |
 | 10 | LLM judge automation + iterate suite to 27/27 green (v1.1) | 14 | W4 |
-| 11 | Deploy (Fly.io + Vercel) + LangSmith tracing | 6 | W4 |
+| 11 | MCP STDIO Server + Jev Decision Layer + uv verification | 6 | W4 |
 | 12 | Polish + README + architecture diagram + demo rehearsal | 12 | W5 |
 | 13 | Demo video + submission packaging + final buffer | 12 | W6 |
 | 14 | Jev decision layer: shadow flag + batched-question node + Haiku fallback + W3 diff harness (Rung 0.5 — always descopable) | 5 | W2-W3 |
@@ -197,9 +197,9 @@ plan never depends on it).
 
 **~22 hrs.**
 
-### Week 4 (Nov 16 – 22) — The Eval Push + Deploy
+### Week 4 (Nov 16 – 22) — The Eval Push + MCP STDIO Server + Jev Decision Layer
 
-**Goal:** 27/27 green (v1.1), deployed URL, every routing decision traceable.
+**Goal:** 27/27 green (v1.1), MCP STDIO server live with automatic client lifecycle shutdown, Jev cost optimization integrated, and clean `uv`/PyPI package verification.
 
 **Build:**
 - Automate the judge per `docs/GRADING.md`: Haiku-class judge, binary assertions,
@@ -219,16 +219,22 @@ plan never depends on it).
 - Judge stays Haiku-class, full stop — Jev does **not** judge this build:
   the judge contract requires evidence quotes per assertion (docs/GRADING.md
   §3) and Jev cannot quote
-- Deploy for real: Fly.io backend + Vercel frontend, env vars, CORS, and
-  **verify SSE survives the proxy** (disable response buffering)
-- LangSmith tracing on every Moderator decision
-- Rate limiting on the public demo endpoint (protects your bill)
+- **MCP STDIO Server (`designdojo mcp`):**
+  - Implement STDIO transport using standard Model Context Protocol (`mcp`).
+  - Tools exposed: `list_problems`, `start_interview`, `candidate_turn`, `get_interview_state`, `get_scorecard`, `get_traces`.
+  - Resources exposed: `designdojo://problems/{id}`, `designdojo://sessions/{session_id}/whiteboard`.
+  - Client-bound lifecycle: listens on standard I/O streams; automatically shuts down cleanly when the parent client (Claude Desktop, Cursor, Antigravity) disconnects or closes the STDIO pipe (zero orphaned processes).
+- **Jev Model Decision Layer Integration:**
+  - Wire Jev model into `UniversalLLMClient` and Moderator node for high-frequency, structured decisions (`next_speaker`, stage-exit gates, behavioral checks) at ~$0.042/MTok input with free outputs.
+  - Shadow evaluation: run Jev decisions alongside Haiku baseline on dev transcripts, promoting where agreement reaches ≥90%.
+  - Keeps heavyweight models (Sonnet / GPT-4o) reserved exclusively for specialist prose and scorecard feedback.
+- **Local Packaging & Zero Cloud Deploy:**
+  - Shift away from public cloud hosting (Fly.io/Vercel) to eliminate hosting costs, CORS issues, and proxy SSE buffering failures.
+  - Package as a standalone local CLI, Web UI, and MCP server distributable via `uv` (`uvx designdojo`).
 
-**Friday checkpoint:** suite green **twice in a row** on main; live URL
-hosting a real interview with visible streaming.
+**Friday checkpoint:** suite green **twice in a row** on main; `designdojo mcp` verified working in an MCP host with clean process termination; Jev shadow agreement verified.
 
-**Exit criteria:** 17/17 x 2; deployed demo stable for 30 minutes of manual
-abuse; LangSmith trace links in the README.
+**Exit criteria:** 27/27 green; MCP STDIO tool calls validated end-to-end; Jev decision layer benchmarked.
 
 **~18 hrs.**
 
@@ -236,8 +242,8 @@ abuse; LangSmith trace links in the README.
 
 **Goal:** demo-ready and judge-ready — and the safety net if you're late.
 
-**Descope checkpoint (Monday, first thing):** if you are NOT at "17/17 green
-+ deployed" by Monday Nov 23, execute ladder rungs 0-2 immediately (Section 6)
+**Descope checkpoint (Monday, first thing):** if you are NOT at "27/27 green
++ MCP verified" by Monday Nov 23, execute ladder rungs 0-2 immediately (Section 6)
 and redirect those hours into the Week 4 exit criteria. You will still demo
 brilliantly with 2 problems and no resume feature.
 
