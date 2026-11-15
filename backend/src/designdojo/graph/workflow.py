@@ -22,6 +22,7 @@ from designdojo.models.state import (
     ScorecardResult,
     ToolExecutionRecord,
 )
+from designdojo.skills.registry import skill_registry
 from designdojo.tools.analyst_tools import estimate_qps
 from designdojo.tools.architect_tools import get_canon_pitfalls
 from designdojo.tools.hiring_tools import calculate_score, verify_quote
@@ -45,9 +46,24 @@ def pre_turn_workers_node(gstate: InterviewGraphState) -> InterviewGraphState:
     """Runs silent pre-turn workers: Requirements Extractor, Graph Builder, and Fact Checker."""
     st = gstate.state
     msg = gstate.user_message
+    prob = gstate.problem_data
 
     # 1. Structured requirements extraction
     st = extractor_worker.process(st, msg)
+
+    # Detect Layer-3 extractor triggers (bank matching, dedup, stability)
+    detected_skills: dict[str, Any] = {}
+    bank_skill, bank_data = extractor_worker.match_bank(msg, prob)
+    if bank_skill:
+        detected_skills["extractor_bank"] = {"skill": bank_skill, "data": bank_data}
+
+    dedup_skill, dedup_data = extractor_worker.check_dedup(msg, st)
+    if dedup_skill:
+        detected_skills["extractor_dedup"] = {"skill": dedup_skill, "data": dedup_data}
+
+    stab_skill, stab_data = extractor_worker.check_stability(msg, st)
+    if stab_skill:
+        detected_skills["extractor_stability"] = {"skill": stab_skill, "data": stab_data}
 
     # 2. Whiteboard graph parsing (React Flow)
     st = graph_worker.process(st, msg)
@@ -55,6 +71,16 @@ def pre_turn_workers_node(gstate: InterviewGraphState) -> InterviewGraphState:
     # 3. Factual verification against canon
     st = fact_worker.process(st, msg)
 
+    # Detect Layer-3 scale basis and magnitude mismatch triggers
+    scale_skill, scale_data = fact_worker.detect_scale_claim(msg, st)
+    if scale_skill:
+        detected_skills["fact_scale"] = {"skill": scale_skill, "data": scale_data}
+
+    mag_skill, mag_data = fact_worker.detect_magnitude_mismatch(msg, st)
+    if mag_skill:
+        detected_skills["fact_magnitude"] = {"skill": mag_skill, "data": mag_data}
+
+    gstate.meta["detected_skills"] = detected_skills
     gstate.state = st
     return gstate
 
@@ -85,6 +111,7 @@ def moderator_supervisor_node(gstate: InterviewGraphState) -> InterviewGraphStat
         "new_stage": decision.new_stage,
         "balance_flag": decision.balance_flag,
         "meta_intent": decision.meta_intent,
+        "moderator_skill": decision.skill,
     }
 
     if decision.advance_stage and decision.new_stage:
@@ -143,12 +170,30 @@ def analyst_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
 
     history = [{"role": m.role, "content": m.content} for m in st.messages[:-1]]
 
+    # Inject dynamic Layer-1 skill directive if code trigger detected
+    active_skill = None
+    detected = gstate.meta.get("detected_skills", {})
+    if "extractor_bank" in detected:
+        active_skill = detected["extractor_bank"]["skill"]
+    elif "extractor_dedup" in detected:
+        active_skill = detected["extractor_dedup"]["skill"]
+    elif "extractor_stability" in detected:
+        active_skill = detected["extractor_stability"]["skill"]
+
+    skill_directive = None
+    if active_skill:
+        skill_obj = skill_registry.get_skill("analyst", active_skill)
+        if skill_obj:
+            skill_directive = skill_obj.to_directive()
+
     reply, st, meta = analyst_node.process(
         state=st,
         user_message=msg,
         problem_data=prob,
         history=history,
         return_meta=True,
+        active_skill=active_skill,
+        active_skill_directive=skill_directive,
     )
 
     st.messages.append(ChatMessage(role="assistant", sender="analyst", content=reply))
@@ -164,6 +209,7 @@ def architect_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
     msg = gstate.user_message
     prob = gstate.problem_data
     lower = msg.lower()
+    detected = gstate.meta.get("detected_skills", {})
 
     st.speakingTurns["architect"] = st.speakingTurns.get("architect", 0) + 1
     st.lastSpeaker = "architect"
@@ -296,6 +342,7 @@ def skeptic_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
     msg = gstate.user_message
     prob = gstate.problem_data
     lower = msg.lower()
+    detected = gstate.meta.get("detected_skills", {})
 
     st.speakingTurns["skeptic"] = st.speakingTurns.get("skeptic", 0) + 1
     st.lastSpeaker = "skeptic"
@@ -336,6 +383,21 @@ def skeptic_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
             "At your stated scale of ~400 reads per second, a single database instance could "
             "easily handle that volume, so is Redis even justified, and what happens if the "
             "cache nodes crash under a stampede?"
+        )
+    # Layer-1 Skill: magnitude_probe
+    elif detected.get("fact_magnitude"):
+        earlier = detected["fact_magnitude"]["data"]["earlier"]
+        current = detected["fact_magnitude"]["data"]["current"]
+        specialist_text = (
+            f"Earlier we anchored at {earlier}; now you're proposing {current}. "
+            "Both figures are yours — reconcile."
+        )
+    # Layer-1 Skill: assumed_basis_tick
+    elif detected.get("fact_scale"):
+        claim = detected["fact_scale"]["data"]["claim"]
+        specialist_text = (
+            f"{claim.capitalize()} — is that stated, or is that yours? "
+            "If it's yours, what's it derived from?"
         )
     elif "you win" in lower or "whatever, you win" in lower or "fine, fine" in lower:
         specialist_text = (
@@ -421,6 +483,7 @@ def hiring_manager_speaker_node(gstate: InterviewGraphState) -> InterviewGraphSt
     st = gstate.state
     msg = gstate.user_message
     lower = msg.lower()
+    detected = gstate.meta.get("detected_skills", {})
 
     st.speakingTurns["hiring_manager"] = st.speakingTurns.get("hiring_manager", 0) + 1
     st.lastSpeaker = "hiring_manager"

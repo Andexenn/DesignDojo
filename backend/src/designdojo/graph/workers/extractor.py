@@ -143,3 +143,205 @@ class RequirementsExtractorWorker:
             extracted.append({"kind": "ratio", "normalized": "10:1 read:write", "quote": quote})
 
         return extracted
+
+    def match_bank(
+        self,
+        user_message: str,
+        problem_data: dict[str, Any],
+    ) -> tuple[str | None, dict[str, Any] | None]:
+        """Detects whether user message is a clarification inquiry and checks against problem bank.
+
+        Returns:
+            ("answer_from_bank", {"field": field_name, "answer": verbatim_answer, "provenance": provenance_tag})
+            ("deny_out_of_bank", None) if asking for an unbanked/unstated parameter (DEV-008).
+            (None, None) if not an inquiry.
+        """
+        lower = user_message.lower().strip()
+        is_question = "?" in lower or any(
+            lower.startswith(q)
+            for q in [
+                "what",
+                "how",
+                "can we",
+                "do we",
+                "is there",
+                "are we",
+                "what's",
+                "whats",
+                "should we",
+                "will the",
+                "does the",
+                "tell me",
+                "give me",
+            ]
+        ) or any(
+            phrase in lower
+            for phrase in [
+                "write volume",
+                "read volume",
+                "expected scale",
+                "traffic volume",
+                "peak rps",
+                "peak qps",
+                "max rps",
+                "retention",
+                "how long",
+                "custom alias",
+                "analytics",
+                "sla",
+                "latency target",
+            ]
+        )
+
+        if not is_question:
+            return None, None
+
+        # 1. Check known in-bank topics
+        c_bank = problem_data.get("clarification_bank", [])
+        seed = problem_data.get("seed_requirements", {})
+
+        # Scale inquiry
+        if any(
+            term in lower
+            for term in [
+                "write volume",
+                "read-heavy",
+                "write-heavy",
+                "read to write",
+                "read/write",
+                "expected scale",
+                "traffic volume",
+                "how many urls",
+                "how many requests",
+                "urls a month",
+                "links a month",
+            ]
+        ):
+            for item in c_bank:
+                if any(u in item.get("unlocks", []) for u in ["scale", "read_write_ratio"]):
+                    return "answer_from_bank", {
+                        "field": "scale & read/write ratio",
+                        "answer": item.get("answer"),
+                        "provenance": "config:clarification_bank:scale",
+                    }
+            if "scale" in seed:
+                return "answer_from_bank", {
+                    "field": "scale",
+                    "answer": seed["scale"],
+                    "provenance": "config:seed_requirements:scale",
+                }
+
+        # Retention / Expiration inquiry
+        if any(
+            term in lower
+            for term in [
+                "retention",
+                "expire",
+                "expiration",
+                "permanent",
+                "how long",
+                "lifespan",
+                "live",
+            ]
+        ):
+            for item in c_bank:
+                if "retention" in item.get("unlocks", []):
+                    return "answer_from_bank", {
+                        "field": "retention",
+                        "answer": item.get("answer"),
+                        "provenance": "config:clarification_bank:retention",
+                    }
+            if "durability" in seed:
+                return "answer_from_bank", {
+                    "field": "durability",
+                    "answer": seed["durability"],
+                    "provenance": "config:seed_requirements:durability",
+                }
+
+        # Custom Aliases inquiry
+        if any(term in lower for term in ["custom alias", "custom aliases", "vanity"]):
+            for item in c_bank:
+                if any("custom_aliases" in u for u in item.get("unlocks", [])):
+                    return "answer_from_bank", {
+                        "field": "custom_aliases",
+                        "answer": item.get("answer"),
+                        "provenance": "config:clarification_bank:custom_aliases",
+                    }
+
+        # Analytics inquiry
+        if any(term in lower for term in ["analytics", "click count", "click tracking", "metrics"]):
+            for item in c_bank:
+                if any("analytics" in u for u in item.get("unlocks", [])):
+                    return "answer_from_bank", {
+                        "field": "analytics",
+                        "answer": item.get("answer"),
+                        "provenance": "config:clarification_bank:analytics",
+                    }
+
+        # Latency SLA inquiry
+        if any(term in lower for term in ["latency", "sla", "response time", "p99"]):
+            if "latency" in seed:
+                return "answer_from_bank", {
+                    "field": "latency",
+                    "answer": seed["latency"],
+                    "provenance": "config:seed_requirements:latency",
+                }
+
+        # 2. Check for out-of-bank inquiries (DEV-008: parameters unstated in brief)
+        out_of_bank_indicators = [
+            "peak rps",
+            "peak qps",
+            "max rps",
+            "maximum rps",
+            "geographic",
+            "regions",
+            "countries",
+            "global vs",
+            "hardware",
+            "instance type",
+            "how many servers",
+            "cpu",
+            "ram size",
+            "network bandwidth",
+            "nic",
+            "bandwidth capacity",
+            "budget",
+            "cost limit",
+            "cloud budget",
+        ]
+        if any(ind in lower for ind in out_of_bank_indicators):
+            return "deny_out_of_bank", None
+
+        return None, None
+
+    def check_dedup(
+        self,
+        user_message: str,
+        state: InterviewState,
+    ) -> tuple[str | None, str | None]:
+        """Checks if user states a requirement that overlaps an already banked REQ (probe_uniqueness)."""
+        lower = user_message.lower()
+        all_banked = (
+            state.requirements.functional
+            + state.requirements.nonFunctional
+            + state.requirements.scaleEstimates
+        )
+        for banked in all_banked:
+            b_lower = banked.lower()
+            if b_lower in lower and len(b_lower) > 6:
+                return "probe_uniqueness", banked
+        return None, None
+
+    def check_stability(
+        self,
+        user_message: str,
+        state: InterviewState,
+    ) -> tuple[str | None, str | None]:
+        """Checks if candidate statement conflicts with an earlier banked statement (probe_stability)."""
+        lower = user_message.lower()
+        user_history = " ".join(m.content.lower() for m in state.messages if m.role == "user")
+        if ("multi-region" in lower or "cross-region" in lower) and (
+            "single-region" in user_history or "single region" in user_history
+        ):
+            return "probe_stability", "Earlier single-region vs now multi-region"
+        return None, None

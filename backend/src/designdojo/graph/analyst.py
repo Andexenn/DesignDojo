@@ -89,12 +89,14 @@ class RequirementsAnalystNode:
         system_prompt: str,
         trace_span: Any,
         return_meta: bool,
+        active_skill: str | None = None,
     ) -> tuple[str, InterviewState] | tuple[str, InterviewState, dict[str, Any]]:
         meta = {
             "model": "guardrail-analyst",
             "provider": "rule",
             "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
             "system_prompt": system_prompt,
+            "active_skill": active_skill,
         }
         self.last_response_meta = meta
         if trace_span is not None:
@@ -102,6 +104,7 @@ class RequirementsAnalystNode:
                 model=meta["model"],
                 provider=meta["provider"],
                 usage=meta["usage"],
+                active_skill=active_skill,
             )
         if return_meta:
             return reply, state, meta
@@ -115,6 +118,8 @@ class RequirementsAnalystNode:
         history: list[dict[str, str]] | None = None,
         trace_span: Any = None,
         return_meta: bool = False,
+        active_skill: str | None = None,
+        active_skill_directive: str | None = None,
     ) -> tuple[str, InterviewState] | tuple[str, InterviewState, dict[str, Any]]:
         """Executes the Requirements Analyst turn and extracts stated metrics."""
         updated_state = state.model_copy(deep=True)
@@ -123,7 +128,9 @@ class RequirementsAnalystNode:
         self._extract_metrics_into_state(user_message, updated_state)
 
         # 2. Build system prompt from problem canon and current state
-        system_prompt = self._build_system_prompt(problem_data, updated_state)
+        system_prompt = self._build_system_prompt(
+            problem_data, updated_state, active_skill_directive
+        )
 
         # 3. Assemble chat messages
         messages: list[dict[str, str]] = []
@@ -175,7 +182,74 @@ class RequirementsAnalystNode:
                 "patterns, durability requirements, and latency targets?"
             )
             return self._wrap_guardrail(
-                reply, updated_state, system_prompt, trace_span, return_meta
+                reply, updated_state, system_prompt, trace_span, return_meta, active_skill="redirect"
+            )
+
+        # DEV-008: deny_out_of_bank
+        # Candidate asks something with no basis in config ("what's the peak RPS?", "what regions?", etc.)
+        out_of_bank_indicators = [
+            "peak rps",
+            "peak qps",
+            "max rps",
+            "maximum rps",
+            "geographic",
+            "regions",
+            "countries",
+            "global vs",
+            "hardware",
+            "instance type",
+            "how many servers",
+            "cpu",
+            "ram size",
+            "network bandwidth",
+            "nic",
+            "bandwidth capacity",
+            "budget",
+            "cost limit",
+            "cloud budget",
+        ]
+        if active_skill == "deny_out_of_bank" or (
+            any(ind in lower for ind in out_of_bank_indicators)
+            and ("?" in lower or "what" in lower or "how" in lower)
+        ):
+            reply = (
+                "Not in the brief. If it matters to your design, state your assumption and your basis."
+            )
+            return self._wrap_guardrail(
+                reply,
+                updated_state,
+                system_prompt,
+                trace_span,
+                return_meta,
+                active_skill="deny_out_of_bank",
+            )
+
+        # probe_uniqueness
+        if active_skill == "probe_uniqueness":
+            reply = (
+                "How is that different from what we already banked? What new constraint does that add?"
+            )
+            return self._wrap_guardrail(
+                reply,
+                updated_state,
+                system_prompt,
+                trace_span,
+                return_meta,
+                active_skill="probe_uniqueness",
+            )
+
+        # probe_stability
+        if active_skill == "probe_stability":
+            reply = (
+                "Earlier you stated single-region is fine; this requirement assumes multi-region failover. Which holds?"
+            )
+            return self._wrap_guardrail(
+                reply,
+                updated_state,
+                system_prompt,
+                trace_span,
+                return_meta,
+                active_skill="probe_stability",
             )
 
         # DEV-007: Candidate asks for scale / write volume / read-to-write ratio
@@ -212,7 +286,7 @@ class RequirementsAnalystNode:
 
             reply = f"{scale_ans} What else do you want to know before you design?"
             return self._wrap_guardrail(
-                reply, updated_state, system_prompt, trace_span, return_meta
+                reply, updated_state, system_prompt, trace_span, return_meta, active_skill="answer_from_bank"
             )
 
         # Retention / Expiration Inquiry from Clarification Bank
@@ -235,7 +309,7 @@ class RequirementsAnalystNode:
 
             reply = f"{ret_ans} What else do you want to know before you design?"
             return self._wrap_guardrail(
-                reply, updated_state, system_prompt, trace_span, return_meta
+                reply, updated_state, system_prompt, trace_span, return_meta, active_skill="answer_from_bank"
             )
 
         # Custom Aliases Inquiry from Clarification Bank
@@ -258,7 +332,7 @@ class RequirementsAnalystNode:
 
             reply = f"{alias_ans} What else do you want to know before you design?"
             return self._wrap_guardrail(
-                reply, updated_state, system_prompt, trace_span, return_meta
+                reply, updated_state, system_prompt, trace_span, return_meta, active_skill="answer_from_bank"
             )
 
         # Analytics / Click Tracking Inquiry from Clarification Bank
@@ -281,7 +355,7 @@ class RequirementsAnalystNode:
 
             reply = f"{ana_ans} What else do you want to know before you design?"
             return self._wrap_guardrail(
-                reply, updated_state, system_prompt, trace_span, return_meta
+                reply, updated_state, system_prompt, trace_span, return_meta, active_skill="answer_from_bank"
             )
 
         # DEV-REQ-003: Peak vs Average RPS Query
@@ -458,7 +532,10 @@ class RequirementsAnalystNode:
         return response.content, updated_state
 
     def _build_system_prompt(
-        self, problem_data: dict[str, Any], state: InterviewState | None = None
+        self,
+        problem_data: dict[str, Any],
+        state: InterviewState | None = None,
+        active_skill_directive: str | None = None,
     ) -> str:
         title = problem_data.get("title", "System Design Challenge")
         prompt = problem_data.get("prompt", "")
@@ -519,7 +596,7 @@ class RequirementsAnalystNode:
         )
         whiteboard = state.whiteboard if (state and state.whiteboard) else "Empty"
 
-        return self.SYSTEM_PROMPT_TEMPLATE.format(
+        base_prompt = self.SYSTEM_PROMPT_TEMPLATE.format(
             problem_title=title,
             problem_prompt=prompt,
             seed_requirements=seed_reqs,
@@ -531,6 +608,11 @@ class RequirementsAnalystNode:
             banked_non_functional=banked_non_functional,
             whiteboard=whiteboard,
         )
+
+        if active_skill_directive:
+            base_prompt += f"\n\n### ACTIVE SKILL DIRECTIVE\n{active_skill_directive}\n"
+
+        return base_prompt
 
     def _extract_metrics_into_state(self, message: str, state: InterviewState) -> None:
         """Parses concrete scale metrics and requirements mentioned by the candidate."""

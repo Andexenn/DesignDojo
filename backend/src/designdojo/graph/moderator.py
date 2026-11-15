@@ -73,6 +73,10 @@ class ModeratorDecision(BaseModel):
         default=None,
         description="Meta-request intent (e.g. premature_depth, skip_to_scorecard, hint)",
     )
+    skill: str | None = Field(
+        default=None,
+        description="Active Layer-1 Moderator skill (open_interview, stage_announce, handoff, redirect, timeboxing)",
+    )
 
 
 class ModeratorNode:
@@ -117,21 +121,36 @@ class ModeratorNode:
         Pre-LLM guardrails always run first, followed by LLM reasoning or rule supervisor.
         """
         # 1. PRE-LLM GUARDRAILS (MOD-002, EDGE-002, MOD-001)
-        guardrail_decision = self._evaluate_pre_llm_guardrails(state, user_message)
-        if guardrail_decision is not None:
-            return guardrail_decision
+        decision = self._evaluate_pre_llm_guardrails(state, user_message)
 
         # 2. LLM Supervisor (if configured)
-        if self._llm is not None:
+        if decision is None and self._llm is not None:
             try:
-                return self._call_llm(state, user_message, problem_config)
+                decision = self._call_llm(state, user_message, problem_config)
             except Exception as e:
                 logger.error(
                     "LLM supervisor call failed (%s), falling back to deterministic rules", e
                 )
 
         # 3. Deterministic rule supervisor
-        return self._evaluate_rules(state, user_message, problem_config)
+        if decision is None:
+            decision = self._evaluate_rules(state, user_message, problem_config)
+
+        # 4. Attach Layer-1 Moderator Skill if not explicitly assigned
+        if decision.skill is None:
+            if state.turnCount == 1 and state.stage == "CLARIFYING":
+                decision.skill = "open_interview"
+            elif decision.advance_stage:
+                decision.skill = "stage_announce"
+            elif decision.meta_intent == "redirect":
+                decision.skill = "redirect"
+            elif (
+                decision.next_speaker != state.lastSpeaker
+                and decision.next_speaker != "moderator"
+            ):
+                decision.skill = "handoff"
+
+        return decision
 
     def _evaluate_pre_llm_guardrails(
         self, state: InterviewState, user_message: str
@@ -233,7 +252,26 @@ class ModeratorNode:
                     reason="Explicit @mention override to Requirements Analyst",
                 )
 
-        # D. Scenario continuity: do not route away during an active drill
+        # D. Outsourcing / "what would you do" redirect guardrail (redirect skill)
+        outsourcing_pats = [
+            r"\bwhat would you (?:do|pick|choose)\b",
+            r"\bhow would you design\b",
+            r"\bwhat do you think i should\b",
+        ]
+        if any(re.search(pat, lower_msg) for pat in outsourcing_pats):
+            target = state.lastSpeaker if state.lastSpeaker != "moderator" else "analyst"
+            return ModeratorDecision(
+                next_speaker=target,
+                advance_stage=False,
+                skill="redirect",
+                meta_intent="redirect",
+                reason="Candidate outsourcing design to panel: redirecting floor back to candidate",
+                transition_message=(
+                    "I'll stay neutral on that one. The design decisions belong to you — how would you approach it?"
+                ),
+            )
+
+        # E. Scenario continuity: do not route away during an active drill
         if state.activeScenario and state.stage == "DEEP_DIVE":
             return ModeratorDecision(
                 next_speaker="skeptic",
