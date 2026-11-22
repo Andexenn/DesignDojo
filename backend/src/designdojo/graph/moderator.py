@@ -75,7 +75,10 @@ class ModeratorDecision(BaseModel):
     )
     skill: str | None = Field(
         default=None,
-        description="Active Layer-1 Moderator skill (open_interview, stage_announce, handoff, redirect, timeboxing)",
+        description=(
+            "Active Layer-1 Moderator skill "
+            "(open_interview, stage_announce, handoff, redirect, timeboxing)"
+        ),
     )
 
 
@@ -267,7 +270,8 @@ class ModeratorNode:
                 meta_intent="redirect",
                 reason="Candidate outsourcing design to panel: redirecting floor back to candidate",
                 transition_message=(
-                    "I'll stay neutral on that one. The design decisions belong to you — how would you approach it?"
+                    "I'll stay neutral on that one. "
+                    "The design decisions belong to you — how would you approach it?"
                 ),
             )
 

@@ -3,7 +3,6 @@ from __future__ import annotations
 import socket
 
 import pytest
-
 from designdojo.core.network import find_available_port, is_port_in_use
 
 

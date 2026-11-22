@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from typing import Any
 
 from designdojo.models.state import InterviewState
 
@@ -152,7 +153,7 @@ class RequirementsExtractorWorker:
         """Detects whether user message is a clarification inquiry and checks against problem bank.
 
         Returns:
-            ("answer_from_bank", {"field": field_name, "answer": verbatim_answer, "provenance": provenance_tag})
+            ("answer_from_bank", {"field": ..., "answer": ..., "provenance": ...}) if in bank.
             ("deny_out_of_bank", None) if asking for an unbanked/unstated parameter (DEV-008).
             (None, None) if not an inquiry.
         """
@@ -319,7 +320,7 @@ class RequirementsExtractorWorker:
         user_message: str,
         state: InterviewState,
     ) -> tuple[str | None, str | None]:
-        """Checks if user states a requirement that overlaps an already banked REQ (probe_uniqueness)."""
+        """Checks if user overlaps an already banked REQ (probe_uniqueness)."""
         lower = user_message.lower()
         all_banked = (
             state.requirements.functional
@@ -337,7 +338,7 @@ class RequirementsExtractorWorker:
         user_message: str,
         state: InterviewState,
     ) -> tuple[str | None, str | None]:
-        """Checks if candidate statement conflicts with an earlier banked statement (probe_stability)."""
+        """Checks if statement conflicts with an earlier statement (probe_stability)."""
         lower = user_message.lower()
         user_history = " ".join(m.content.lower() for m in state.messages if m.role == "user")
         if ("multi-region" in lower or "cross-region" in lower) and (

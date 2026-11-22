@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
-
-from designdojo.skills.registry import SkillRegistry, skill_registry
+from designdojo.skills.registry import skill_registry
 
 
 def test_registry_discovers_all_sixteen_skills():
@@ -22,7 +20,9 @@ def test_registry_discovers_all_sixteen_skills():
 
     for agent, count in expected_counts.items():
         agent_skills = skill_registry.list_skills(agent=agent)
-        assert len(agent_skills) == count, f"Expected {count} skills for {agent}, found {len(agent_skills)}"
+        assert len(agent_skills) == count, (
+            f"Expected {count} skills for {agent}, found {len(agent_skills)}"
+        )
 
 
 def test_each_skill_has_complete_five_field_schema():

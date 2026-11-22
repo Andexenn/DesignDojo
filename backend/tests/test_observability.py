@@ -3,14 +3,13 @@ from __future__ import annotations
 import tempfile
 from pathlib import Path
 
-from fastapi.testclient import TestClient
-
 from designdojo.graph.builder import process_turn
 from designdojo.main import app
 from designdojo.models.state import InterviewState
 from designdojo.observability.models import Trace
 from designdojo.observability.store import LocalTraceStore
 from designdojo.observability.tracer import trace_turn
+from fastapi.testclient import TestClient
 
 client = TestClient(app)
 

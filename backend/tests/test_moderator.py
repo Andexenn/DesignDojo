@@ -5,7 +5,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-
 from designdojo.graph.moderator import ModeratorDecision, ModeratorNode
 from designdojo.models.state import InterviewState
 

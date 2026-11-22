@@ -1,7 +1,6 @@
-from fastapi.testclient import TestClient
-
 from designdojo.main import app
 from designdojo.models.state import InterviewState
+from fastapi.testclient import TestClient
 
 client = TestClient(app)
 

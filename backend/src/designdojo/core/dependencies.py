@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from fastapi import Depends
-
 from designdojo.config import Settings, settings
 from designdojo.graph.checkpointer import InterviewCheckpointer, checkpointer
 from designdojo.observability.store import LocalTraceStore, trace_store
@@ -11,6 +9,7 @@ from designdojo.services.catalog_service import CatalogService
 from designdojo.services.config_service import ConfigService
 from designdojo.services.interview_service import InterviewService
 from designdojo.services.trace_service import TraceService
+from fastapi import Depends
 
 
 def get_settings() -> Settings:

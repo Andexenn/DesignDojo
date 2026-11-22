@@ -54,7 +54,7 @@ def start_interview(problem_id: str = "url-shortener") -> dict[str, Any]:
     """Starts a new system design interview session for the specified problem kata.
 
     Args:
-        problem_id: ID of the problem kata (e.g. 'url-shortener', 'notification-service', 'news-feed').
+        problem_id: Problem ID (e.g. 'url-shortener', 'notification-service', 'news-feed').
     """
     res = interview_service.start_interview(problem_id)
     return {
@@ -97,7 +97,7 @@ def candidate_turn(
 
 @mcp_server.tool()
 def get_whiteboard(session_id: str) -> dict[str, Any]:
-    """Returns the current whiteboard text snapshot and parsed React Flow graph for an interview session."""
+    """Returns whiteboard text snapshot and parsed React Flow graph for a session."""
     state = checkpointer.get_latest_state(session_id)
     if not state:
         return {"error": f"Session '{session_id}' not found"}

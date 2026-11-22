@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from typing import Any
 
 from designdojo.models.state import InterviewState
 
@@ -77,7 +78,9 @@ class FactCheckerWorker:
         ]
         has_basis = any(ind in lower for ind in basis_indicators)
 
-        if not has_basis and ("assume" in lower or "need" in lower or "handle" in lower or "size" in lower):
+        if not has_basis and any(
+            verb in lower for verb in ("assume", "need", "handle", "size")
+        ):
             return "assumed_basis_tick", {"claim": found_claim}
 
         return None, None
@@ -87,10 +90,10 @@ class FactCheckerWorker:
         user_message: str,
         state: InterviewState,
     ) -> tuple[str | None, dict[str, Any] | None]:
-        """Detects implausible ratio between candidate's past stated numbers and current numbers (magnitude_probe)."""
+        """Detects implausible ratios across turns against stated numbers (magnitude_probe)."""
         lower = user_message.lower()
 
-        # Check for 4,000 / 20,000 writes/sec when earlier numbers were ~40 writes/sec (100x mismatch)
+        # Flag 4k / 20k / 40k writes/sec when earlier numbers were ~40 writes/sec (100x mismatch)
         mismatch_pats = [
             r"\b(?:4,?000|20,?000|40,?000)\s*(?:writes?|qps|rps)\b",
             r"\b(?:40|100)\s*tb\b",

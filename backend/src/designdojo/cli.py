@@ -338,7 +338,10 @@ def main() -> None:
     # `designdojo mcp`
     p_mcp = subparsers.add_parser(
         "mcp",
-        help="Run Model Context Protocol (MCP) STDIO server for Claude Desktop / Cursor / Antigravity",
+        help=(
+            "Run Model Context Protocol (MCP) STDIO server "
+            "for Claude Desktop / Cursor / Antigravity"
+        ),
     )
     p_mcp.set_defaults(func=cmd_mcp)
 

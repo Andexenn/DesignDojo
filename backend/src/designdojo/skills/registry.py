@@ -59,11 +59,21 @@ class SkillRegistry:
         agent = path.parent.name
 
         # Extract sections using regex
-        trigger_match = re.search(r"## 1\. Trigger\s*\n(.*?)(?=\n## 2\.|$)", text, re.DOTALL)
-        moves_match = re.search(r"## 2\. Constrained Dialogue Moves\s*\n(.*?)(?=\n## 3\.|$)", text, re.DOTALL)
-        sample_match = re.search(r"## 3\. Sample Line.*?\n(.*?)(?=\n## 4\.|$)", text, re.DOTALL)
-        guardrail_match = re.search(r"## 4\. Contract Guardrail\s*\n(.*?)(?=\n## 5\.|$)", text, re.DOTALL)
-        coverage_match = re.search(r"## 5\. Empirical Coverage.*?\n(.*?)(?=\n##|$)", text, re.DOTALL)
+        trigger_match = re.search(
+            r"## 1\. Trigger\s*\n(.*?)(?=\n## 2\.|$)", text, re.DOTALL
+        )
+        moves_match = re.search(
+            r"## 2\. Constrained Dialogue Moves\s*\n(.*?)(?=\n## 3\.|$)", text, re.DOTALL
+        )
+        sample_match = re.search(
+            r"## 3\. Sample Line.*?\n(.*?)(?=\n## 4\.|$)", text, re.DOTALL
+        )
+        guardrail_match = re.search(
+            r"## 4\. Contract Guardrail\s*\n(.*?)(?=\n## 5\.|$)", text, re.DOTALL
+        )
+        coverage_match = re.search(
+            r"## 5\. Empirical Coverage.*?\n(.*?)(?=\n##|$)", text, re.DOTALL
+        )
 
         def _clean(val: str) -> str:
             lines = [line.strip() for line in val.strip().splitlines() if line.strip() != "---"]
@@ -74,7 +84,9 @@ class SkillRegistry:
         moves = [
             re.sub(r"^\d+\.\s*", "", line).strip()
             for line in raw_moves.splitlines()
-            if line.strip() and line.strip() != "---" and (line.strip()[0].isdigit() or line.strip().startswith("*") or line.strip().startswith("-"))
+            if (stripped := line.strip())
+            and stripped != "---"
+            and (stripped[0].isdigit() or stripped.startswith(("*", "-")))
         ]
         sample_line = _clean(sample_match.group(1)).replace(">", "").strip() if sample_match else ""
         guardrail = _clean(guardrail_match.group(1)) if guardrail_match else ""

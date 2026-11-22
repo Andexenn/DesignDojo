@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import pytest
-
 from designdojo.graph.analyst import analyst_node
 from designdojo.loaders.problem_loader import ProblemLoader
 from designdojo.models.state import InterviewState

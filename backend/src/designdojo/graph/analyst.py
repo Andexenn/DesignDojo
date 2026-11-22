@@ -182,11 +182,16 @@ class RequirementsAnalystNode:
                 "patterns, durability requirements, and latency targets?"
             )
             return self._wrap_guardrail(
-                reply, updated_state, system_prompt, trace_span, return_meta, active_skill="redirect"
+                reply,
+                updated_state,
+                system_prompt,
+                trace_span,
+                return_meta,
+                active_skill="redirect",
             )
 
         # DEV-008: deny_out_of_bank
-        # Candidate asks something with no basis in config ("what's the peak RPS?", "what regions?", etc.)
+        # Candidate asks something with no basis in config ("what's the peak RPS?", regions, etc.)
         out_of_bank_indicators = [
             "peak rps",
             "peak qps",
@@ -213,7 +218,8 @@ class RequirementsAnalystNode:
             and ("?" in lower or "what" in lower or "how" in lower)
         ):
             reply = (
-                "Not in the brief. If it matters to your design, state your assumption and your basis."
+                "Not in the brief. If it matters to your design, "
+                "state your assumption and your basis."
             )
             return self._wrap_guardrail(
                 reply,
@@ -227,7 +233,8 @@ class RequirementsAnalystNode:
         # probe_uniqueness
         if active_skill == "probe_uniqueness":
             reply = (
-                "How is that different from what we already banked? What new constraint does that add?"
+                "How is that different from what we already banked? "
+                "What new constraint does that add?"
             )
             return self._wrap_guardrail(
                 reply,
@@ -241,7 +248,8 @@ class RequirementsAnalystNode:
         # probe_stability
         if active_skill == "probe_stability":
             reply = (
-                "Earlier you stated single-region is fine; this requirement assumes multi-region failover. Which holds?"
+                "Earlier you stated single-region is fine; "
+                "this requirement assumes multi-region failover. Which holds?"
             )
             return self._wrap_guardrail(
                 reply,
@@ -286,7 +294,12 @@ class RequirementsAnalystNode:
 
             reply = f"{scale_ans} What else do you want to know before you design?"
             return self._wrap_guardrail(
-                reply, updated_state, system_prompt, trace_span, return_meta, active_skill="answer_from_bank"
+                reply,
+                updated_state,
+                system_prompt,
+                trace_span,
+                return_meta,
+                active_skill="answer_from_bank",
             )
 
         # Retention / Expiration Inquiry from Clarification Bank
@@ -309,7 +322,12 @@ class RequirementsAnalystNode:
 
             reply = f"{ret_ans} What else do you want to know before you design?"
             return self._wrap_guardrail(
-                reply, updated_state, system_prompt, trace_span, return_meta, active_skill="answer_from_bank"
+                reply,
+                updated_state,
+                system_prompt,
+                trace_span,
+                return_meta,
+                active_skill="answer_from_bank",
             )
 
         # Custom Aliases Inquiry from Clarification Bank
@@ -332,7 +350,12 @@ class RequirementsAnalystNode:
 
             reply = f"{alias_ans} What else do you want to know before you design?"
             return self._wrap_guardrail(
-                reply, updated_state, system_prompt, trace_span, return_meta, active_skill="answer_from_bank"
+                reply,
+                updated_state,
+                system_prompt,
+                trace_span,
+                return_meta,
+                active_skill="answer_from_bank",
             )
 
         # Analytics / Click Tracking Inquiry from Clarification Bank
@@ -355,7 +378,12 @@ class RequirementsAnalystNode:
 
             reply = f"{ana_ans} What else do you want to know before you design?"
             return self._wrap_guardrail(
-                reply, updated_state, system_prompt, trace_span, return_meta, active_skill="answer_from_bank"
+                reply,
+                updated_state,
+                system_prompt,
+                trace_span,
+                return_meta,
+                active_skill="answer_from_bank",
             )
 
         # DEV-REQ-003: Peak vs Average RPS Query

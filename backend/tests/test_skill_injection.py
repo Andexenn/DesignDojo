@@ -1,16 +1,14 @@
-"""Unit and integration tests for Layer-1 Agent Skills triggers, detectors, and dynamic prompt injection."""
+"""Unit and integration tests for Layer-1 Agent Skills triggers and dynamic prompt injection."""
 
 from __future__ import annotations
 
 import pytest
-
 from designdojo.graph.analyst import analyst_node
 from designdojo.graph.builder import process_turn
 from designdojo.graph.moderator import ModeratorNode
 from designdojo.graph.workers import extractor_worker, fact_worker
 from designdojo.loaders.problem_loader import ProblemLoader
-from designdojo.models.state import ChatMessage, InterviewState, RequirementsState
-from designdojo.skills.registry import skill_registry
+from designdojo.models.state import InterviewState, RequirementsState
 
 
 @pytest.fixture
@@ -51,7 +49,9 @@ def test_extractor_matches_in_bank_scale(problem_data):
 
 def test_extractor_matches_in_bank_retention(problem_data):
     """Candidate asks about link retention; triggers answer_from_bank with 10+ year permanence."""
-    skill, data = extractor_worker.match_bank("How long do shortened links need to live?", problem_data)
+    skill, data = extractor_worker.match_bank(
+        "How long do shortened links need to live?", problem_data
+    )
     assert skill == "answer_from_bank"
     assert data is not None
     assert "10+" in data["answer"] or "retention" in data["answer"].lower()
@@ -59,17 +59,23 @@ def test_extractor_matches_in_bank_retention(problem_data):
 
 def test_extractor_denies_out_of_bank_peak_rps(problem_data):
     """Candidate asks for peak RPS (unstated in brief); triggers deny_out_of_bank (DEV-008)."""
-    skill, data = extractor_worker.match_bank("What is the peak RPS we need to handle?", problem_data)
+    skill, data = extractor_worker.match_bank(
+        "What is the peak RPS we need to handle?", problem_data
+    )
     assert skill == "deny_out_of_bank"
     assert data is None
 
 
 def test_extractor_denies_out_of_bank_hardware_budget(problem_data):
     """Candidate asks for hardware instance types or budget; triggers deny_out_of_bank."""
-    skill, _ = extractor_worker.match_bank("What instance type and hardware budget do we have?", problem_data)
+    skill, _ = extractor_worker.match_bank(
+        "What instance type and hardware budget do we have?", problem_data
+    )
     assert skill == "deny_out_of_bank"
 
-    skill_geo, _ = extractor_worker.match_bank("What geographic regions are users located in?", problem_data)
+    skill_geo, _ = extractor_worker.match_bank(
+        "What geographic regions are users located in?", problem_data
+    )
     assert skill_geo == "deny_out_of_bank"
 
 
@@ -95,8 +101,10 @@ def test_analyst_executes_dev_008_deny_out_of_bank(fresh_state, problem_data):
 
 
 def test_fact_checker_detects_bare_scale_assertion_assumed_basis_tick(fresh_state):
-    """Candidate asserts bare scale (10,000 writes/sec) with no basis; triggers assumed_basis_tick."""
-    skill, data = fact_worker.detect_scale_claim("I will assume 10,000 writes per second.", fresh_state)
+    """Bare scale assertion (10,000 writes/sec) without basis triggers assumed_basis_tick."""
+    skill, data = fact_worker.detect_scale_claim(
+        "I will assume 10,000 writes per second.", fresh_state
+    )
     assert skill == "assumed_basis_tick"
     assert data is not None
     assert "10,000 writes" in data["claim"] or "10,000" in data["claim"]
@@ -105,14 +113,17 @@ def test_fact_checker_detects_bare_scale_assertion_assumed_basis_tick(fresh_stat
 def test_fact_checker_ignores_scale_with_technical_derivation(fresh_state):
     """Candidate states scale backed by derivation from the brief; does NOT tick."""
     user_msg = (
-        "Based on 100M URLs per month divided by 2.6 million seconds, that is derived as roughly 40 writes per second."
+        "Based on 100M URLs per month divided by 2.6 million seconds, "
+        "that is derived as roughly 40 writes per second."
     )
     skill, _ = fact_worker.detect_scale_claim(user_msg, fresh_state)
-    assert skill is None, "Should not flag an assumed basis tick when derivation from brief is present"
+    assert skill is None, (
+        "Should not flag an assumed basis tick when derivation from brief is present"
+    )
 
 
 def test_fact_checker_detects_magnitude_probe_ratio_mismatch():
-    """Candidate previously banked 100M URLs/mo (~40 writes/sec) but designs for 4,000 writes/sec (100x mismatch)."""
+    """Banked ~40 writes/sec vs 4,000 writes/sec triggers 100x magnitude mismatch."""
     state = InterviewState(
         problem="url-shortener",
         stage="DEEP_DIVE",
@@ -120,14 +131,16 @@ def test_fact_checker_detects_magnitude_probe_ratio_mismatch():
             scaleEstimates=["~100M new URLs/month, 10:1 read-to-write ratio", "40 writes/sec"]
         ),
     )
-    skill, data = fact_worker.detect_magnitude_mismatch("Let's size our queue for 4,000 writes/sec peak.", state)
+    skill, data = fact_worker.detect_magnitude_mismatch(
+        "Let's size our queue for 4,000 writes/sec peak.", state
+    )
     assert skill == "magnitude_probe"
     assert data is not None
     assert "4,000" in data["current"]
 
 
 def test_skeptic_node_executes_assumed_basis_tick(fresh_state, problem_data):
-    """End-to-end turn where bare scale claim routes to Skeptic; triggers assumed_basis_tick probe."""
+    """End-to-end turn where bare scale routes to Skeptic; triggers assumed_basis_tick probe."""
     fresh_state.stage = "DEEP_DIVE"
     fresh_state.speakingTurns["architect"] = 2
     fresh_state.speakingTurns["skeptic"] = 0
@@ -227,7 +240,13 @@ def test_moderator_handoff_has_no_banned_praise_words(problem_data):
         stage="DEEP_DIVE",
         turnCount=5,
         lastSpeaker="analyst",
-        speakingTurns={"moderator": 1, "analyst": 2, "architect": 1, "skeptic": 1, "hiring_manager": 0},
+        speakingTurns={
+            "moderator": 1,
+            "analyst": 2,
+            "architect": 1,
+            "skeptic": 1,
+            "hiring_manager": 0,
+        },
     )
     moderator = ModeratorNode()
     decision = moderator.decide(state, "@data what about partition keys?", problem_data)

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import pytest
-
 from designdojo.llm.client import UniversalLLMClient, _normalize_usage
 
 

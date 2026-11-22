@@ -209,7 +209,6 @@ def architect_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
     msg = gstate.user_message
     prob = gstate.problem_data
     lower = msg.lower()
-    detected = gstate.meta.get("detected_skills", {})
 
     st.speakingTurns["architect"] = st.speakingTurns.get("architect", 0) + 1
     st.lastSpeaker = "architect"
@@ -483,7 +482,6 @@ def hiring_manager_speaker_node(gstate: InterviewGraphState) -> InterviewGraphSt
     st = gstate.state
     msg = gstate.user_message
     lower = msg.lower()
-    detected = gstate.meta.get("detected_skills", {})
 
     st.speakingTurns["hiring_manager"] = st.speakingTurns.get("hiring_manager", 0) + 1
     st.lastSpeaker = "hiring_manager"

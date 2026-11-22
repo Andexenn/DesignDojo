@@ -1,8 +1,7 @@
 from __future__ import annotations
 
-from fastapi.testclient import TestClient
-
 from designdojo.main import app
+from fastapi.testclient import TestClient
 
 client = TestClient(app)
 
