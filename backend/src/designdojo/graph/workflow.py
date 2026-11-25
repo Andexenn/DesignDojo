@@ -26,7 +26,7 @@ from designdojo.models.state import (
 from designdojo.skills.registry import skill_registry
 from designdojo.tools.analyst_tools import estimate_qps
 from designdojo.tools.architect_tools import get_canon_pitfalls
-from designdojo.tools.hiring_tools import evaluate_session_scores
+from designdojo.tools.hiring_tools import evaluate_session_scores, render_scorecard_narrative
 from designdojo.tools.moderator_tools import stage_gate_status
 from designdojo.tools.skeptic_tools import simulate_load
 
@@ -54,7 +54,9 @@ def pre_turn_workers_node(gstate: InterviewGraphState) -> InterviewGraphState:
 
     # Detect Layer-3 extractor triggers (bank matching, dedup, stability)
     detected_skills: dict[str, Any] = {}
-    bank_skill, bank_data = extractor_worker.match_bank(msg, prob)
+    bank_skill, bank_data = extractor_worker.match_bank(
+        msg, prob, session_params=st.session_params
+    )
     if bank_skill:
         detected_skills["extractor_bank"] = {"skill": bank_skill, "data": bank_data}
 
@@ -105,7 +107,7 @@ def moderator_supervisor_node(gstate: InterviewGraphState) -> InterviewGraphStat
         )
     )
 
-    decision = moderator.decide(st, msg, prob)
+    decision = moderator.decide(st, msg, prob, gate_status=gate_info)
 
     st.route = {
         "target_agent": decision.next_speaker,
@@ -177,11 +179,13 @@ def analyst_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
 
     _, history = memory_worker.build_prompt_memory(st, exclude_last=True)
 
-    # Inject dynamic Layer-1 skill directive if code trigger detected
+    # Inject dynamic Layer-1 skill directive + verbatim bank provenance if code trigger detected
     active_skill = None
+    bank_data: dict[str, Any] | None = None
     detected = gstate.meta.get("detected_skills", {})
     if "extractor_bank" in detected:
         active_skill = detected["extractor_bank"]["skill"]
+        bank_data = detected["extractor_bank"].get("data")
     elif "extractor_dedup" in detected:
         active_skill = detected["extractor_dedup"]["skill"]
     elif "extractor_stability" in detected:
@@ -201,6 +205,7 @@ def analyst_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
         return_meta=True,
         active_skill=active_skill,
         active_skill_directive=skill_directive,
+        bank_data=bank_data,
     )
 
     st.messages.append(ChatMessage(role="assistant", sender="analyst", content=reply))
@@ -623,6 +628,8 @@ def hiring_manager_speaker_node(gstate: InterviewGraphState) -> InterviewGraphSt
         dat_s = scores["data_modeling"]
         scl_s = scores["scalability_reasoning"]
         trd_s = scores["trade_off_articulation"]
+        narrative = render_scorecard_narrative(eval_out, gstate.problem_data, st)
+        narrative_section = f"\n\nCoaching Summary: {narrative}" if narrative else ""
         specialist_text = (
             f"Final Dojo Scorecard: {belt.title()} Belt{ceiling_note} ({total_score}/100)\n"
             f"- Requirements Gathering: {req_s}/5 (Weight: 20%)\n"
@@ -632,6 +639,7 @@ def hiring_manager_speaker_node(gstate: InterviewGraphState) -> InterviewGraphSt
             f"Transcript Evidence:\n{ev_section}\n\n"
             f"Strengths: {'; '.join(strengths)}\n"
             f"Weaknesses: {'; '.join(weaknesses)}"
+            f"{narrative_section}"
         )
 
     st.finalScorecard = ScorecardResult(

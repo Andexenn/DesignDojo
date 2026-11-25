@@ -149,8 +149,12 @@ class RequirementsExtractorWorker:
         self,
         user_message: str,
         problem_data: dict[str, Any],
+        session_params: dict[str, Any] | None = None,
     ) -> tuple[str | None, dict[str, Any] | None]:
         """Detects whether user message is a clarification inquiry and checks against problem bank.
+
+        Honors frozen session `clarification_overrides` when present so belt-parameterized
+        sessions always release their session-specific verbatim figures.
 
         Returns:
             ("answer_from_bank", {"field": ..., "answer": ..., "provenance": ...}) if in bank.
@@ -197,9 +201,10 @@ class RequirementsExtractorWorker:
         if not is_question:
             return None, None
 
-        # 1. Check known in-bank topics
+        # 1. Check known in-bank topics (frozen session overrides take precedence)
         c_bank = problem_data.get("clarification_bank", [])
         seed = problem_data.get("seed_requirements", {})
+        overrides = (session_params or {}).get("clarification_overrides", {}) or {}
 
         # Scale inquiry
         if any(
@@ -218,18 +223,24 @@ class RequirementsExtractorWorker:
                 "links a month",
             ]
         ):
+            if overrides.get("scale"):
+                return "answer_from_bank", {
+                    "field": "scale & read/write ratio",
+                    "answer": overrides["scale"],
+                    "provenance": "bank_verbatim:session_params:scale",
+                }
             for item in c_bank:
                 if any(u in item.get("unlocks", []) for u in ["scale", "read_write_ratio"]):
                     return "answer_from_bank", {
                         "field": "scale & read/write ratio",
                         "answer": item.get("answer"),
-                        "provenance": "config:clarification_bank:scale",
+                        "provenance": "bank_verbatim:clarification_bank:scale",
                     }
             if "scale" in seed:
                 return "answer_from_bank", {
                     "field": "scale",
                     "answer": seed["scale"],
-                    "provenance": "config:seed_requirements:scale",
+                    "provenance": "bank_verbatim:seed_requirements:scale",
                 }
 
         # Retention / Expiration inquiry
@@ -245,47 +256,71 @@ class RequirementsExtractorWorker:
                 "live",
             ]
         ):
+            if overrides.get("retention"):
+                return "answer_from_bank", {
+                    "field": "retention",
+                    "answer": overrides["retention"],
+                    "provenance": "bank_verbatim:session_params:retention",
+                }
             for item in c_bank:
                 if "retention" in item.get("unlocks", []):
                     return "answer_from_bank", {
                         "field": "retention",
                         "answer": item.get("answer"),
-                        "provenance": "config:clarification_bank:retention",
+                        "provenance": "bank_verbatim:clarification_bank:retention",
                     }
             if "durability" in seed:
                 return "answer_from_bank", {
                     "field": "durability",
                     "answer": seed["durability"],
-                    "provenance": "config:seed_requirements:durability",
+                    "provenance": "bank_verbatim:seed_requirements:durability",
                 }
 
         # Custom Aliases inquiry
         if any(term in lower for term in ["custom alias", "custom aliases", "vanity"]):
+            if overrides.get("custom_aliases"):
+                return "answer_from_bank", {
+                    "field": "custom_aliases",
+                    "answer": overrides["custom_aliases"],
+                    "provenance": "bank_verbatim:session_params:custom_aliases",
+                }
             for item in c_bank:
                 if any("custom_aliases" in u for u in item.get("unlocks", [])):
                     return "answer_from_bank", {
                         "field": "custom_aliases",
                         "answer": item.get("answer"),
-                        "provenance": "config:clarification_bank:custom_aliases",
+                        "provenance": "bank_verbatim:clarification_bank:custom_aliases",
                     }
 
         # Analytics inquiry
         if any(term in lower for term in ["analytics", "click count", "click tracking", "metrics"]):
+            if overrides.get("analytics"):
+                return "answer_from_bank", {
+                    "field": "analytics",
+                    "answer": overrides["analytics"],
+                    "provenance": "bank_verbatim:session_params:analytics",
+                }
             for item in c_bank:
                 if any("analytics" in u for u in item.get("unlocks", [])):
                     return "answer_from_bank", {
                         "field": "analytics",
                         "answer": item.get("answer"),
-                        "provenance": "config:clarification_bank:analytics",
+                        "provenance": "bank_verbatim:clarification_bank:analytics",
                     }
 
         # Latency SLA inquiry
         if any(term in lower for term in ["latency", "sla", "response time", "p99"]):
+            if overrides.get("latency"):
+                return "answer_from_bank", {
+                    "field": "latency",
+                    "answer": overrides["latency"],
+                    "provenance": "bank_verbatim:session_params:latency",
+                }
             if "latency" in seed:
                 return "answer_from_bank", {
                     "field": "latency",
                     "answer": seed["latency"],
-                    "provenance": "config:seed_requirements:latency",
+                    "provenance": "bank_verbatim:seed_requirements:latency",
                 }
 
         # 2. Check for out-of-bank inquiries (DEV-008: parameters unstated in brief)

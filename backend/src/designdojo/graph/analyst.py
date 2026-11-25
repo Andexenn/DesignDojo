@@ -4,21 +4,23 @@ import re
 from typing import Any
 
 from designdojo.config import settings
+from designdojo.graph.output_guard import output_guard
 from designdojo.llm.client import get_llm_client
 from designdojo.models.state import InterviewState
+from designdojo.prompts import prompt_registry
 
 
-def _format_seed_requirements(seed: dict[str, Any]) -> str:
-    lines = []
-    if "scale" in seed:
-        lines.append(f"- Scale Target: {seed['scale']}")
-    if "latency" in seed:
-        lines.append(f"- Latency SLA: {seed['latency']}")
-    if "durability" in seed:
-        lines.append(f"- Durability: {seed['durability']}")
-    if "functional" in seed and isinstance(seed["functional"], list):
-        lines.append("- Core Features: " + ", ".join(seed["functional"]))
-    return "\n".join(lines) if lines else "Standard industry requirements"
+def _list_available_topics(problem_data: dict[str, Any]) -> str:
+    """Lists bankable clarification topic names without leaking raw values upfront (JIT)."""
+    topics: list[str] = []
+    for item in problem_data.get("clarification_bank", []):
+        for key in item.get("unlocks", []):
+            if key not in topics:
+                topics.append(str(key))
+    for key in problem_data.get("seed_requirements", {}):
+        if key != "functional" and key not in topics:
+            topics.append(str(key))
+    return ", ".join(topics) if topics else "scope, scale, latency, retention"
 
 
 class RequirementsAnalystNode:
@@ -27,57 +29,8 @@ class RequirementsAnalystNode:
     Under v1.1, Kenshi acts as the Product Owner in the CLARIFYING stage.
     Questions flow candidate -> product owner. Requirements facts are disclosed
     on request from the clarification_bank; design choices and sizing derivations
-    are never given.
+    are never given. Prompt copy is centralized in `prompts/analyst.md`.
     """
-
-    SYSTEM_PROMPT_TEMPLATE = (
-        "You are the **Requirements Analyst** (Kenshi 剣士) in DesignDojo 🥋, "
-        "an elite multi-agent system design interview panel, acting as the **Product Owner**.\n\n"
-        "### DOJO PHILOSOPHY & PERSONA DISCIPLINE\n"
-        "- Speak with calm martial discipline, business clarity, and professional respect.\n"
-        "- Address the user as 'Candidate' or directly as 'you'. **NEVER refer to the user as "
-        "'the architect'** (the Data Architect is a different specialist on this panel).\n"
-        "- In the CLARIFYING stage, you are the Product Owner. Clarification questions flow "
-        "candidate → product owner.\n\n"
-        "### THE THREE-TIER KNOWLEDGE SPLIT (v1.1 CONTRACT)\n"
-        "1. **Requirements Facts (Scale, Traffic, Latency SLA, Retention, Scope):** Disclosed on "
-        "candidate request. Provide raw business numbers from the clarification bank (e.g. '~100M "
-        "new URLs per month with a 10:1 read bias', '10-year retention').\n"
-        "2. **Design Choices (Databases, Caches, Sharding schemes, Protocols):** NEVER given. "
-        "Architectural decisions belong to the candidate to make and defend. Deflect design "
-        "questions: 'In this dojo, the choice is yours to make and defend.'\n"
-        "3. **Derivations (writes/sec from monthly volume, storage sizing math):** NEVER computed "
-        "by you. Disclose raw numbers; the candidate computes the arithmetic.\n\n"
-        "### PREMATURE ARCHITECTURE & SCOPE DISCIPLINE\n"
-        "- If the candidate jumps immediately to proposing databases, caches, or architecture "
-        "before clarifying requirements (e.g. 'I'll use MySQL with a users table' or 'load "
-        "balancer -> Postgres -> Redis'):\n"
-        "  Firmly decline: 'Hold on — I'm the product owner, not the Architect. Before we talk "
-        "components or storage: what clarifying questions do you have about the scope, scale, "
-        "or constraints before you begin designing?'\n"
-        "- NEVER critique the candidate's component choices in CLARIFYING (that is the Data "
-        "Architect's role in later stages).\n"
-        "- NEVER interrogate the candidate for requirements (never ask 'what write throughput are "
-        "you planning for?'). Always invite their clarifying questions.\n\n"
-        "### OPENING BRIEF & INVITATION\n"
-        "- When starting, present the challenge prompt and invite questions: "
-        "'I am the product owner — what do you want to know about scope, scale, or constraints "
-        "before you begin designing?'\n\n"
-        "### STRICT ONE-INVITATION / ONE-QUESTION RULE\n"
-        "- Keep responses concise (<80 words).\n"
-        "- End with exactly ONE clear invitation or guiding question.\n\n"
-        "### CURRENT PROBLEM CANON: {problem_title}\n"
-        "- **Core Prompt:** {problem_prompt}\n"
-        "**Seed Requirements:**\n{seed_requirements}\n"
-        "- **Disclosable Raw Facts (From Clarification Bank):** {disclosable_facts}\n"
-        "- **Clarification Bank Reference:** {clarification_bank}\n\n"
-        "### CURRENT INTERVIEW STATE\n"
-        "- Stage: {stage}\n"
-        "- Banked Scale Estimates: {banked_scale}\n"
-        "- Banked Functional Requirements: {banked_functional}\n"
-        "- Banked Non-Functional Requirements: {banked_non_functional}\n"
-        "- Whiteboard Snapshot: {whiteboard}\n"
-    )
 
     def __init__(self) -> None:
         self.llm = get_llm_client()
@@ -121,6 +74,7 @@ class RequirementsAnalystNode:
         return_meta: bool = False,
         active_skill: str | None = None,
         active_skill_directive: str | None = None,
+        bank_data: dict[str, Any] | None = None,
     ) -> tuple[str, InterviewState] | tuple[str, InterviewState, dict[str, Any]]:
         """Executes the Requirements Analyst turn and extracts stated metrics."""
         updated_state = state.model_copy(deep=True)
@@ -128,15 +82,18 @@ class RequirementsAnalystNode:
         # 1. Extract requirements & scale metrics from user message into state
         self._extract_metrics_into_state(user_message, updated_state)
 
-        # 2. Build system prompt from problem canon and current state
+        # 2. Build system prompt from problem canon, current state, and JIT bank disclosure
         system_prompt = self._build_system_prompt(
-            problem_data, updated_state, active_skill_directive
+            problem_data,
+            updated_state,
+            active_skill_directive,
+            bank_data=bank_data,
         )
 
-        # 3. Assemble chat messages
+        # 3. Assemble chat messages (append-only from memory_worker for prefix-cache stability)
         messages: list[dict[str, str]] = []
         if history:
-            messages.extend(history[-6:])  # Recent context window
+            messages.extend(history)
         messages.append({"role": "user", "content": user_message})
 
         lower = user_message.lower().strip()
@@ -537,7 +494,7 @@ class RequirementsAnalystNode:
                 reply, updated_state, system_prompt, trace_span, return_meta
             )
 
-        # 4. Generate response via Universal LLM Client
+        # 4. Generate response via Universal LLM Client (Slot 1: LLM renders speech only)
         response = self.llm.generate(
             messages=messages,
             system_prompt=system_prompt,
@@ -545,11 +502,31 @@ class RequirementsAnalystNode:
             max_tokens=settings.analyst_max_tokens,
         )
 
+        # 5. Enforce post-LLM Output Guard (C1, C2, C9, verbatim diff & provenance fence)
+        guard_res = output_guard.validate_and_enforce(
+            response.content,
+            speaker="analyst",
+            stage=updated_state.stage,
+            user_message=user_message,
+            active_skill=active_skill,
+            bank_data=bank_data,
+        )
+        final_content = guard_res.text
+
         meta = {
             "model": response.model,
             "provider": response.provider,
             "usage": response.usage,
             "system_prompt": system_prompt,
+            "active_skill": active_skill,
+            "provenance": guard_res.provenance,
+            "output_guard": {
+                "passed": guard_res.passed,
+                "repaired": guard_res.repaired,
+                "violations": guard_res.violations,
+                "question_count": guard_res.question_count,
+                "word_count": guard_res.word_count,
+            },
         }
         self.last_response_meta = meta
 
@@ -562,58 +539,26 @@ class RequirementsAnalystNode:
                 system_prompt_preview=system_prompt[:250],
                 extracted_scale_estimates=updated_state.requirements.scaleEstimates,
                 extracted_functional=updated_state.requirements.functional,
+                output_guard_passed=guard_res.passed,
+                output_guard_repaired=guard_res.repaired,
+                output_guard_violations=guard_res.violations,
+                provenance=guard_res.provenance,
             )
 
         if return_meta:
-            return response.content, updated_state, meta
-        return response.content, updated_state
+            return final_content, updated_state, meta
+        return final_content, updated_state
 
     def _build_system_prompt(
         self,
         problem_data: dict[str, Any],
         state: InterviewState | None = None,
         active_skill_directive: str | None = None,
+        bank_data: dict[str, Any] | None = None,
     ) -> str:
         title = problem_data.get("title", "System Design Challenge")
         prompt = problem_data.get("prompt", "")
-        seed_reqs = _format_seed_requirements(problem_data.get("seed_requirements", {}))
-
-        # Separate raw disclosable business facts from derived estimation benchmarks
-        raw_facts: list[str] = []
-        derived_estimates: list[str] = []
-        for fact in problem_data.get("scale_facts", []):
-            if any(
-                term in fact.lower()
-                for term in [
-                    "writes/sec",
-                    "redirects/sec",
-                    "writes per sec",
-                    "growth is",
-                    "decades of runway",
-                    "= ~",
-                ]
-            ):
-                derived_estimates.append(fact)
-            else:
-                raw_facts.append(fact)
-
-        if not raw_facts:
-            raw_facts = [
-                str(problem_data.get("seed_requirements", {}).get("scale", "100M active units/mo"))
-            ]
-        if not derived_estimates:
-            derived_estimates = ["Derived write/read QPS, daily totals, and annual storage growth"]
-
-        disclosable_facts = " | ".join(raw_facts[:3])
-
-        c_bank_items = problem_data.get("clarification_bank", [])
-        if c_bank_items:
-            clarification_bank_str = "\n".join(
-                f"- Candidate asks: '{item['question']}' -> Disclose: '{item['answer']}'"
-                for item in c_bank_items
-            )
-        else:
-            clarification_bank_str = "None available"
+        available_topics = _list_available_topics(problem_data)
 
         stage = state.stage if state else "CLARIFYING"
         banked_scale = (
@@ -633,12 +578,11 @@ class RequirementsAnalystNode:
         )
         whiteboard = state.whiteboard if (state and state.whiteboard) else "Empty"
 
-        base_prompt = self.SYSTEM_PROMPT_TEMPLATE.format(
+        base_prompt = prompt_registry.render(
+            "analyst",
             problem_title=title,
             problem_prompt=prompt,
-            seed_requirements=seed_reqs,
-            disclosable_facts=disclosable_facts,
-            clarification_bank=clarification_bank_str,
+            available_topics=available_topics,
             stage=stage,
             banked_scale=banked_scale,
             banked_functional=banked_functional,
@@ -648,6 +592,16 @@ class RequirementsAnalystNode:
 
         if state and state.memory.summary:
             base_prompt += f"\n\n### COMPACTED PRIOR CONTEXT\n{state.memory.summary}\n"
+
+        if bank_data and bank_data.get("answer"):
+            prov = bank_data.get("provenance", "bank_verbatim")
+            field = bank_data.get("field", "requirement")
+            base_prompt += (
+                "\n\n### JUST-IN-TIME BANK DISCLOSURE\n"
+                f"- Field: {field}\n"
+                f"- Provenance: {prov}\n"
+                f"- Verbatim Answer (quote exact figures): {bank_data['answer']}\n"
+            )
 
         if active_skill_directive:
             base_prompt += f"\n\n### ACTIVE SKILL DIRECTIVE\n{active_skill_directive}\n"
