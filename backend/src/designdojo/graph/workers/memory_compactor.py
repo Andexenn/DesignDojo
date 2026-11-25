@@ -201,54 +201,6 @@ class MemoryCompactorWorker:
             summary = summary[: max_chars - 3].rstrip() + "..."
         return summary
 
-    def _try_llm_summary(
-        self,
-        state: InterviewState,
-        span: list[ChatMessage],
-        prior_summary: str,
-        max_chars: int,
-    ) -> str | None:
-        """Uses configured live LLM to summarize older turns factually when non-mock."""
-        if settings.llm_provider.lower() == "mock":
-            return None
-
-        try:
-            from designdojo.llm.client import get_llm_client
-
-            client = get_llm_client()
-            if client.provider == "mock":
-                return None
-
-            span_lines = [
-                f"[{m.sender or m.role}]: {' '.join(m.content.split())[:280]}" for m in span
-            ]
-            user_payload = (
-                f"Prior compacted memory:\n{prior_summary or '(none)'}\n\n"
-                f"Banked state: stage={state.stage}, "
-                f"scale={state.requirements.scaleEstimates}, "
-                f"components={state.componentsMentioned}, "
-                f"unresolved={state.unresolvedQuestions}\n\n"
-                f"Turns to compact:\n" + "\n".join(span_lines)
-            )
-            system_prompt = (
-                "You are a neutral transcript compactor for DesignDojo. Summarize the prior "
-                "memory and newly aged turns into <= 160 words of crisp bullet points. "
-                "Preserve exact candidate numbers, component choices, stated trade-offs, and "
-                "open questions. NEVER invent facts, NEVER evaluate or score the candidate."
-            )
-            resp = client.generate(
-                messages=[{"role": "user", "content": user_payload}],
-                system_prompt=system_prompt,
-                temperature=settings.memory_compactor_temperature,
-                max_tokens=settings.memory_compactor_max_tokens,
-            )
-            text = resp.content.strip()
-            if text:
-                return text[:max_chars]
-        except Exception as exc:
-            logger.debug("LLM compaction fallback to deterministic summary: %s", exc)
-        return None
-
     def compact_messages(
         self,
         state: InterviewState,
@@ -256,7 +208,13 @@ class MemoryCompactorWorker:
         compact_threshold: int | None = None,
         force: bool = False,
     ) -> bool:
-        """Compacts aged messages into `state.memory.summary` without mutating `state.messages`."""
+        """Deterministically compacts aged messages into `state.memory.summary`.
+
+        Architectural invariant (Never #2 — no LLM fact generation in live sessions):
+        Compaction runs purely in deterministic code over banked state + verbatim candidate
+        utterances so numbers and constraints can never be altered or hallucinated.
+        `state.messages` remains append-only and intact for HIR-002 quote verification.
+        """
         keep_n = (
             settings.memory_keep_recent_messages
             if keep_recent_messages is None
@@ -283,8 +241,7 @@ class MemoryCompactorWorker:
         span = state.messages[start_idx:new_cutoff]
         prior = state.memory.summary
 
-        llm_summary = self._try_llm_summary(state, span, prior, max_chars)
-        summary = llm_summary or self._summarize_deterministic(state, span, prior, max_chars)
+        summary = self._summarize_deterministic(state, span, prior, max_chars)
 
         state.memory.summary = summary
         state.memory.compacted_up_to_index = new_cutoff
@@ -293,7 +250,7 @@ class MemoryCompactorWorker:
         return True
 
     def process(self, state: InterviewState, force: bool = False) -> InterviewState:
-        """Runs tool-output clearing followed by rolling message compaction."""
+        """Runs tool-output clearing followed by deterministic rolling message compaction."""
         self.clear_stale_tool_outputs(state, force=force)
         self.compact_messages(state, force=force)
         return state
@@ -304,15 +261,20 @@ class MemoryCompactorWorker:
         exclude_last: bool = True,
         keep_recent_messages: int | None = None,
     ) -> tuple[str, list[dict[str, str]]]:
-        """Builds (compacted_summary, recent_messages) for specialist LLM prompts."""
-        keep_n = (
-            settings.memory_keep_recent_messages
-            if keep_recent_messages is None
-            else max(1, keep_recent_messages)
-        )
+        """Builds (compacted_summary, append_only_uncompacted_messages) for LLM prompts.
+
+        When `keep_recent_messages` is omitted, starts strictly at `compacted_up_to_index`
+        rather than sliding every turn — preserving prompt-cache prefix stability between
+        episodic compaction cycles.
+        """
         end_idx = max(0, len(state.messages) - 1) if exclude_last else len(state.messages)
-        start_idx = max(state.memory.compacted_up_to_index, end_idx - keep_n)
-        start_idx = min(start_idx, end_idx)
+        if keep_recent_messages is not None:
+            start_idx = max(
+                state.memory.compacted_up_to_index, end_idx - max(1, keep_recent_messages)
+            )
+        else:
+            start_idx = state.memory.compacted_up_to_index
+        start_idx = min(max(0, start_idx), end_idx)
 
         recent = [
             {"role": m.role, "content": m.content} for m in state.messages[start_idx:end_idx]

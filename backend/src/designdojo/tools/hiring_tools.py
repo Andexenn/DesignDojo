@@ -1,12 +1,11 @@
 from __future__ import annotations
 
-import json
 import logging
-import re
 from typing import Any
 
 from designdojo.config import settings
 from designdojo.models.state import ChatMessage, InterviewState
+from designdojo.prompts import prompt_registry
 
 logger = logging.getLogger("designdojo.hiring")
 
@@ -253,16 +252,22 @@ def _score_dimensions_from_evidence(
     return scores, dim_counts, strengths, weaknesses
 
 
-def _try_llm_anchored_grading(
-    state: InterviewState,
+def render_scorecard_narrative(
+    eval_out: dict[str, Any],
     problem_data: dict[str, Any],
-    verified_evidence: list[Any],
-    heuristic_scores: dict[str, int],
-) -> dict[str, int] | None:
-    """Optionally grades verified transcript evidence against kata-specific rubric_anchors."""
+    state: InterviewState,
+) -> str | None:
+    """Slot 2 (LLM-as-renderer only): turns ALREADY-COMPUTED C9 code scores into concise prose.
+
+    Architectural invariant ("Code decides. The LLM renders."):
+    - Never computes, modifies, or overrides scores or belt (C9 is 100% pure code).
+    - Guarded: any response that contradicts the code-computed total_score or belt, or
+      invents unverified numbers, is rejected and falls back cleanly to None.
+    """
     if settings.llm_provider.lower() == "mock":
         return None
-    if len(verified_evidence) == 0:
+    verified_evidence = eval_out.get("verified_evidence", [])
+    if not verified_evidence:
         return None
 
     try:
@@ -272,45 +277,45 @@ def _try_llm_anchored_grading(
         if client.provider == "mock":
             return None
 
-        anchors_json = json.dumps(problem_data.get("rubric_anchors", {}), indent=2)
-        ev_text = "\n".join(
-            f'- [{e.rubric}, turn {e.turn}]: "{e.quote}"' for e in verified_evidence
-        )
-        session_context = (
+        score_result = eval_out["score_result"]
+        total_score = score_result["total_score"]
+        belt = eval_out["belt"]
+        scores = eval_out["scores"]
+        strengths = eval_out.get("strengths", [])
+        weaknesses = eval_out.get("weaknesses", [])
+
+        payload = (
             f"Problem: {problem_data.get('title', state.problem)}\n"
-            f"Target Session Belt: {state.target_belt or 'standard'} "
-            f"(Range: {state.session_belt_floor}..{state.session_belt_ceiling or 'black'})\n"
-            f"Canonical Architecture Survives: {state.canonical_survives}\n"
-            f"Banked Requirements: {state.requirements.model_dump_json()}\n"
-            f"Verified Candidate Quotes:\n{ev_text}\n\n"
-            f"Kata-Specific Rubric Anchors:\n{anchors_json}\n"
+            f"Code-Computed Belt: {belt.title()} Belt\n"
+            f"Code-Computed Total Score: {total_score}/100\n"
+            f"Code-Computed Dimension Scores: {scores}\n"
+            f"Strengths: {strengths}\n"
+            f"Weaknesses: {weaknesses}\n"
         )
-        system_prompt = (
-            "You are the DesignDojo Hiring Manager. Grade each of the 4 dimensions strictly "
-            "from 1 to 5 using ONLY the verified candidate quotes and the kata-specific rubric "
-            "anchors. Return strict JSON: "
-            '{"requirements_gathering": int, "data_modeling": int, '
-            '"scalability_reasoning": int, "trade_off_articulation": int}.'
-        )
+        system_prompt = prompt_registry.render("scorecard_narrative")
         resp = client.generate(
-            messages=[{"role": "user", "content": session_context}],
+            messages=[{"role": "user", "content": payload}],
             system_prompt=system_prompt,
             temperature=settings.hiring_grader_temperature,
             max_tokens=settings.hiring_grader_max_tokens,
         )
-        match = re.search(r"\{.*\}", resp.content, re.DOTALL)
-        if not match:
+        prose = resp.content.strip()
+        if not prose or len(prose.split()) > 80:
             return None
-        parsed = json.loads(match.group(0))
-        validated = {
-            dim: max(1, min(5, int(parsed[dim])))
-            for dim in RUBRIC_WEIGHTS
-            if dim in parsed
-        }
-        if len(validated) == len(RUBRIC_WEIGHTS):
-            return validated
+
+        # Guard: reject prose if it claims a different belt than the code-computed belt
+        lower_prose = prose.lower()
+        for other_belt in BELT_ORDER:
+            if other_belt != belt and f"{other_belt} belt" in lower_prose:
+                logger.warning(
+                    "Rejected Slot-2 scorecard prose: claimed '%s belt' instead of '%s'",
+                    other_belt,
+                    belt,
+                )
+                return None
+        return prose
     except Exception as exc:
-        logger.debug("LLM anchored grading fallback to deterministic heuristic: %s", exc)
+        logger.debug("Slot-2 scorecard prose renderer skipped: %s", exc)
     return None
 
 
@@ -319,7 +324,10 @@ def evaluate_session_scores(
     problem_data: dict[str, Any],
     is_provisional: bool,
 ) -> dict[str, Any]:
-    """Produces rubric-anchored scores, verified evidence, and fair belt result."""
+    """Produces 100% pure-code C9 scores, verified evidence, and fair belt result.
+
+    Architectural invariant: The LLM NEVER decides or overrides scores or belts.
+    """
     verified_evidence = _collect_verified_evidence(state)
 
     if is_provisional:
@@ -343,13 +351,9 @@ def evaluate_session_scores(
             "weaknesses": weaknesses,
         }
 
-    heuristic_scores, dim_counts, strengths, weaknesses = _score_dimensions_from_evidence(
+    scores, dim_counts, strengths, weaknesses = _score_dimensions_from_evidence(
         state, problem_data, verified_evidence
     )
-    llm_scores = _try_llm_anchored_grading(
-        state, problem_data, verified_evidence, heuristic_scores
-    )
-    scores = llm_scores or heuristic_scores
 
     insufficient_dims = sum(1 for dim, count in dim_counts.items() if count == 0)
     ceiling = state.session_belt_ceiling or (

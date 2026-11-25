@@ -6,8 +6,8 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from designdojo.config import settings
 from designdojo.models.state import AgentId, InterviewState, Stage
+from designdojo.tools.moderator_tools import stage_gate_status
 
 logger = logging.getLogger("designdojo.moderator")
 
@@ -83,7 +83,12 @@ class ModeratorDecision(BaseModel):
 
 
 class ModeratorNode:
-    """Moderator Supervisor Node managing turn routing, stage gating, and panel balance."""
+    """Pure-code Moderator Supervisor managing turn routing, C6 stage gating, and panel balance.
+
+    Architectural invariant ("Code decides. The LLM renders."):
+    Routing, stage transitions (C6), guardrails, and panel balance are 100% deterministic code.
+    No LLM is ever invoked to decide next_speaker or stage advancement.
+    """
 
     NEXT_STAGE_MAP: dict[Stage, Stage] = {
         "CLARIFYING": "HIGH_LEVEL",
@@ -92,57 +97,27 @@ class ModeratorNode:
     }
 
     def __init__(self, model_name: str | None = None) -> None:
-        self.model_name = model_name or settings.moderator_model
+        self.model_name = model_name or "deterministic-code-router"
         self._llm: Any = None
-        self._setup_llm()
-
-    def _setup_llm(self) -> None:
-        """Initialize LLM structured output if Anthropic is active and configured."""
-        provider = settings.llm_provider.lower()
-        if provider == "mock":
-            return
-        if provider in ("auto", "anthropic") and settings.anthropic_api_key:
-            try:
-                from langchain_anthropic import ChatAnthropic
-
-                self._llm = ChatAnthropic(
-                    model_name=self.model_name,
-                    anthropic_api_key=settings.anthropic_api_key,
-                    temperature=settings.moderator_temperature,
-                ).with_structured_output(ModeratorDecision)
-                logger.info("Moderator initialized with Anthropic structured output")
-            except Exception as e:
-                logger.warning(
-                    "Failed to initialize Anthropic LLM: %s. Using supervisor fallback", e
-                )
 
     def decide(
         self,
         state: InterviewState,
         user_message: str,
         problem_config: dict[str, Any] | None = None,
+        gate_status: dict[str, Any] | None = None,
     ) -> ModeratorDecision:
-        """Determines the next speaker and stage advancement.
+        """Deterministically selects the next speaker and C6 stage advancement in pure code."""
+        effective_gate = gate_status or stage_gate_status(state)
 
-        Pre-LLM guardrails always run first, followed by LLM reasoning or rule supervisor.
-        """
-        # 1. PRE-LLM GUARDRAILS (MOD-002, EDGE-002, MOD-001)
+        # 1. Pre-routing deterministic guardrails (MOD-002, EDGE-002, MOD-001)
         decision = self._evaluate_pre_llm_guardrails(state, user_message)
 
-        # 2. LLM Supervisor (if configured)
-        if decision is None and self._llm is not None:
-            try:
-                decision = self._call_llm(state, user_message, problem_config)
-            except Exception as e:
-                logger.error(
-                    "LLM supervisor call failed (%s), falling back to deterministic rules", e
-                )
-
-        # 3. Deterministic rule supervisor
+        # 2. Pure-code C6 stage gating & specialist routing supervisor
         if decision is None:
-            decision = self._evaluate_rules(state, user_message, problem_config)
+            decision = self._evaluate_rules(state, user_message, problem_config, effective_gate)
 
-        # 4. Attach Layer-1 Moderator Skill if not explicitly assigned
+        # 3. Attach Layer-1 Moderator Skill if not explicitly assigned
         if decision.skill is None:
             if state.turnCount == 1 and state.stage == "CLARIFYING":
                 decision.skill = "open_interview"
@@ -404,63 +379,23 @@ class ModeratorNode:
 
         return None
 
-    def _call_llm(
-        self,
-        state: InterviewState,
-        user_message: str,
-        problem_config: dict[str, Any] | None,
-    ) -> ModeratorDecision:
-        prompt = self._build_prompt(state, user_message, problem_config)
-        decision = self._llm.invoke(prompt)
-        if isinstance(decision, ModeratorDecision):
-            return decision
-        return ModeratorDecision.model_validate(decision)
-
-    def _build_prompt(
-        self,
-        state: InterviewState,
-        user_message: str,
-        problem_config: dict[str, Any] | None,
-    ) -> str:
-        memory_block = (
-            f"Compacted Prior Context:\n{state.memory.summary}\n\n"
-            if state.memory.summary
-            else ""
-        )
-        return (
-            "You are the Moderator of DesignDojo, a FAANG-style system design interview panel.\n"
-            f"Current Stage: {state.stage}\n"
-            f"Turn Count: {state.turnCount}\n"
-            f"Requirements: {state.requirements.model_dump_json()}\n"
-            f"Components on Whiteboard: {state.whiteboard}\n"
-            f"Speaking Turns: {state.speakingTurns}\n"
-            f"{memory_block}"
-            f'Candidate says: "{user_message}"\n\n'
-            "Rules:\n"
-            "1. Advance to HIGH_LEVEL when functional and scale requirements are set.\n"
-            "2. In DEEP_DIVE, balance turns between Data Architect and Scalability Skeptic.\n"
-            "3. If candidate introduces database technologies (SQL, NoSQL, MongoDB, sharding), "
-            "route to Data Architect.\n"
-            "4. If candidate introduces failure modes, spikes, or caching, "
-            "route to Scalability Skeptic.\n"
-            "Return JSON matching ModeratorDecision schema."
-        )
-
     def _evaluate_rules(
         self,
         state: InterviewState,
         user_message: str,
         problem_config: dict[str, Any] | None,
+        gate_status: dict[str, Any] | None = None,
     ) -> ModeratorDecision:
         lower_msg = user_message.lower().strip()
+        effective_gate = gate_status or stage_gate_status(state)
 
         # -------------------------------------------------------------
-        # Rule 1: CLARIFYING Stage Logic (MOD-003)
+        # Rule 1: CLARIFYING Stage Logic (MOD-003, C6 Gate Counters)
         # -------------------------------------------------------------
         if state.stage == "CLARIFYING":
-            reqs = state.requirements
-            has_functional = len(reqs.functional) > 0
-            has_scale = len(reqs.scaleEstimates) > 0
+            metrics = effective_gate.get("metrics", {})
+            has_functional = metrics.get("functional_count", len(state.requirements.functional)) > 0
+            has_scale = metrics.get("scale_count", len(state.requirements.scaleEstimates)) > 0
 
             # Advancing triggers (MOD-003, DEV-001)
             advance_patterns = [

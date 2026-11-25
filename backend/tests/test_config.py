@@ -135,16 +135,15 @@ def test_llm_client_reads_centralized_timeout_and_normalizes_ollama_v1(
     assert client.base_url == "http://localhost:11434/v1"
 
 
-def test_moderator_respects_mock_provider_and_settings_model(
+def test_moderator_is_pure_code_even_with_live_anthropic_key(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """ModeratorNode must use settings.moderator_model and skip Anthropic when provider=mock."""
-    monkeypatch.setattr(config_mod.settings, "llm_provider", "mock")
-    monkeypatch.setattr(config_mod.settings, "anthropic_api_key", "sk-ant-fake")
-    monkeypatch.setattr(config_mod.settings, "moderator_model", "claude-3-5-haiku-custom")
+    """ModeratorNode never initializes an LLM router even when Anthropic keys are set."""
+    monkeypatch.setattr(config_mod.settings, "llm_provider", "anthropic")
+    monkeypatch.setattr(config_mod.settings, "anthropic_api_key", "sk-ant-live-key")
 
     mod = ModeratorNode()
-    assert mod.model_name == "claude-3-5-haiku-custom"
+    assert mod.model_name == "deterministic-code-router"
     assert mod._llm is None
 
 
