@@ -1,0 +1,192 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from designdojo import config as config_mod
+from designdojo.config import Settings, save_user_config
+from designdojo.graph.checkpointer import InterviewCheckpointer
+from designdojo.graph.moderator import ModeratorNode
+from designdojo.llm.client import UniversalLLMClient
+from designdojo.loaders.problem_loader import get_problems_dir
+from designdojo.models.state import InterviewState
+from designdojo.observability.models import Trace
+from designdojo.observability.store import LocalTraceStore
+from designdojo.schemas.config import ConfigUpdateRequest
+from designdojo.services.config_service import ConfigService
+
+
+def test_settings_precedence_env_and_dotenv_beat_user_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Precedence must be: init > env var > .env > ~/.designdojo/config.json > defaults."""
+    user_cfg_path = tmp_path / "user_config.json"
+    save_user_config(
+        {
+            "llm_provider": "anthropic",
+            "anthropic_model": "from-user-json",
+            "port": 9001,
+        },
+        path=user_cfg_path,
+    )
+    monkeypatch.setattr(config_mod, "USER_CONFIG_PATH", user_cfg_path)
+
+    dotenv_path = tmp_path / ".env"
+    dotenv_path.write_text("LLM_PROVIDER=openai\nPORT=9002\n", encoding="utf-8")
+
+    # Clear process env vars that would shadow .env
+    monkeypatch.delenv("LLM_PROVIDER", raising=False)
+    monkeypatch.delenv("PORT", raising=False)
+    monkeypatch.delenv("BACKEND_PORT", raising=False)
+    monkeypatch.delenv("ANTHROPIC_MODEL", raising=False)
+
+    # 1. .env overrides config.json, while config.json still supplies unset fields
+    s_dotenv = Settings(_env_file=dotenv_path)
+    assert s_dotenv.llm_provider == "openai"
+    assert s_dotenv.port == 9002
+    assert s_dotenv.anthropic_model == "from-user-json"
+
+    # 2. Process env overrides .env and config.json
+    monkeypatch.setenv("LLM_PROVIDER", "gemini")
+    monkeypatch.setenv("PORT", "9003")
+    s_env = Settings(_env_file=dotenv_path)
+    assert s_env.llm_provider == "gemini"
+    assert s_env.port == 9003
+
+    # 3. Explicit init kwargs override everything
+    s_init = Settings(_env_file=dotenv_path, llm_provider="mock", port=9004)
+    assert s_init.llm_provider == "mock"
+    assert s_init.port == 9004
+
+
+def test_settings_accepts_legacy_backend_host_port_aliases(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """BACKEND_HOST and BACKEND_PORT aliases remain compatible with HOST and PORT."""
+    monkeypatch.setattr(config_mod, "USER_CONFIG_PATH", tmp_path / "missing.json")
+    monkeypatch.delenv("HOST", raising=False)
+    monkeypatch.delenv("PORT", raising=False)
+    monkeypatch.setenv("BACKEND_HOST", "127.0.0.1")
+    monkeypatch.setenv("BACKEND_PORT", "8123")
+
+    s = Settings(_env_file=None)
+    assert s.host == "127.0.0.1"
+    assert s.port == 8123
+
+
+def test_config_service_updates_provider_specific_fields(tmp_path: Path) -> None:
+    """Updating anthropic/gemini/ollama models must not overwrite openai_model."""
+    cfg_file = tmp_path / "config.json"
+    s = Settings(_env_file=None, llm_provider="openai", openai_model="gpt-4o")
+    svc = ConfigService(settings=s, config_path=cfg_file)
+
+    # Update Anthropic
+    res = svc.update_config(
+        ConfigUpdateRequest(
+            provider="anthropic",
+            api_key="sk-ant-1234567890abcdef",
+            model="claude-3-7-sonnet",
+            base_url="https://api.anthropic.com/v1",
+        )
+    )
+    assert res.provider == "anthropic"
+    assert res.model == "claude-3-7-sonnet"
+    assert res.has_key is True
+    assert s.anthropic_model == "claude-3-7-sonnet"
+    assert s.openai_model == "gpt-4o"
+
+    status = svc.get_config_status()
+    assert status.provider == "anthropic"
+    assert status.model == "claude-3-7-sonnet"
+    assert status.masked_key == "sk-ant-1...cdef"
+    assert "anthropic" in status.provider_defaults
+
+    # Update Ollama (local, no API key required)
+    res_oll = svc.update_config(
+        ConfigUpdateRequest(
+            provider="ollama",
+            model="llama3.2:latest",
+            base_url="http://localhost:11434",
+        )
+    )
+    assert res_oll.provider == "ollama"
+    assert res_oll.model == "llama3.2:latest"
+    assert res_oll.has_key is True
+    assert s.ollama_model == "llama3.2:latest"
+    assert s.openai_model == "gpt-4o"
+
+    persisted = json.loads(cfg_file.read_text(encoding="utf-8"))
+    assert persisted["anthropic_model"] == "claude-3-7-sonnet"
+    assert persisted["ollama_model"] == "llama3.2:latest"
+
+
+def test_llm_client_reads_centralized_timeout_and_normalizes_ollama_v1(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """UniversalLLMClient uses Settings timeout and ensures Ollama /v1 compatibility."""
+    monkeypatch.setattr(config_mod.settings, "llm_timeout_seconds", 12.5)
+    monkeypatch.setattr(config_mod.settings, "ollama_host", "http://localhost:11434")
+    monkeypatch.setattr(config_mod.settings, "ollama_model", "qwen2.5-coder:14b")
+
+    client = UniversalLLMClient(provider="ollama")
+    assert client.timeout == 12.5
+    assert client.model == "qwen2.5-coder:14b"
+    assert client.base_url == "http://localhost:11434/v1"
+
+
+def test_moderator_respects_mock_provider_and_settings_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """ModeratorNode must use settings.moderator_model and skip Anthropic when provider=mock."""
+    monkeypatch.setattr(config_mod.settings, "llm_provider", "mock")
+    monkeypatch.setattr(config_mod.settings, "anthropic_api_key", "sk-ant-fake")
+    monkeypatch.setattr(config_mod.settings, "moderator_model", "claude-3-5-haiku-custom")
+
+    mod = ModeratorNode()
+    assert mod.model_name == "claude-3-5-haiku-custom"
+    assert mod._llm is None
+
+
+def test_problem_loader_honors_problems_dir_setting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """get_problems_dir() uses settings.problems_dir when set and fails fast if missing."""
+    custom_dir = tmp_path / "custom_problems"
+    custom_dir.mkdir()
+    monkeypatch.setattr(config_mod.settings, "problems_dir", str(custom_dir))
+    assert get_problems_dir() == custom_dir
+
+    monkeypatch.setattr(config_mod.settings, "problems_dir", str(tmp_path / "does_not_exist"))
+    with pytest.raises(FileNotFoundError, match="Configured problems_dir not found"):
+        get_problems_dir()
+
+
+def test_storage_retention_uses_centralized_settings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Checkpointer & TraceStore default retention limits come from Settings."""
+    monkeypatch.setattr(config_mod.settings, "checkpoint_keep_last_n", 2)
+    chk = InterviewCheckpointer(db_path=str(tmp_path / "ckpts.db"))
+    for turn in range(1, 6):
+        chk.save_state("sess-1", InterviewState(problem="url-shortener", turnCount=turn))
+    pruned = chk.compact_checkpoints("sess-1")
+    # Preserves turn 1 + latest 2 (turns 4, 5) => deletes turns 2, 3
+    assert pruned == 2
+    assert [c["turn_count"] for c in chk.list_checkpoints("sess-1")] == [1, 4, 5]
+
+    monkeypatch.setattr(config_mod.settings, "traces_keep_last_n", 2)
+    store = LocalTraceStore(db_path=tmp_path / "traces.db")
+    for idx in range(4):
+        store.save_trace(
+            Trace(
+                session_id="sess-1",
+                turn_number=idx + 1,
+                problem_id="url-shortener",
+                stage="CLARIFYING",
+                user_message=f"msg {idx}",
+            )
+        )
+    deleted_traces = store.prune_old_traces()
+    assert deleted_traces == 2
+    assert len(store.list_traces()) == 2

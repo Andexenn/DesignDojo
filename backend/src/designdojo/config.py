@@ -1,74 +1,416 @@
+"""Centralized application configuration for DesignDojo.
+
+Precedence order (highest -> lowest):
+1. Explicit keyword arguments passed to `Settings(...)`
+2. Process environment variables (e.g. `LLM_PROVIDER=mock`, `PORT=8080`)
+3. Local `.env` files (root `.env`, overridden by `backend/.env` and CWD `.env`)
+4. Persisted user config file (`~/.designdojo/config.json`)
+5. Built-in class defaults
+"""
+
 from __future__ import annotations
 
 import json
 from pathlib import Path
 from typing import Any
 
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import AliasChoices, Field
+from pydantic.fields import FieldInfo
+from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
+
+USER_CONFIG_DIR = Path.home() / ".designdojo"
+USER_CONFIG_PATH = USER_CONFIG_DIR / "config.json"
+REPO_ROOT = Path(__file__).resolve().parents[3]
+
+# Single source of truth for per-provider default model and API base URL.
+PROVIDER_DEFAULTS: dict[str, dict[str, str]] = {
+    "openrouter": {
+        "model": "openai/gpt-4o-mini",
+        "base_url": "https://openrouter.ai/api/v1",
+    },
+    "openai": {
+        "model": "gpt-4o-mini",
+        "base_url": "https://api.openai.com/v1",
+    },
+    "anthropic": {
+        "model": "claude-3-5-sonnet-20241022",
+        "base_url": "https://api.anthropic.com/v1",
+    },
+    "gemini": {
+        "model": "gemini-1.5-flash",
+        "base_url": "https://generativelanguage.googleapis.com/v1beta",
+    },
+    "groq": {
+        "model": "llama-3.3-70b-versatile",
+        "base_url": "https://api.groq.com/openai/v1",
+    },
+    "ollama": {
+        "model": "qwen2.5-coder:7b",
+        "base_url": "http://localhost:11434",
+    },
+    "mock": {
+        "model": "mock-analyst",
+        "base_url": "",
+    },
+}
 
 
-def _load_user_config() -> dict[str, Any]:
-    config_file = Path.home() / ".designdojo" / "config.json"
-    if config_file.exists():
-        try:
-            with open(config_file, encoding="utf-8") as f:
-                return json.load(f)
-        except Exception:
-            return {}
-    return {}
+def get_user_config_path(override: Path | None = None) -> Path:
+    """Returns the user config JSON path (`~/.designdojo/config.json` by default)."""
+    return override if override is not None else USER_CONFIG_PATH
+
+
+def load_user_config(path: Path | None = None) -> dict[str, Any]:
+    """Loads persisted user preferences from JSON; returns empty dict if absent or invalid."""
+    config_file = get_user_config_path(path)
+    if not config_file.exists():
+        return {}
+    try:
+        with open(config_file, encoding="utf-8") as f:
+            loaded = json.load(f)
+        return loaded if isinstance(loaded, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_user_config(
+    data: dict[str, Any],
+    path: Path | None = None,
+    *,
+    merge: bool = False,
+) -> Path:
+    """Persists user preferences to JSON, optionally merging with existing keys."""
+    config_file = get_user_config_path(path)
+    config_file.parent.mkdir(parents=True, exist_ok=True)
+    payload = {**load_user_config(config_file), **data} if merge else dict(data)
+    with open(config_file, "w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=2)
+    return config_file
+
+
+def _resolve_env_files() -> tuple[Path, ...]:
+    """Resolves `.env` locations consistently regardless of current working directory."""
+    candidates: list[Path] = []
+    if (REPO_ROOT / "pyproject.toml").exists():
+        candidates.extend([REPO_ROOT / ".env", REPO_ROOT / "backend" / ".env"])
+    else:
+        candidates.extend([Path(".env"), Path("backend/.env")])
+
+    cwd_env = Path.cwd() / ".env"
+    if cwd_env.resolve() not in {p.resolve() for p in candidates}:
+        candidates.append(cwd_env)
+
+    return tuple(candidates)
+
+
+class UserConfigJsonSource(PydanticBaseSettingsSource):
+    """Settings source reading `~/.designdojo/config.json` below env vars and `.env`."""
+
+    def __init__(
+        self,
+        settings_cls: type[BaseSettings],
+        config_path: Path | None = None,
+    ) -> None:
+        super().__init__(settings_cls)
+        self._config_path = config_path
+
+    def get_field_value(self, field: FieldInfo, field_name: str) -> tuple[Any, str, bool]:
+        data = load_user_config(self._config_path)
+        lowered = {str(k).lower(): v for k, v in data.items()}
+        return lowered.get(field_name), field_name, False
+
+    def __call__(self) -> dict[str, Any]:
+        data = load_user_config(self._config_path)
+        valid_fields = set(self.settings_cls.model_fields.keys())
+        result: dict[str, Any] = {}
+        for raw_key, value in data.items():
+            key = str(raw_key).lower()
+            if key in valid_fields and value is not None:
+                result[key] = value
+        return result
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=(".env", "backend/.env"),
+        env_file=_resolve_env_files(),
         env_file_encoding="utf-8",
         extra="ignore",
     )
 
-    def __init__(self, **values: Any) -> None:
-        user_cfg = _load_user_config()
-        merged = {**user_cfg, **values}
-        super().__init__(**merged)
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        return (
+            init_settings,
+            env_settings,
+            dotenv_settings,
+            UserConfigJsonSource(settings_cls),
+            file_secret_settings,
+        )
 
-    # API Keys & Providers
-    # Options: "auto", "anthropic", "openai", "openrouter", "gemini", "ollama", "mock"
+    # ------------------------------------------------------------------
+    # LLM API Keys, Providers & Model Defaults
+    # ------------------------------------------------------------------
+    # Options: "auto", "openrouter", "openai", "anthropic", "gemini", "groq", "ollama", "mock"
     llm_provider: str = "auto"
+
     anthropic_api_key: str = ""
-    anthropic_model: str = "claude-3-5-sonnet-20241022"
+    anthropic_model: str = PROVIDER_DEFAULTS["anthropic"]["model"]
+    anthropic_base_url: str = PROVIDER_DEFAULTS["anthropic"]["base_url"]
 
     openai_api_key: str = ""
-    openai_base_url: str = "https://api.openai.com/v1"
-    openai_model: str = "gpt-4o-mini"
+    openai_base_url: str = PROVIDER_DEFAULTS["openai"]["base_url"]
+    openai_model: str = PROVIDER_DEFAULTS["openai"]["model"]
+
+    # Optional overrides for OpenAI-compatible gateways (fall back to openai_model / defaults)
+    openrouter_base_url: str = PROVIDER_DEFAULTS["openrouter"]["base_url"]
+    openrouter_model: str = ""
+
+    groq_base_url: str = PROVIDER_DEFAULTS["groq"]["base_url"]
+    groq_model: str = ""
 
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-1.5-flash"
+    gemini_model: str = PROVIDER_DEFAULTS["gemini"]["model"]
+    gemini_base_url: str = PROVIDER_DEFAULTS["gemini"]["base_url"]
 
-    ollama_host: str = "http://localhost:11434"
-    ollama_model: str = "qwen2.5-coder:7b"
+    ollama_host: str = PROVIDER_DEFAULTS["ollama"]["base_url"]
+    ollama_model: str = PROVIDER_DEFAULTS["ollama"]["model"]
 
-    # Observability
+    # ------------------------------------------------------------------
+    # LLM Runtime & Per-Agent Generation Tuning
+    # ------------------------------------------------------------------
+    llm_timeout_seconds: float = 30.0
+    llm_default_temperature: float = 0.4
+    llm_default_max_tokens: int = 500
+
+    moderator_model: str = "claude-3-5-haiku-20241022"
+    moderator_temperature: float = 0.0
+
+    analyst_temperature: float = 0.3
+    analyst_max_tokens: int = 300
+
+    hiring_grader_temperature: float = 0.0
+    hiring_grader_max_tokens: int = 150
+
+    memory_compactor_temperature: float = 0.0
+    memory_compactor_max_tokens: int = 260
+
+    # ------------------------------------------------------------------
+    # Observability & Decision Layer (Optional)
+    # ------------------------------------------------------------------
     langchain_tracing_v2: bool = False
     langchain_api_key: str = ""
     langchain_project: str = "designdojo"
 
-    # Server settings
-    host: str = "0.0.0.0"
-    port: int = 8000
-    cors_origins: str = "http://localhost:3000"
-
-    # State persistence
-    checkpoint_db_path: str = "data/checkpoints/interviews.db"
-
-    # Local Observability & Traces
-    traces_db_path: str = "data/observability/traces.db"
-
-    # Jev Decision Model (off by default)
     use_jev_moderator: bool = False
     jev_api_key: str = ""
 
+    # ------------------------------------------------------------------
+    # Server & Networking
+    # ------------------------------------------------------------------
+    host: str = Field(
+        default="0.0.0.0",
+        validation_alias=AliasChoices("host", "backend_host"),
+    )
+    web_host: str = "127.0.0.1"
+    port: int = Field(
+        default=8000,
+        validation_alias=AliasChoices("port", "backend_port"),
+    )
+    cors_origins: str = "http://localhost:3000"
+
+    # ------------------------------------------------------------------
+    # Data Paths, State Persistence & Storage Retention
+    # ------------------------------------------------------------------
+    problems_dir: str = ""
+    checkpoint_db_path: str = "data/checkpoints/interviews.db"
+    checkpoint_keep_last_n: int = 5
+
+    traces_db_path: str = "data/observability/traces.db"
+    traces_fallback_db_path: str = ""
+    traces_keep_last_n: int = 200
+
+    # ------------------------------------------------------------------
+    # Memory Compaction & Refetchable Tool-Output Clearing
+    # ------------------------------------------------------------------
+    memory_keep_recent_messages: int = 6
+    memory_compact_threshold: int = 10
+    memory_keep_recent_tools: int = 4
+    memory_tool_clear_min_turn_age: int = 2
+    memory_max_summary_chars: int = 1600
+
+    # ------------------------------------------------------------------
+    # Derived Properties & Provider Resolution Helpers
+    # ------------------------------------------------------------------
     @property
     def cors_origins_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @property
+    def resolved_traces_fallback_path(self) -> Path:
+        if self.traces_fallback_db_path:
+            return Path(self.traces_fallback_db_path).resolve()
+        return (USER_CONFIG_DIR / "traces.db").resolve()
+
+    def resolve_provider(self, provider: str | None = None) -> str:
+        """Resolves the effective LLM provider (handling `'auto'` credential detection)."""
+        raw = (provider or self.llm_provider or "auto").lower()
+        if raw != "auto":
+            return raw if raw in PROVIDER_DEFAULTS else "mock"
+
+        if self.openai_base_url and "openrouter.ai" in self.openai_base_url:
+            return "openrouter"
+        if self.openai_api_key and self.openai_api_key.startswith("sk-or-v1-"):
+            return "openrouter"
+        if self.openai_api_key:
+            return "openai"
+        if self.anthropic_api_key:
+            return "anthropic"
+        if self.gemini_api_key:
+            return "gemini"
+        return "mock"
+
+    def get_provider_api_key(self, provider: str | None = None) -> str:
+        """Returns the configured API key for the given or active provider."""
+        resolved = self.resolve_provider(provider)
+        if resolved == "anthropic":
+            return self.anthropic_api_key
+        if resolved == "gemini":
+            return self.gemini_api_key
+        if resolved == "ollama":
+            return "ollama"
+        if resolved in ("openrouter", "openai", "groq"):
+            return self.openai_api_key
+        return ""
+
+    def get_provider_model(self, provider: str | None = None) -> str:
+        """Returns the configured model identifier for the given or active provider."""
+        resolved = self.resolve_provider(provider)
+        if resolved == "anthropic":
+            return self.anthropic_model or PROVIDER_DEFAULTS["anthropic"]["model"]
+        if resolved == "gemini":
+            return self.gemini_model or PROVIDER_DEFAULTS["gemini"]["model"]
+        if resolved == "ollama":
+            return self.ollama_model or PROVIDER_DEFAULTS["ollama"]["model"]
+        if resolved == "openrouter":
+            if self.openrouter_model:
+                return self.openrouter_model
+            if self.openai_model and self.openai_model != PROVIDER_DEFAULTS["openai"]["model"]:
+                return self.openai_model
+            return PROVIDER_DEFAULTS["openrouter"]["model"]
+        if resolved == "groq":
+            if self.groq_model:
+                return self.groq_model
+            if self.openai_model and self.openai_model != PROVIDER_DEFAULTS["openai"]["model"]:
+                return self.openai_model
+            return PROVIDER_DEFAULTS["groq"]["model"]
+        if resolved == "openai":
+            return self.openai_model or PROVIDER_DEFAULTS["openai"]["model"]
+        return PROVIDER_DEFAULTS["mock"]["model"]
+
+    def get_provider_base_url(
+        self,
+        provider: str | None = None,
+        *,
+        for_openai_compat: bool = False,
+    ) -> str:
+        """Returns the configured base URL for the given or active provider."""
+        resolved = self.resolve_provider(provider)
+        if resolved == "anthropic":
+            return self.anthropic_base_url or PROVIDER_DEFAULTS["anthropic"]["base_url"]
+        if resolved == "gemini":
+            return self.gemini_base_url or PROVIDER_DEFAULTS["gemini"]["base_url"]
+        if resolved == "openrouter":
+            if self.openai_base_url and "openrouter.ai" in self.openai_base_url:
+                return self.openai_base_url
+            return self.openrouter_base_url or PROVIDER_DEFAULTS["openrouter"]["base_url"]
+        if resolved == "groq":
+            if self.openai_base_url and "groq.com" in self.openai_base_url:
+                return self.openai_base_url
+            return self.groq_base_url or PROVIDER_DEFAULTS["groq"]["base_url"]
+        if resolved == "ollama":
+            raw = (self.ollama_host or PROVIDER_DEFAULTS["ollama"]["base_url"]).rstrip("/")
+            if for_openai_compat and not raw.endswith("/v1"):
+                return f"{raw}/v1"
+            return raw
+        if resolved == "openai":
+            return self.openai_base_url or PROVIDER_DEFAULTS["openai"]["base_url"]
+        return ""
+
+    def apply_provider_update(
+        self,
+        *,
+        provider: str | None = None,
+        api_key: str | None = None,
+        model: str | None = None,
+        base_url: str | None = None,
+    ) -> dict[str, str]:
+        """Updates provider fields in-memory and returns the persisted key/value delta."""
+        updates: dict[str, str] = {}
+        if provider:
+            prov = provider.lower()
+            self.llm_provider = prov
+            updates["llm_provider"] = prov
+        target = self.resolve_provider(provider)
+
+        if api_key is not None:
+            if target == "anthropic":
+                self.anthropic_api_key = api_key
+                updates["anthropic_api_key"] = api_key
+            elif target == "gemini":
+                self.gemini_api_key = api_key
+                updates["gemini_api_key"] = api_key
+            elif target != "ollama":
+                self.openai_api_key = api_key
+                updates["openai_api_key"] = api_key
+
+        if model:
+            if target == "anthropic":
+                self.anthropic_model = model
+                updates["anthropic_model"] = model
+            elif target == "gemini":
+                self.gemini_model = model
+                updates["gemini_model"] = model
+            elif target == "ollama":
+                self.ollama_model = model
+                updates["ollama_model"] = model
+            elif target == "openrouter":
+                self.openrouter_model = model
+                updates["openrouter_model"] = model
+            elif target == "groq":
+                self.groq_model = model
+                updates["groq_model"] = model
+            else:
+                self.openai_model = model
+                updates["openai_model"] = model
+
+        if base_url:
+            if target == "anthropic":
+                self.anthropic_base_url = base_url
+                updates["anthropic_base_url"] = base_url
+            elif target == "gemini":
+                self.gemini_base_url = base_url
+                updates["gemini_base_url"] = base_url
+            elif target == "ollama":
+                self.ollama_host = base_url
+                updates["ollama_host"] = base_url
+            elif target == "openrouter":
+                self.openrouter_base_url = base_url
+                updates["openrouter_base_url"] = base_url
+            elif target == "groq":
+                self.groq_base_url = base_url
+                updates["groq_base_url"] = base_url
+            else:
+                self.openai_base_url = base_url
+                updates["openai_base_url"] = base_url
+
+        return updates
 
 
 settings = Settings()

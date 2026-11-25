@@ -1,6 +1,11 @@
 from __future__ import annotations
 
+from pathlib import Path
+
+from designdojo.config import Settings
+from designdojo.core.dependencies import get_config_service
 from designdojo.main import app
+from designdojo.services.config_service import ConfigService
 from fastapi.testclient import TestClient
 
 client = TestClient(app)
@@ -14,29 +19,42 @@ def test_static_web_serving():
     assert "DesignDojo" in response.text
 
 
-def test_get_and_update_config():
-    """Verifies GET /api/config and POST /api/config BYOK configuration."""
-    # Test GET
-    get_res = client.get("/api/config")
-    assert get_res.status_code == 200
-    data = get_res.json()
-    assert "provider" in data
-    assert "model" in data
-    assert "has_key" in data
-
-    # Test POST update
-    post_res = client.post(
-        "/api/config",
-        json={
-            "provider": "openrouter",
-            "model": "openai/gpt-4o-mini",
-            "base_url": "https://openrouter.ai/api/v1",
-        },
+def test_get_and_update_config(tmp_path: Path):
+    """Verifies GET/POST /api/config BYOK configuration without touching home dir."""
+    isolated_settings = Settings(_env_file=None, llm_provider="mock")
+    isolated_service = ConfigService(
+        settings=isolated_settings,
+        config_path=tmp_path / "config.json",
     )
-    assert post_res.status_code == 200
-    post_data = post_res.json()
-    assert post_data["status"] == "updated"
-    assert post_data["provider"] == "openrouter"
+    app.dependency_overrides[get_config_service] = lambda: isolated_service
+    try:
+        # Test GET
+        get_res = client.get("/api/config")
+        assert get_res.status_code == 200
+        data = get_res.json()
+        assert "provider" in data
+        assert "model" in data
+        assert "has_key" in data
+        assert "provider_defaults" in data
+        assert "openrouter" in data["provider_defaults"]
+
+        # Test POST update
+        post_res = client.post(
+            "/api/config",
+            json={
+                "provider": "openrouter",
+                "model": "openai/gpt-4o-mini",
+                "base_url": "https://openrouter.ai/api/v1",
+            },
+        )
+        assert post_res.status_code == 200
+        post_data = post_res.json()
+        assert post_data["status"] == "updated"
+        assert post_data["provider"] == "openrouter"
+        assert post_data["model"] == "openai/gpt-4o-mini"
+        assert (tmp_path / "config.json").exists()
+    finally:
+        app.dependency_overrides.pop(get_config_service, None)
 
 
 def test_problems_metadata():

@@ -42,3 +42,16 @@ async def get_interview_state(
 ) -> InterviewSessionResponse:
     """Retrieves the latest checkpoint for session resumption."""
     return service.get_interview_session(session_id)
+
+
+@router.post("/{session_id}/compact")
+async def compact_interview_memory(
+    session_id: str,
+    prune_checkpoints: bool = False,
+    service: InterviewService = Depends(get_interview_service),
+) -> dict[str, object]:
+    """Clears stale refetchable tool outputs and compacts older dialogue into rolling memory."""
+    return service.compact_session_memory(
+        session_id=session_id,
+        prune_checkpoints=prune_checkpoints,
+    )

@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from designdojo.config import settings
+
 # Resolve data path whether executing from repo root or backend directory
 POSSIBLE_DATA_DIRS = [
     Path(__file__).resolve().parent.parent / "data" / "problems",
@@ -15,6 +17,12 @@ POSSIBLE_DATA_DIRS = [
 
 
 def get_problems_dir() -> Path:
+    if settings.problems_dir:
+        configured = Path(settings.problems_dir)
+        if configured.exists() and configured.is_dir():
+            return configured
+        raise FileNotFoundError(f"Configured problems_dir not found: {configured}")
+
     for candidate in POSSIBLE_DATA_DIRS:
         if candidate.exists() and candidate.is_dir():
             return candidate

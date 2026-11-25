@@ -45,75 +45,31 @@ class UniversalLLMClient:
         api_key: str | None = None,
         base_url: str | None = None,
         model: str | None = None,
-        timeout: float = 30.0,
+        timeout: float | None = None,
     ):
-        raw_provider = (provider or settings.llm_provider).lower()
-        self.timeout = timeout
+        self.timeout = settings.llm_timeout_seconds if timeout is None else timeout
+        self.provider = settings.resolve_provider(provider)
 
-        # Auto-resolve provider based on available credentials
-        if raw_provider == "auto":
-            if settings.openai_base_url and "openrouter.ai" in settings.openai_base_url:
-                self.provider = "openrouter"
-                self.api_key = api_key or settings.openai_api_key
-                self.model = model or settings.openai_model or "openai/gpt-4o-mini"
-                self.base_url = base_url or "https://openrouter.ai/api/v1"
-            elif settings.openai_api_key and settings.openai_api_key.startswith("sk-or-v1-"):
-                self.provider = "openrouter"
-                self.api_key = api_key or settings.openai_api_key
-                self.model = model or settings.openai_model or "openai/gpt-4o-mini"
-                self.base_url = base_url or "https://openrouter.ai/api/v1"
-            elif settings.openai_api_key:
-                self.provider = "openai"
-                self.api_key = api_key or settings.openai_api_key
-                self.model = model or settings.openai_model or "gpt-4o-mini"
-                self.base_url = base_url or settings.openai_base_url or "https://api.openai.com/v1"
-            elif settings.anthropic_api_key:
-                self.provider = "anthropic"
-                self.api_key = api_key or settings.anthropic_api_key
-                self.model = model or settings.anthropic_model or "claude-3-5-sonnet-20241022"
-                self.base_url = base_url or "https://api.anthropic.com/v1"
-            elif settings.gemini_api_key:
-                self.provider = "gemini"
-                self.api_key = api_key or settings.gemini_api_key
-                self.model = model or settings.gemini_model or "gemini-1.5-flash"
-                self.base_url = base_url or "https://generativelanguage.googleapis.com/v1beta"
-            else:
-                self.provider = "mock"
-                self.api_key = ""
-                self.model = "mock-analyst"
-                self.base_url = ""
+        if self.provider == "mock":
+            self.api_key = ""
+            self.model = settings.get_provider_model("mock")
+            self.base_url = ""
+        elif self.provider == "ollama":
+            # Ollama does not require an API key; normalize host to OpenAI-compatible /v1
+            self.api_key = api_key or settings.get_provider_api_key("ollama")
+            self.model = model or settings.get_provider_model("ollama")
+            raw_url = base_url or settings.get_provider_base_url(
+                "ollama", for_openai_compat=True
+            )
+            self.base_url = raw_url.rstrip("/")
         else:
-            self.provider = raw_provider
-            if self.provider == "anthropic":
-                self.api_key = api_key if api_key is not None else settings.anthropic_api_key
-                self.model = model or settings.anthropic_model or "claude-3-5-sonnet-20241022"
-                self.base_url = base_url or "https://api.anthropic.com/v1"
-            elif self.provider == "gemini":
-                self.api_key = api_key if api_key is not None else settings.gemini_api_key
-                self.model = model or settings.gemini_model or "gemini-1.5-flash"
-                self.base_url = base_url or "https://generativelanguage.googleapis.com/v1beta"
-            elif self.provider == "groq":
-                self.api_key = api_key if api_key is not None else settings.openai_api_key
-                self.model = model or "llama-3.3-70b-versatile"
-                self.base_url = base_url or "https://api.groq.com/openai/v1"
-            elif self.provider == "ollama":
-                # Ollama does not require an API key; defaults to local host
-                self.api_key = api_key or "ollama"
-                self.model = model or settings.ollama_model or "qwen2.5-coder:7b"
-                self.base_url = base_url or settings.ollama_host or "http://localhost:11434/v1"
-            elif self.provider == "openrouter":
-                self.api_key = api_key if api_key is not None else settings.openai_api_key
-                self.model = model or settings.openai_model or "openai/gpt-4o-mini"
-                self.base_url = base_url or "https://openrouter.ai/api/v1"
-            elif self.provider == "openai":
-                self.api_key = api_key if api_key is not None else settings.openai_api_key
-                self.model = model or settings.openai_model or "gpt-4o-mini"
-                self.base_url = base_url or settings.openai_base_url or "https://api.openai.com/v1"
-            else:
-                self.provider = "mock"
-                self.api_key = ""
-                self.model = "mock-analyst"
-                self.base_url = ""
+            self.api_key = (
+                api_key if api_key is not None else settings.get_provider_api_key(self.provider)
+            )
+            self.model = model or settings.get_provider_model(self.provider)
+            self.base_url = base_url or settings.get_provider_base_url(
+                self.provider, for_openai_compat=True
+            )
 
         # Validate credential requirements
         if self.provider not in ("mock", "ollama") and not self.api_key:
@@ -133,8 +89,8 @@ class UniversalLLMClient:
         self,
         messages: list[dict[str, str]],
         system_prompt: str | None = None,
-        temperature: float = 0.4,
-        max_tokens: int = 500,
+        temperature: float | None = None,
+        max_tokens: int | None = None,
     ) -> LLMResponse:
         """Synchronously calls the configured LLM provider."""
         if self.provider == "mock":
@@ -146,6 +102,9 @@ class UniversalLLMClient:
                 f"Please set your key or configure llm_provider='mock'."
             )
 
+        eff_temp = settings.llm_default_temperature if temperature is None else temperature
+        eff_max_tokens = settings.llm_default_max_tokens if max_tokens is None else max_tokens
+
         formatted_msgs: list[dict[str, str]] = []
         if system_prompt:
             formatted_msgs.append({"role": "system", "content": system_prompt})
@@ -154,14 +113,16 @@ class UniversalLLMClient:
 
         if self.provider in ("openrouter", "openai", "groq", "ollama"):
             return self._call_openai_compatible(
-                formatted_msgs, temperature=temperature, max_tokens=max_tokens
+                formatted_msgs, temperature=eff_temp, max_tokens=eff_max_tokens
             )
         elif self.provider == "anthropic":
             return self._call_anthropic(
-                formatted_msgs, temperature=temperature, max_tokens=max_tokens
+                formatted_msgs, temperature=eff_temp, max_tokens=eff_max_tokens
             )
         elif self.provider == "gemini":
-            return self._call_gemini(formatted_msgs, temperature=temperature, max_tokens=max_tokens)
+            return self._call_gemini(
+                formatted_msgs, temperature=eff_temp, max_tokens=eff_max_tokens
+            )
         else:
             return self._mock_response(messages, system_prompt)
 

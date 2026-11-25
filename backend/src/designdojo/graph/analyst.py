@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from designdojo.config import settings
 from designdojo.llm.client import get_llm_client
 from designdojo.models.state import InterviewState
 
@@ -540,8 +541,8 @@ class RequirementsAnalystNode:
         response = self.llm.generate(
             messages=messages,
             system_prompt=system_prompt,
-            temperature=0.3,
-            max_tokens=300,
+            temperature=settings.analyst_temperature,
+            max_tokens=settings.analyst_max_tokens,
         )
 
         meta = {
@@ -644,6 +645,9 @@ class RequirementsAnalystNode:
             banked_non_functional=banked_non_functional,
             whiteboard=whiteboard,
         )
+
+        if state and state.memory.summary:
+            base_prompt += f"\n\n### COMPACTED PRIOR CONTEXT\n{state.memory.summary}\n"
 
         if active_skill_directive:
             base_prompt += f"\n\n### ACTIVE SKILL DIRECTIVE\n{active_skill_directive}\n"

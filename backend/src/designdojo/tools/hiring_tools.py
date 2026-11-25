@@ -295,8 +295,8 @@ def _try_llm_anchored_grading(
         resp = client.generate(
             messages=[{"role": "user", "content": session_context}],
             system_prompt=system_prompt,
-            temperature=0.0,
-            max_tokens=150,
+            temperature=settings.hiring_grader_temperature,
+            max_tokens=settings.hiring_grader_max_tokens,
         )
         match = re.search(r"\{.*\}", resp.content, re.DOTALL)
         if not match:

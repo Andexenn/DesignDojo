@@ -92,20 +92,23 @@ class ModeratorNode:
     }
 
     def __init__(self, model_name: str | None = None) -> None:
-        self.model_name = model_name or "claude-3-5-haiku-20241022"
+        self.model_name = model_name or settings.moderator_model
         self._llm: Any = None
         self._setup_llm()
 
     def _setup_llm(self) -> None:
-        """Initialize LLM structured output if API keys are configured."""
-        if settings.anthropic_api_key:
+        """Initialize LLM structured output if Anthropic is active and configured."""
+        provider = settings.llm_provider.lower()
+        if provider == "mock":
+            return
+        if provider in ("auto", "anthropic") and settings.anthropic_api_key:
             try:
                 from langchain_anthropic import ChatAnthropic
 
                 self._llm = ChatAnthropic(
                     model_name=self.model_name,
                     anthropic_api_key=settings.anthropic_api_key,
-                    temperature=0.0,
+                    temperature=settings.moderator_temperature,
                 ).with_structured_output(ModeratorDecision)
                 logger.info("Moderator initialized with Anthropic structured output")
             except Exception as e:
@@ -419,13 +422,19 @@ class ModeratorNode:
         user_message: str,
         problem_config: dict[str, Any] | None,
     ) -> str:
+        memory_block = (
+            f"Compacted Prior Context:\n{state.memory.summary}\n\n"
+            if state.memory.summary
+            else ""
+        )
         return (
             "You are the Moderator of DesignDojo, a FAANG-style system design interview panel.\n"
             f"Current Stage: {state.stage}\n"
             f"Turn Count: {state.turnCount}\n"
             f"Requirements: {state.requirements.model_dump_json()}\n"
             f"Components on Whiteboard: {state.whiteboard}\n"
-            f"Speaking Turns: {state.speakingTurns}\n\n"
+            f"Speaking Turns: {state.speakingTurns}\n"
+            f"{memory_block}"
             f'Candidate says: "{user_message}"\n\n'
             "Rules:\n"
             "1. Advance to HIGH_LEVEL when functional and scale requirements are set.\n"

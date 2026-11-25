@@ -11,16 +11,21 @@ Allows running DesignDojo directly via `designdojo <command>`:
 from __future__ import annotations
 
 import argparse
-import json
-import os
 import sys
 from pathlib import Path
 
+from designdojo.config import (
+    PROVIDER_DEFAULTS,
+    get_user_config_path,
+    save_user_config,
+    settings,
+)
+
 
 def get_config_path() -> Path:
-    config_dir = Path.home() / ".designdojo"
-    config_dir.mkdir(parents=True, exist_ok=True)
-    return config_dir / "config.json"
+    cfg_path = get_user_config_path()
+    cfg_path.parent.mkdir(parents=True, exist_ok=True)
+    return cfg_path
 
 
 def cmd_config(args: argparse.Namespace) -> None:
@@ -38,43 +43,47 @@ def cmd_config(args: argparse.Namespace) -> None:
     config_data: dict[str, str] = {}
 
     if choice == "1":
+        or_def = PROVIDER_DEFAULTS["openrouter"]
         config_data["llm_provider"] = "openrouter"
-        config_data["openai_base_url"] = "https://openrouter.ai/api/v1"
+        config_data["openrouter_base_url"] = or_def["base_url"]
         key = input("Enter OpenRouter API Key (sk-or-v1-...): ").strip()
         config_data["openai_api_key"] = key
-        model = input("Enter Model (default: openai/gpt-4o-mini): ").strip() or "openai/gpt-4o-mini"
-        config_data["openai_model"] = model
+        model = input(f"Enter Model (default: {or_def['model']}): ").strip() or or_def["model"]
+        config_data["openrouter_model"] = model
     elif choice == "2":
+        ant_def = PROVIDER_DEFAULTS["anthropic"]
         config_data["llm_provider"] = "anthropic"
         key = input("Enter Anthropic API Key (sk-ant-...): ").strip()
         config_data["anthropic_api_key"] = key
-        config_data["anthropic_model"] = "claude-3-5-sonnet-20241022"
+        config_data["anthropic_model"] = ant_def["model"]
     elif choice == "3":
+        oai_def = PROVIDER_DEFAULTS["openai"]
         config_data["llm_provider"] = "openai"
         key = input("Enter OpenAI API Key (sk-...): ").strip()
         config_data["openai_api_key"] = key
-        config_data["openai_model"] = "gpt-4o-mini"
+        config_data["openai_model"] = oai_def["model"]
     elif choice == "4":
+        gem_def = PROVIDER_DEFAULTS["gemini"]
         config_data["llm_provider"] = "gemini"
         key = input("Enter Gemini API Key: ").strip()
         config_data["gemini_api_key"] = key
-        config_data["gemini_model"] = "gemini-1.5-flash"
+        config_data["gemini_model"] = gem_def["model"]
     elif choice == "5":
+        groq_def = PROVIDER_DEFAULTS["groq"]
         config_data["llm_provider"] = "groq"
-        config_data["openai_base_url"] = "https://api.groq.com/openai/v1"
+        config_data["groq_base_url"] = groq_def["base_url"]
         key = input("Enter Groq API Key: ").strip()
         config_data["openai_api_key"] = key
-        config_data["openai_model"] = "llama-3.3-70b-versatile"
+        config_data["groq_model"] = groq_def["model"]
     elif choice == "6":
+        oll_def = PROVIDER_DEFAULTS["ollama"]
         config_data["llm_provider"] = "ollama"
-        host = input("Enter Ollama Host (default: http://localhost:11434): ").strip()
-        config_data["ollama_host"] = host or "http://localhost:11434"
-        model = input("Enter Ollama Model (default: qwen2.5-coder:7b): ").strip()
-        config_data["ollama_model"] = model or "qwen2.5-coder:7b"
+        host = input(f"Enter Ollama Host (default: {oll_def['base_url']}): ").strip()
+        config_data["ollama_host"] = host or oll_def["base_url"]
+        model = input(f"Enter Ollama Model (default: {oll_def['model']}): ").strip()
+        config_data["ollama_model"] = model or oll_def["model"]
 
-    cfg_path = get_config_path()
-    with open(cfg_path, "w", encoding="utf-8") as f:
-        json.dump(config_data, f, indent=2)
+    cfg_path = save_user_config(config_data, merge=False)
 
     print(f"\n✅ Configuration saved to {cfg_path}")
     print("You can now start sparring immediately with: \033[1mdesigndojo interview\033[0m\n")
@@ -98,20 +107,7 @@ def cmd_problems(args: argparse.Namespace) -> None:
 
 def cmd_interview(args: argparse.Namespace) -> None:
     """Launches the interactive CLI interview sparring loop."""
-    # Ensure user config file is loaded if present
-    cfg_path = get_config_path()
-    if cfg_path.exists():
-        try:
-            with open(cfg_path, encoding="utf-8") as f:
-                user_cfg = json.load(f)
-            for k, v in user_cfg.items():
-                env_key = k.upper()
-                if env_key not in os.environ and v:
-                    os.environ[env_key] = str(v)
-        except Exception:
-            pass
-
-    # Launch CLI interview loop
+    # Launch CLI interview loop (`Settings` automatically loads env, .env, and config.json)
     import scripts.cli_interview as cli_loop
 
     sys.argv = [sys.argv[0], args.problem]
@@ -128,8 +124,8 @@ def cmd_web(args: argparse.Namespace) -> None:
 
     from designdojo.core.network import find_available_port, is_port_in_use
 
-    host = getattr(args, "host", "127.0.0.1")
-    requested_port = getattr(args, "port", 8000)
+    host = getattr(args, "host", settings.web_host)
+    requested_port = getattr(args, "port", settings.port)
     no_browser = getattr(args, "no_browser", False)
 
     if is_port_in_use(requested_port, host):
@@ -166,8 +162,8 @@ def cmd_serve(args: argparse.Namespace) -> None:
 
     from designdojo.core.network import find_available_port, is_port_in_use
 
-    host = getattr(args, "host", "0.0.0.0")
-    requested_port = getattr(args, "port", 8000)
+    host = getattr(args, "host", settings.host)
+    requested_port = getattr(args, "port", settings.port)
 
     if is_port_in_use(requested_port, host):
         port = find_available_port(start_port=requested_port + 1, host=host)
@@ -271,18 +267,6 @@ def cmd_traces(args: argparse.Namespace) -> None:
 
 def cmd_mcp(args: argparse.Namespace) -> None:
     """Runs the DesignDojo MCP STDIO server for Claude Desktop, Cursor, or Antigravity."""
-    # Load configuration if available
-    cfg_path = get_config_path()
-    if cfg_path.exists():
-        try:
-            with open(cfg_path, encoding="utf-8") as f:
-                cfg = json.load(f)
-            for k, v in cfg.items():
-                if k not in os.environ and v:
-                    os.environ[k.upper()] = v
-        except Exception:
-            pass
-
     from designdojo.mcp.server import run_stdio
 
     run_stdio()
@@ -297,8 +281,17 @@ def main() -> None:
 
     # `designdojo web [--port 8000] [--no-browser]`
     p_web = subparsers.add_parser("web", help="Launch in-browser chat arena (default)")
-    p_web.add_argument("--host", default="127.0.0.1", help="Host interface (default: 127.0.0.1)")
-    p_web.add_argument("--port", type=int, default=8000, help="Port to bind (default: 8000)")
+    p_web.add_argument(
+        "--host",
+        default=settings.web_host,
+        help=f"Host interface (default: {settings.web_host})",
+    )
+    p_web.add_argument(
+        "--port",
+        type=int,
+        default=settings.port,
+        help=f"Port to bind (default: {settings.port})",
+    )
     p_web.add_argument(
         "--no-browser", action="store_true", help="Do not automatically open browser"
     )
@@ -324,8 +317,12 @@ def main() -> None:
 
     # `designdojo serve`
     p_serve = subparsers.add_parser("serve", help="Run FastAPI backend service (headless)")
-    p_serve.add_argument("--host", default="0.0.0.0", help="Host interface")
-    p_serve.add_argument("--port", type=int, default=8000, help="Port to bind")
+    p_serve.add_argument(
+        "--host", default=settings.host, help=f"Host interface (default: {settings.host})"
+    )
+    p_serve.add_argument(
+        "--port", type=int, default=settings.port, help=f"Port to bind (default: {settings.port})"
+    )
     p_serve.add_argument("--reload", action="store_true", help="Enable live auto-reload")
     p_serve.set_defaults(func=cmd_serve)
 
@@ -350,8 +347,8 @@ def main() -> None:
     args = parser.parse_args()
     if not args.command:
         # Default behavior: launch the web UI and open browser!
-        args.host = "127.0.0.1"
-        args.port = 8000
+        args.host = settings.web_host
+        args.port = settings.port
         args.no_browser = False
         cmd_web(args)
         return

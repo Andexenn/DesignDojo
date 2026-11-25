@@ -128,3 +128,52 @@ class InterviewService:
             state=current_state,
             checkpoints=checkpoints,
         )
+
+    def compact_session_memory(
+        self,
+        session_id: str,
+        keep_recent_messages: int | None = None,
+        keep_recent_tools: int | None = None,
+        prune_checkpoints: bool = False,
+        keep_last_checkpoints: int | None = None,
+    ) -> dict[str, object]:
+        """Runs refetchable tool-output clearing and rolling conversation compaction."""
+        from designdojo.graph.workers.memory_compactor import memory_worker
+
+        state = self.checkpointer.get_latest_state(session_id)
+        if not state:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Interview session '{session_id}' not found.",
+            )
+
+        cleared_now = memory_worker.clear_stale_tool_outputs(
+            state,
+            keep_recent_tools=keep_recent_tools,
+            force=True,
+        )
+        compacted = memory_worker.compact_messages(
+            state,
+            keep_recent_messages=keep_recent_messages,
+            force=True,
+        )
+        self.checkpointer.save_state(session_id, state)
+
+        pruned_rows = 0
+        if prune_checkpoints:
+            pruned_rows = self.checkpointer.compact_checkpoints(
+                session_id=session_id,
+                keep_last_n=keep_last_checkpoints,
+            )
+
+        return {
+            "session_id": session_id,
+            "cleared_tool_outputs_now": cleared_now,
+            "total_cleared_tool_outputs": state.memory.cleared_tool_outputs,
+            "compacted": compacted,
+            "compaction_count": state.memory.compaction_count,
+            "compacted_up_to_index": state.memory.compacted_up_to_index,
+            "total_messages_preserved": len(state.messages),
+            "pruned_checkpoints": pruned_rows,
+            "summary": state.memory.summary,
+        }

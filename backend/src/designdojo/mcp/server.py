@@ -13,6 +13,7 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 
 from designdojo.graph.checkpointer import checkpointer
+from designdojo.graph.workers.memory_compactor import refetch_tool_call
 from designdojo.loaders.problem_loader import ProblemLoader
 from designdojo.loaders.session_sampler import get_brief_belt_range
 from designdojo.models.state import TurnRequest
@@ -142,6 +143,49 @@ def get_scorecard(session_id: str) -> dict[str, Any]:
         "evidence_count": len(draft_evidence),
         "evidence": draft_evidence,
         "final_scorecard": final_card,
+    }
+
+
+@mcp_server.tool()
+def compact_memory(
+    session_id: str,
+    keep_recent_messages: int = 6,
+    keep_recent_tools: int = 4,
+    prune_checkpoints: bool = False,
+) -> dict[str, Any]:
+    """Clears stale refetchable tool outputs and summarizes older turns into compact memory.
+
+    Preserves verbatim candidate messages in state.messages for HIR-002 quote verification.
+    """
+    try:
+        return interview_service.compact_session_memory(
+            session_id=session_id,
+            keep_recent_messages=keep_recent_messages,
+            keep_recent_tools=keep_recent_tools,
+            prune_checkpoints=prune_checkpoints,
+        )
+    except Exception as e:
+        return {"error": str(e)}
+
+
+@mcp_server.tool()
+def refetch_tool_output(session_id: str, tool_index: int) -> dict[str, Any]:
+    """Recomputes and returns a previously cleared refetchable tool call result."""
+    state = checkpointer.get_latest_state(session_id)
+    if not state:
+        return {"error": f"Session '{session_id}' not found"}
+    if tool_index < 0 or tool_index >= len(state.toolCalls):
+        return {"error": f"tool_index {tool_index} out of range (0..{len(state.toolCalls) - 1})"}
+
+    rec = state.toolCalls[tool_index]
+    result = refetch_tool_call(rec, state)
+    return {
+        "session_id": session_id,
+        "tool_index": tool_index,
+        "tool": rec.tool,
+        "args": rec.args,
+        "was_cleared": rec.cleared,
+        "refetched_result": result,
     }
 
 

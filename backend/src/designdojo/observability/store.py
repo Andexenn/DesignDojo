@@ -29,7 +29,7 @@ def _resolve_db_path() -> Path:
         test_file.unlink(missing_ok=True)
         return target_path
     except Exception:
-        fallback = (Path.home() / ".designdojo" / "traces.db").resolve()
+        fallback = settings.resolved_traces_fallback_path
         fallback.parent.mkdir(parents=True, exist_ok=True)
         try:
             fallback.parent.chmod(0o777)
@@ -148,7 +148,7 @@ class LocalTraceStore:
                     e,
                 )
                 try:
-                    fallback_path = (Path.home() / ".designdojo" / "traces.db").resolve()
+                    fallback_path = settings.resolved_traces_fallback_path
                     fallback_path.parent.mkdir(parents=True, exist_ok=True)
                     if fallback_path != self.db_path:
                         self.db_path = fallback_path
@@ -283,6 +283,31 @@ class LocalTraceStore:
                 cursor.execute("DELETE FROM traces")
             conn.commit()
             return cursor.rowcount
+
+    def prune_old_traces(self, keep_last_n: int | None = None, vacuum: bool = False) -> int:
+        """Retains only the most recent N traces and optionally compacts SQLite storage."""
+        keep_n = max(
+            1,
+            settings.traces_keep_last_n if keep_last_n is None else keep_last_n,
+        )
+        with self._connect() as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                DELETE FROM traces
+                WHERE trace_id NOT IN (
+                    SELECT trace_id FROM traces
+                    ORDER BY created_at DESC
+                    LIMIT ?
+                )
+                """,
+                (keep_n,),
+            )
+            deleted = cursor.rowcount
+            conn.commit()
+            if vacuum and deleted > 0:
+                conn.execute("VACUUM")
+            return deleted
 
 
 trace_store = LocalTraceStore()

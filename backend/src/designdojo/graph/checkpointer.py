@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -15,9 +16,17 @@ class InterviewCheckpointer:
         self.db_path = Path(db_path or settings.checkpoint_db_path)
         self._init_db()
 
+    @contextmanager
+    def _connect(self):
+        conn = sqlite3.connect(self.db_path)
+        try:
+            yield conn
+        finally:
+            conn.close()
+
     def _init_db(self) -> None:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        with sqlite3.connect(self.db_path) as conn:
+        with self._connect() as conn:
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS interview_checkpoints (
@@ -48,7 +57,7 @@ class InterviewCheckpointer:
         state_dict = state.model_dump()
         state_json = json.dumps(state_dict)
 
-        with sqlite3.connect(self.db_path) as conn:
+        with self._connect() as conn:
             conn.execute(
                 """
                 INSERT OR REPLACE INTO interview_checkpoints
@@ -68,7 +77,7 @@ class InterviewCheckpointer:
             conn.commit()
 
     def get_latest_state(self, session_id: str) -> InterviewState | None:
-        with sqlite3.connect(self.db_path) as conn:
+        with self._connect() as conn:
             cursor = conn.cursor()
             cursor.execute(
                 """
@@ -86,7 +95,7 @@ class InterviewCheckpointer:
             return InterviewState.model_validate(data)
 
     def list_checkpoints(self, session_id: str) -> list[dict[str, Any]]:
-        with sqlite3.connect(self.db_path) as conn:
+        with self._connect() as conn:
             cursor = conn.cursor()
             cursor.execute(
                 """
@@ -100,6 +109,55 @@ class InterviewCheckpointer:
                 {"turn_count": row[0], "stage": row[1], "created_at": row[2]}
                 for row in cursor.fetchall()
             ]
+
+    def compact_checkpoints(
+        self,
+        session_id: str | None = None,
+        keep_last_n: int | None = None,
+        vacuum: bool = False,
+    ) -> int:
+        """Prunes intermediate checkpoint rows, preserving turn 1 and the latest N turns."""
+        keep_n = max(
+            1,
+            settings.checkpoint_keep_last_n if keep_last_n is None else keep_last_n,
+        )
+        deleted = 0
+
+        with self._connect() as conn:
+            cursor = conn.cursor()
+            if session_id:
+                session_ids = [session_id]
+            else:
+                cursor.execute("SELECT DISTINCT session_id FROM interview_checkpoints")
+                session_ids = [row[0] for row in cursor.fetchall()]
+
+            for sid in session_ids:
+                cursor.execute(
+                    """
+                    SELECT turn_count FROM interview_checkpoints
+                    WHERE session_id = ?
+                    ORDER BY turn_count ASC
+                    """,
+                    (sid,),
+                )
+                turns = [row[0] for row in cursor.fetchall()]
+                if len(turns) <= keep_n + 1:
+                    continue
+
+                keep_turns = {turns[0], *turns[-keep_n:]}
+                prune_turns = [t for t in turns if t not in keep_turns]
+                for t in prune_turns:
+                    cursor.execute(
+                        "DELETE FROM interview_checkpoints WHERE session_id = ? AND turn_count = ?",
+                        (sid, t),
+                    )
+                    deleted += cursor.rowcount
+
+            conn.commit()
+            if vacuum and deleted > 0:
+                conn.execute("VACUUM")
+
+        return deleted
 
 
 checkpointer = InterviewCheckpointer()

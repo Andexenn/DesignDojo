@@ -63,6 +63,19 @@ class ToolExecutionRecord(BaseModel):
     args: dict[str, Any] = Field(default_factory=dict)
     result: Any = None
     timestamp: str = ""
+    turn: int = 0
+    cleared: bool = False
+    refetchable: bool = True
+
+
+class MemoryState(BaseModel):
+    """Compacted rolling memory for LLM prompts while preserving verbatim messages."""
+
+    summary: str = ""
+    compacted_up_to_index: int = 0
+    compaction_count: int = 0
+    cleared_tool_outputs: int = 0
+    last_compacted_turn: int = 0
 
 
 class CoverageTopic(BaseModel):
@@ -115,6 +128,7 @@ class InterviewState(BaseModel):
     canonical_survives: bool = True
     session_params: dict[str, Any] = Field(default_factory=dict)
     difficulty_breakdown: dict[str, Any] = Field(default_factory=dict)
+    memory: MemoryState = Field(default_factory=MemoryState)
 
 
 class StartInterviewRequest(BaseModel):

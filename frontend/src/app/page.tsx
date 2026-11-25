@@ -276,7 +276,10 @@ export default function DojoInterviewPage() {
   const [showRawJson, setShowRawJson] = useState<boolean>(false);
   const [copiedTrace, setCopiedTrace] = useState<boolean>(false);
 
-  // Config state
+  // Config state (providerDefaults hydrated from backend /api/config)
+  const [providerDefaults, setProviderDefaults] = useState<
+    Record<string, { model: string; base_url: string }>
+  >({});
   const [configData, setConfigData] = useState({
     provider: "openrouter",
     model: "openai/gpt-4o-mini",
@@ -320,6 +323,9 @@ export default function DojoInterviewPage() {
       const res = await fetch("/api/config");
       if (res.ok) {
         const data = await res.json();
+        if (data.provider_defaults && typeof data.provider_defaults === "object") {
+          setProviderDefaults(data.provider_defaults);
+        }
         setConfigData((prev) => ({
           ...prev,
           provider: data.provider || prev.provider,
@@ -1003,30 +1009,12 @@ export default function DojoInterviewPage() {
                   value={configData.provider}
                   onChange={(e) => {
                     const prov = e.target.value;
-                    let defUrl = configData.baseUrl;
-                    let defModel = configData.model;
-                    if (prov === "openrouter") {
-                      defUrl = "https://openrouter.ai/api/v1";
-                      defModel = "openai/gpt-4o-mini";
-                    } else if (prov === "openai") {
-                      defUrl = "https://api.openai.com/v1";
-                      defModel = "gpt-4o-mini";
-                    } else if (prov === "anthropic") {
-                      defModel = "claude-3-5-sonnet-20241022";
-                    } else if (prov === "gemini") {
-                      defModel = "gemini-1.5-flash";
-                    } else if (prov === "groq") {
-                      defUrl = "https://api.groq.com/openai/v1";
-                      defModel = "llama-3.3-70b-versatile";
-                    } else if (prov === "ollama") {
-                      defUrl = "http://localhost:11434";
-                      defModel = "qwen2.5-coder:7b";
-                    }
+                    const backendDefault = providerDefaults[prov];
                     setConfigData({
                       ...configData,
                       provider: prov,
-                      baseUrl: defUrl,
-                      model: defModel,
+                      baseUrl: backendDefault?.base_url ?? configData.baseUrl,
+                      model: backendDefault?.model ?? configData.model,
                     });
                   }}
                   className="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-slate-100 focus:outline-none focus:border-sky-500"

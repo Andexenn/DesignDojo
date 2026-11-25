@@ -13,6 +13,7 @@ from designdojo.graph.workers import (
     extractor_worker,
     fact_worker,
     graph_worker,
+    memory_worker,
 )
 from designdojo.models.state import (
     AgentId,
@@ -99,6 +100,8 @@ def moderator_supervisor_node(gstate: InterviewGraphState) -> InterviewGraphStat
             caller="moderator",
             args={"stage": st.stage},
             result=gate_info,
+            turn=st.turnCount,
+            refetchable=True,
         )
     )
 
@@ -122,6 +125,8 @@ def moderator_supervisor_node(gstate: InterviewGraphState) -> InterviewGraphStat
                 caller="moderator",
                 args={"new_stage": decision.new_stage},
                 result=True,
+                turn=st.turnCount,
+                refetchable=False,
             )
         )
 
@@ -165,10 +170,12 @@ def analyst_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
                 caller="analyst",
                 args={"volume": 100_000_000, "period": "month"},
                 result=qps_est,
+                turn=st.turnCount,
+                refetchable=True,
             )
         )
 
-    history = [{"role": m.role, "content": m.content} for m in st.messages[:-1]]
+    _, history = memory_worker.build_prompt_memory(st, exclude_last=True)
 
     # Inject dynamic Layer-1 skill directive if code trigger detected
     active_skill = None
@@ -220,6 +227,8 @@ def architect_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
             caller="architect",
             args={"problem": st.problem},
             result=pitfalls[:2],
+            turn=st.turnCount,
+            refetchable=True,
         )
     )
 
@@ -354,6 +363,8 @@ def skeptic_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
             caller="skeptic",
             args={"base_qps": 400.0, "multiplier": 100.0},
             result=load_sim["recommended_probe"],
+            turn=st.turnCount,
+            refetchable=True,
         )
     )
 
@@ -587,6 +598,8 @@ def hiring_manager_speaker_node(gstate: InterviewGraphState) -> InterviewGraphSt
                 "belt": belt,
                 "capped_by_ceiling": score_result.get("capped_by_ceiling", False),
             },
+            turn=st.turnCount,
+            refetchable=False,
         )
     )
 
@@ -654,7 +667,7 @@ def moderator_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
 
 
 def post_turn_workers_node(gstate: InterviewGraphState) -> InterviewGraphState:
-    """Runs silent post-turn workers: Coverage Tracker and Evidence Recorder."""
+    """Runs silent post-turn workers: Coverage Tracker, Evidence Recorder, Memory Compactor."""
     st = gstate.state
     msg = gstate.user_message
 
@@ -664,7 +677,10 @@ def post_turn_workers_node(gstate: InterviewGraphState) -> InterviewGraphState:
     # 2. Evidence recording
     st = evidence_worker.process(st, msg)
 
-    # 3. Format final response text if transition existed
+    # 3. Memory management: clear stale refetchable tool outputs & rolling summarization
+    st = memory_worker.process(st)
+
+    # 4. Format final response text if transition existed
     if gstate.transition_text and gstate.active_speaker != "moderator":
         gstate.response_text = f"{gstate.transition_text}\n\n{gstate.response_text}"
 
