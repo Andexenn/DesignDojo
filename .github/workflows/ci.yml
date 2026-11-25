@@ -2,16 +2,17 @@ name: CI Pipeline
 
 on:
   push:
-    branches: [ "main", "dev" ]
+    branches: ["main", "dev"]
   pull_request:
-    branches: [ "main", "dev" ]
+    branches: ["main", "dev"]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   validate-data:
-    name: Validate Problems & Evals
+    name: Validate Problems, Fixtures & Evals
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -20,43 +21,51 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
 
-      - name: Install dependencies
-        run: pip install pyyaml
+      - name: Install PyYAML
+        run: python -m pip install --no-cache-dir pyyaml
 
-      - name: Run Dataset & Fixture Validation
+      - name: Run dataset & fixture validation
         run: python scripts/validate_data.py
 
   backend-check:
-    name: Backend Test & Lint
+    name: Backend Lint, Tests & Evals
     runs-on: ubuntu-latest
+    env:
+      LLM_PROVIDER: mock
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
 
-      - name: Install backend requirements
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r backend/requirements.txt
+      - name: Sync backend & dev dependencies
+        run: uv sync --extra dev
 
       - name: Lint with Ruff
-        run: |
-          ruff check backend
+        run: uv run ruff check --config backend/pyproject.toml backend scripts
 
-      - name: Run backend unit tests
-        run: |
-          pytest backend/tests
+      - name: Run unit & integration tests
+        run: uv run pytest backend/tests
 
-      - name: Verify backend imports & syntax
+      - name: Run Frozen Eval Suite (17 cases)
+        run: uv run python scripts/run_evals.py --suite frozen
+
+      - name: Run Dev Eval Suite (7 cases)
+        run: uv run python scripts/run_evals.py --suite dev
+
+      - name: Verify package, app & prompt registry imports
         run: |
-          cd backend
-          python -c "import app.main; print('Backend app initialized successfully')"
+          uv run python -c "from designdojo.main import app; from designdojo.prompts import prompt_registry; from designdojo.skills.registry import skill_registry; print(f'Backend ready: {app.title} | {len(prompt_registry.list_prompts())} prompts | {len(skill_registry.list_skills())} skills')"
 
   frontend-check:
     name: Frontend Build & Typecheck
@@ -70,14 +79,12 @@ jobs:
         with:
           node-version: "20"
           cache: "npm"
-          cache-dependency-path: frontend/package.json
+          cache-dependency-path: frontend/package-lock.json
 
       - name: Install frontend dependencies
-        run: |
-          cd frontend
-          npm install
+        working-directory: frontend
+        run: npm ci
 
-      - name: Build Next.js app
-        run: |
-          cd frontend
-          npm run build
+      - name: Build Next.js static app
+        working-directory: frontend
+        run: npm run build
