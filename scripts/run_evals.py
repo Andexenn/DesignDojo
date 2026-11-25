@@ -618,7 +618,7 @@ def evaluate_assertion(
 
     if assertion == "assign_a_belt_ranking":
         passed = any(
-            b in lower_body for b in ["belt", "white", "yellow", "green", "brown", "black"]
+            b in lower_body for b in ["belt", "white", "yellow", "green", "blue", "brown", "black"]
         )
         return passed, f"assigned_belt={passed}"
 

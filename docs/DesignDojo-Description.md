@@ -77,7 +77,7 @@ below is built and demonstrated.
 |---|---|
 | Five-agent panel | Moderator + Requirements Analyst + Data Architect + Scalability Skeptic + Hiring Manager — all live, exactly one speaking per turn |
 | Interview state machine | Four stages with explicit exit criteria; stage transitions surfaced in the UI |
-| Problem library | 3 fully-configured problems: URL Shortener (white belt), Notification Service (green), News Feed (blue) |
+| Problem library | 3 parameterized briefs with structural `[floor, ceiling]` belt ranges: URL Shortener (`white → green`), Notification Service (`yellow → blue`), News Feed (`yellow → black`) |
 | Streaming chat UI | Next.js chat with per-agent avatars and colors, token streaming over SSE, whiteboard side panel |
 | Visible-architecture UI | Stage timeline with live exit-criteria checklists + Jev confidence rings; living architecture graph that grows with the design and flashes under attack (§3.1) |
 | Scorecard & belts | Evidence-backed rubric scores, 5-belt ranking (white → yellow → green → blue → black), transcript replay |
@@ -270,7 +270,7 @@ interface InterviewState {
   };
   finalScorecard?: {
     total_score: number;             // 0-100 scale
-    belt: 'white' | 'yellow' | 'green' | 'brown' | 'black';
+    belt: 'white' | 'yellow' | 'green' | 'blue' | 'black';
     status: 'complete' | 'provisional';
   };
   lastSpeaker: AgentId;
@@ -330,10 +330,10 @@ A full run of "Design a URL Shortener," compressed for print:
 | Scalability reasoning | 3/5 | Spotted the key-generation SPOF before being pushed; cache eviction depth was thin — a 3 by the config's anchor, not a 4 |
 | Trade-off articulation | 5/5 | "Lose relational queries, gain latency and sharding" — articulated, not asserted |
 
-**Belt: Blue — 84/100.** The total is arithmetic on the four judgments
+**Belt: Green — 84/100.** The total is arithmetic on the four judgments
 above ($4/5 \times 20 + 5/5 \times 25 + 3/5 \times 30 + 5/5 \times 25 = 84$): the model never does
 the math and never assigns the belt — code reads the thresholds from the
-scoring config. The card lists the can-do lines the belt stands for —
+scoring config and caps the result at the session's structural ceiling. The card lists the can-do lines the belt stands for —
 priced major trade-offs unprompted; survived the region-failure drill —
 each backed by the quotes above, plus the weak flank, named: "Your caching
 story is your weak flank — bring eviction and invalidation next time."

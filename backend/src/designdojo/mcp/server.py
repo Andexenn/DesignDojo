@@ -14,6 +14,7 @@ from mcp.server.mcpserver import MCPServer
 
 from designdojo.graph.checkpointer import checkpointer
 from designdojo.loaders.problem_loader import ProblemLoader
+from designdojo.loaders.session_sampler import get_brief_belt_range
 from designdojo.models.state import TurnRequest
 from designdojo.services.interview_service import InterviewService
 
@@ -37,12 +38,14 @@ def list_problems() -> list[dict[str, Any]]:
     problems = []
     for pid in ProblemLoader.list_problems():
         pdata = ProblemLoader.load_problem(pid)
+        floor_b, ceil_b = get_brief_belt_range(pdata)
         problems.append(
             {
                 "id": pid,
                 "title": pdata.get("title", pid),
                 "difficulty": pdata.get("difficulty", "beginner"),
-                "belt": pdata.get("belt", "white"),
+                "belt": pdata.get("belt", floor_b),
+                "belt_range": {"floor": floor_b, "ceiling": ceil_b},
                 "prompt": pdata.get("prompt", ""),
             }
         )
@@ -50,17 +53,29 @@ def list_problems() -> list[dict[str, Any]]:
 
 
 @mcp_server.tool()
-def start_interview(problem_id: str = "url-shortener") -> dict[str, Any]:
-    """Starts a new system design interview session for the specified problem kata.
+def start_interview(
+    problem_id: str | None = "url-shortener",
+    target_belt: str | None = None,
+) -> dict[str, Any]:
+    """Starts a parameterized system design interview session.
 
     Args:
         problem_id: Problem ID (e.g. 'url-shortener', 'notification-service', 'news-feed').
+            If omitted when target_belt is set, samples an eligible brief automatically.
+        target_belt: Optional requested session belt ('white', 'yellow', 'green', 'blue', 'black').
     """
-    res = interview_service.start_interview(problem_id)
+    res = interview_service.start_interview(problem_id, target_belt=target_belt)
     return {
         "session_id": res.session_id,
         "message": res.message,
         "problem": res.state.problem,
+        "target_belt": res.state.target_belt,
+        "belt_range": {
+            "floor": res.state.session_belt_floor,
+            "ceiling": res.state.session_belt_ceiling,
+        },
+        "difficulty_score": res.state.difficulty_score,
+        "canonical_survives": res.state.canonical_survives,
         "stage": res.state.stage,
         "turn_count": res.state.turnCount,
         "active_speaker": res.state.lastSpeaker,

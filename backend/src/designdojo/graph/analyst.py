@@ -277,18 +277,24 @@ class RequirementsAnalystNode:
             or "read/write ratio" in lower
         )
         if is_scale_inquiry:
+            overrides = updated_state.session_params.get("clarification_overrides", {})
             c_bank = problem_data.get("clarification_bank", [])
-            scale_ans = ""
-            for item in c_bank:
-                if any(u in item.get("unlocks", []) for u in ["scale", "read_write_ratio"]):
-                    scale_ans = item.get("answer", "")
-                    break
+            scale_ans = overrides.get("scale", "")
+            if not scale_ans:
+                for item in c_bank:
+                    if any(u in item.get("unlocks", []) for u in ["scale", "read_write_ratio"]):
+                        scale_ans = item.get("answer", "")
+                        break
             if not scale_ans:
                 scale_ans = (
                     "About 100M new URLs a month, and reads outnumber writes roughly 10 to 1."
                 )
 
-            scale_record = "~100M new URLs/month, 10:1 read-to-write ratio"
+            scale_record = scale_ans if len(scale_ans) < 70 else (
+                "~100M new URLs/month, 10:1 read-to-write ratio"
+            )
+            if "100M" in scale_ans and "10" in scale_ans:
+                scale_record = "~100M new URLs/month, 10:1 read-to-write ratio"
             if scale_record not in updated_state.requirements.scaleEstimates:
                 updated_state.requirements.scaleEstimates.append(scale_record)
 
@@ -304,19 +310,21 @@ class RequirementsAnalystNode:
 
         # Retention / Expiration Inquiry from Clarification Bank
         if any(w in lower for w in ["expire", "expiration", "retention", "permanent"]):
+            overrides = updated_state.session_params.get("clarification_overrides", {})
             c_bank = problem_data.get("clarification_bank", [])
-            ret_ans = ""
-            for item in c_bank:
-                if "retention" in item.get("unlocks", []):
-                    ret_ans = item.get("answer", "")
-                    break
+            ret_ans = overrides.get("retention", "")
+            if not ret_ans:
+                for item in c_bank:
+                    if "retention" in item.get("unlocks", []):
+                        ret_ans = item.get("answer", "")
+                        break
             if not ret_ans:
                 ret_ans = (
                     "Effectively permanent — assume 10+ year retention. "
                     "That changes your storage math."
                 )
 
-            ret_record = "10+ year retention"
+            ret_record = "10+ year retention" if "10+" in ret_ans else ret_ans[:60]
             if ret_record not in updated_state.requirements.nonFunctional:
                 updated_state.requirements.nonFunctional.append(ret_record)
 

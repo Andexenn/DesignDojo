@@ -8,7 +8,7 @@ from fastapi import HTTPException
 
 from designdojo.graph.builder import process_turn
 from designdojo.graph.checkpointer import InterviewCheckpointer
-from designdojo.loaders.problem_loader import ProblemLoader
+from designdojo.loaders.session_sampler import session_sampler
 from designdojo.models.state import (
     ChatMessage,
     InterviewState,
@@ -25,16 +25,25 @@ class InterviewService:
     def __init__(self, checkpointer: InterviewCheckpointer) -> None:
         self.checkpointer = checkpointer
 
-    def start_interview(self, problem_id: str) -> StartInterviewResponse:
-        """Initializes a new interview session and checkpoints the opening state."""
+    def start_interview(
+        self,
+        problem_id: str | None = "url-shortener",
+        target_belt: str | None = None,
+    ) -> StartInterviewResponse:
+        """Initializes a parameterized interview session and checkpoints opening state."""
         try:
-            problem_data = ProblemLoader.load_problem(problem_id)
+            sampled = session_sampler.sample_session(
+                problem_id=problem_id,
+                target_belt=target_belt,
+            )
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e)) from e
 
+        chosen_id = sampled.problem_id
+        problem_data = sampled.problem_data
         session_id = str(uuid.uuid4())
         opening_q = problem_data.get("prompt", "Design a scalable system for this problem.")
-        prob_title = problem_data.get("title", problem_id)
+        prob_title = problem_data.get("title", chosen_id)
         opening_msg = (
             f"🥋 Welcome to the Dojo. Today's challenge: **{prob_title}**.\n\n"
             f"**Prompt:** {opening_q}\n\n"
@@ -44,10 +53,17 @@ class InterviewService:
         )
 
         initial_state = InterviewState(
-            problem=problem_id,
+            problem=chosen_id,
             stage="CLARIFYING",
             turnCount=1,
             lastSpeaker="analyst",
+            target_belt=sampled.target_belt,
+            session_belt_floor=sampled.floor_belt,
+            session_belt_ceiling=sampled.ceiling_belt,
+            difficulty_score=sampled.difficulty_report.score,
+            canonical_survives=sampled.difficulty_report.canonical_survives,
+            session_params=sampled.params,
+            difficulty_breakdown=sampled.difficulty_report.breakdown,
             speakingTurns={
                 "moderator": 0,
                 "analyst": 1,

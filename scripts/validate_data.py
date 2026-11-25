@@ -22,7 +22,8 @@ DEV_FIXTURES_FILE = REPO_ROOT / "data" / "fixtures" / "dev_states.json"
 EVALS_FILE = REPO_ROOT / "evals" / "evals.yaml"
 DEV_EVALS_FILE = REPO_ROOT / "evals" / "dev_evals.yaml"
 
-VALID_BELTS = {"white", "green", "blue", "yellow", "black"}
+VALID_BELTS = {"white", "yellow", "green", "blue", "black"}
+PACKAGED_PROBLEMS_DIR = REPO_ROOT / "backend" / "src" / "designdojo" / "data" / "problems"
 VALID_STAGES = {"CLARIFYING", "HIGH_LEVEL", "DEEP_DIVE", "WRAP_UP"}
 VALID_AGENTS = {
     "moderator",
@@ -73,6 +74,23 @@ def validate_problems():
                 f"Expected one of {VALID_BELTS}"
             )
             errors.append(belt_err)
+
+        belt_range = data.get("belt_range")
+        if not isinstance(belt_range, dict):
+            errors.append(f"Problem {p_path.name} is missing structural 'belt_range'")
+        else:
+            if belt_range.get("floor") not in VALID_BELTS:
+                errors.append(f"Problem {p_path.name} has invalid belt_range.floor")
+            if belt_range.get("ceiling") not in VALID_BELTS:
+                errors.append(f"Problem {p_path.name} has invalid belt_range.ceiling")
+
+        packaged_copy = PACKAGED_PROBLEMS_DIR / p_path.name
+        if not packaged_copy.exists():
+            errors.append(f"Missing packaged copy of {p_path.name} in {PACKAGED_PROBLEMS_DIR}")
+        elif packaged_copy.read_bytes() != p_path.read_bytes():
+            errors.append(
+                f"Packaged copy {packaged_copy} is out of sync with {p_path}"
+            )
 
         q_bank = data.get("question_bank", {})
         if not isinstance(q_bank, dict):

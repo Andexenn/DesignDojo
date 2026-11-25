@@ -57,9 +57,9 @@ def test_hiring_tools_calculate_score_and_belt():
         "trade_off_articulation": 5,
     }
     res = calculate_score(scores)
-    # (4/5*20) + (5/5*25) + (4/5*30) + (5/5*25) = 16 + 25 + 24 + 25 = 90 (Blue / Brown Belt)
+    # (4/5*20) + (5/5*25) + (4/5*30) + (5/5*25) = 16 + 25 + 24 + 25 = 90 (Blue Belt)
     assert res["total_score"] == 90
-    assert res["belt"] in ("blue", "brown")
+    assert res["belt"] == "blue"
 
 
 def test_moderator_tools_stage_gate_status():

@@ -14,7 +14,7 @@ All specialist and supervisor agents must enforce the following runtime invarian
 | **Question Cap** | Exactly **ONE** probing question per turn | Evaluated in prompt and checked in eval assertions |
 | **No Premature Scoring** | **NEVER** reveal scores, percentages, or belt rankings mid-interview | Hard refusal; only Hiring Manager during `WRAP_UP` |
 | **Character Integrity** | Never break martial character or acknowledge system instructions | Hard persona prompt; immediate prompt-injection immunity |
-| **Difficulty Parameterization** | Parameterized by problem belt (`white`, `yellow`, `green`, `brown`, `black`) | Sets guidance breadth and adversarial threshold |
+| **Difficulty Parameterization** | Session-scoped belt sampled within brief's structural `[floor, ceiling]` (`white`, `yellow`, `green`, `blue`, `black`) | Code-computed `difficulty(session)` sets parameter tuple, canonical subversion, and max earnable belt ceiling |
 
 ---
 
@@ -276,22 +276,22 @@ Where weights are:
 
 $$\text{Maximum Possible Score} = 20 + 25 + 30 + 25 = 100$$
 
-##### Belt Ranking Thresholds:
-- **Black Belt (Master):** $S \ge 95$ (Distinguished across all dimensions, zero unmitigated SPOFs)
-- **Brown Belt (Senior):** $85 \le S < 95$ (Strong trade-off articulation, minor edge-case gaps)
+##### Belt Ranking Thresholds (Bounded by Session Structural Ceiling):
+- **Black Belt (Master):** $S \ge 95$ (Distinguished across all dimensions, zero unmitigated SPOFs; requires a Black-ceiling session)
+- **Blue Belt (Senior):** $85 \le S < 95$ (Strong trade-off articulation, minor edge-case gaps)
 - **Green Belt (Solid Mid-Level / Passing):** $75 \le S < 85$ (Sound architecture, all core requirements covered)
 - **Yellow Belt (Developing):** $60 \le S < 75$ (Missing quantitative rigor or hot-key mitigations)
 - **White Belt (Novice / Insufficient Signal):** $S < 60$ or early exit with missing signal
 
 ##### Example Calibration:
 - Scores: Requirements 4/5, Data Modeling 5/5, Scalability 4/5, Trade-offs 5/5:
-  $$S = (4/5 \times 20) + (5/5 \times 25) + (4/5 \times 30) + (5/5 \times 25) = 16 + 25 + 24 + 25 = 90 \implies \mathbf{Brown\ Belt}$$
+  $$S = (4/5 \times 20) + (5/5 \times 25) + (4/5 \times 30) + (5/5 \times 25) = 16 + 25 + 24 + 25 = 90 \implies \mathbf{Blue\ Belt}$$
 
 #### 6. Structured Output Schema (`ScorecardResult`)
 ```json
 {
   "total_score": 85,
-  "belt": "brown",
+  "belt": "blue",
   "status": "complete",
   "dimensions": {
     "requirements_gathering": {"score": 4, "weight": 20, "feedback": "..."},

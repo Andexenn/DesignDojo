@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from designdojo.loaders.problem_loader import ProblemLoader
+from designdojo.loaders.session_sampler import get_brief_belt_range
 from designdojo.schemas.catalog import ProblemDetail, ProblemListResponse
 
 
@@ -19,13 +20,19 @@ class CatalogService:
         for pid in problem_ids:
             try:
                 pdata = ProblemLoader.load_problem(pid)
+                floor_b, ceil_b = get_brief_belt_range(pdata)
+                struct_meta = pdata.get("structural_metadata", {})
                 details.append(
                     ProblemDetail(
                         id=pid,
                         title=pdata.get("title", pid),
-                        belt=pdata.get("belt", "white"),
+                        belt=pdata.get("belt", floor_b),
+                        belt_range={"floor": floor_b, "ceiling": ceil_b},
+                        floor_belt=floor_b,
+                        ceiling_belt=ceil_b,
                         difficulty=pdata.get("difficulty", "medium"),
                         prompt=pdata.get("prompt", ""),
+                        canonical_architecture=struct_meta.get("canonical_architecture", ""),
                     )
                 )
             except Exception:

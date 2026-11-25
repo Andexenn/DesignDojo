@@ -11,12 +11,13 @@
       "formula": "sum((dimension_score / 5.0) * weight)",
       "belts": {
         "black": 95,
-        "brown": 85,
+        "blue": 85,
         "green": 75,
         "yellow": 60,
         "white": 0
-      }
+      },
+      "belt_order": ["white", "yellow", "green", "blue", "black"]
     },
-    "evidence_policy": "Never score without verbatim quote from candidate transcript. Turn < 8 yields provisional White Belt."
+    "evidence_policy": "Never score without verbatim quote from candidate transcript. Turn < 8 yields provisional White Belt. Earned belt is bounded by session structural ceiling and insufficient-evidence (>1 missing dim => max yellow) rules."
   }
 }

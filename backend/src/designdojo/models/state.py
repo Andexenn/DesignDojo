@@ -107,10 +107,19 @@ class InterviewState(BaseModel):
     messages: list[ChatMessage] = Field(default_factory=list)
     exitCriteria: dict[str, bool] = Field(default_factory=dict)
     route: dict[str, Any] = Field(default_factory=dict)
+    # Session-scoped parameterization & code-computed difficulty (belts attach to sessions)
+    target_belt: str | None = None
+    session_belt_floor: str = "white"
+    session_belt_ceiling: str | None = None
+    difficulty_score: float = 0.0
+    canonical_survives: bool = True
+    session_params: dict[str, Any] = Field(default_factory=dict)
+    difficulty_breakdown: dict[str, Any] = Field(default_factory=dict)
 
 
 class StartInterviewRequest(BaseModel):
-    problem: str = "url-shortener"
+    problem: str | None = "url-shortener"
+    target_belt: str | None = None
 
 
 class StartInterviewResponse(BaseModel):

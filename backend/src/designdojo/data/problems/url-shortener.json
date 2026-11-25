@@ -2,8 +2,76 @@
   "id": "url-shortener",
   "title": "Design a URL Shortener (TinyURL / Bitly)",
   "belt": "white",
+  "belt_range": {
+    "floor": "white",
+    "ceiling": "green"
+  },
   "difficulty": "beginner",
   "prompt": "Design a URL shortener service like TinyURL or Bitly. Users submit a long URL and receive a short code; visiting the short URL redirects to the original destination.",
+  "structural_metadata": {
+    "canonical_architecture": "Load Balancer -> Stateless API -> Auto-increment/Base62 Key Service -> SQL/KV DB + Redis read-through cache",
+    "stakeholders": 1,
+    "completeness_categories": [
+      "scale_and_read_write_ratio",
+      "retention_and_ttl",
+      "collision_and_key_generation",
+      "redirect_301_vs_302_analytics",
+      "hot_key_caching"
+    ],
+    "breaking_parameters": [
+      "Viral hot-key traffic skew breaks single-shard hashing without read replicas/local cache",
+      "10+ year permanence combined with TTL expiration and analytics collides with naive 301 browser caching",
+      "Custom aliases open key-collision / enumeration DoS surfaces against naive hash(url)"
+    ],
+    "parameter_presets": {
+      "white": {
+        "num_consistency_collisions": 0,
+        "num_completeness_categories": 2,
+        "num_assumed_basis_ticks_expected": 0,
+        "architectural_thresholds_crossed": 0,
+        "num_stakeholders": 1,
+        "realtime_and_eventual_both_required": false,
+        "canonical_architecture_survives": true,
+        "breaking_reasons": [],
+        "clarification_overrides": {
+          "scale": "About 100K new URLs a month (~1 write/min) with a 10:1 read-to-write ratio — single-box scale.",
+          "retention": "No link expiration needed; keep mappings indefinitely on a single primary DB."
+        }
+      },
+      "yellow": {
+        "num_consistency_collisions": 1,
+        "num_completeness_categories": 3,
+        "num_assumed_basis_ticks_expected": 1,
+        "architectural_thresholds_crossed": 1,
+        "num_stakeholders": 1,
+        "realtime_and_eventual_both_required": false,
+        "canonical_architecture_survives": true,
+        "breaking_reasons": [],
+        "clarification_overrides": {
+          "scale": "About 10M new URLs a month, and reads outnumber writes roughly 10 to 1.",
+          "retention": "Assume 5+ year retention with optional TTL expiration."
+        }
+      },
+      "green": {
+        "num_consistency_collisions": 2,
+        "num_completeness_categories": 4,
+        "num_assumed_basis_ticks_expected": 2,
+        "architectural_thresholds_crossed": 2,
+        "num_stakeholders": 1,
+        "realtime_and_eventual_both_required": false,
+        "canonical_architecture_survives": false,
+        "breaking_reasons": [
+          "100M+ new URLs/mo + viral Zipf hot-key skew breaks unsharded DB and naive hash lookups",
+          "Click analytics + 301 redirect caching silently undercount clicks",
+          "Custom aliases + 10-year retention collide with simple sequential ID generation"
+        ],
+        "clarification_overrides": {
+          "scale": "About 100M new URLs a month, and reads outnumber writes roughly 10 to 1 with heavy viral hot-key spikes.",
+          "retention": "Effectively permanent — assume 10+ year retention plus optional custom expiry. That changes your storage and caching math."
+        }
+      }
+    }
+  },
   "seed_requirements": {
     "scale": "~100M new URLs/month, 10:1 read-to-write",
     "latency": "redirects must be < 100ms p99",
@@ -93,24 +161,24 @@
   },
   "rubric_anchors": {
     "requirements_gathering": {
-      "1": "Designs as-given: no clarifying questions asked, no assumptions stated",
-      "3": "Asks the core clarifying questions (scale, read/write character, functional scope) or states equivalent assumptions",
-      "5": "Drives a full, prioritized clarification — functionals, non-functionals, scale, constraints — and uses the answers to shape the design"
+      "1": "Accepts URL shortener brief as-given without clarifying write volume, read-to-write ratio, link retention, or 301/302 analytics scope.",
+      "3": "Asks core clarifying questions (~100M URLs/mo, 10:1 read bias, 10-year retention) and derives average write/redirect QPS accurately.",
+      "5": "Drives full quantitative scoping (write/read QPS, 7-char Base62 key space, 500B/record storage growth) and links custom aliases & click tracking directly to storage and redirect choices."
     },
     "data_modeling": {
-      "1": "Names a database with no workload justification",
-      "3": "Justifies the storage choice by access pattern; proposes a sane key/partition scheme",
-      "5": "Justifies storage and partitioning against the workload; handles indexing and hot-key risks unprompted"
+      "1": "Names SQL or NoSQL with zero justification for key uniqueness, code collisions, or redirect read latency.",
+      "3": "Chooses KV/SQL justified by 10:1 point-lookup reads; defines short_code as primary/partition key with a basic Base62 or range-based ID scheme.",
+      "5": "Defends shard partitioning on hash(short_code), eliminates central auto-increment SPOF via pre-allocated KGS/Zookeeper ranges, and addresses viral hot-key skew & 301-vs-302 analytics impact unprompted."
     },
     "scalability_reasoning": {
-      "1": "No capacity numbers; ignores failure modes",
-      "3": "Estimates load; defends one scale path; responds to a basic failure scenario",
-      "5": "Reasons about bottlenecks with numbers; volunteers single points of failure; survives multi-region drills"
+      "1": "Omits capacity math, caching eviction, and ID-generator single points of failure.",
+      "3": "Computes storage/QPS, adds Redis read-through cache for hot links, and responds coherently to a KGS node failure.",
+      "5": "Defends cache stampede mitigation (mutex/early recomputation), negative-lookup caching, multi-region read failover consistency trade-offs, and viral hot-key absorption quantitatively."
     },
     "trade_off_articulation": {
-      "1": "Asserts choices ('we'll use X') with no costs or alternatives",
-      "3": "States costs and alternatives when asked",
-      "5": "Prices every major choice unprompted — articulated, not asserted"
+      "1": "Asserts 'we'll use DynamoDB and Redis' without naming latency, consistency, or cost compromises.",
+      "3": "States ACID vs horizontal scaling or 301 vs 302 trade-offs when probed.",
+      "5": "Explicitly prices every decision unprompted (e.g., sacrificing multi-row ACID for sub-10ms partitioned lookups; trading 301 CDN offload for 302 click-analytics accuracy)."
     }
   },
   "reference_sources": [

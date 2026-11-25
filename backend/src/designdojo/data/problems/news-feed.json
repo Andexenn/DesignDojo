@@ -2,8 +2,91 @@
   "id": "news-feed",
   "title": "Design a News Feed (Twitter / Instagram)",
   "belt": "blue",
+  "belt_range": {
+    "floor": "yellow",
+    "ceiling": "black"
+  },
   "difficulty": "advanced",
   "prompt": "Design the home timeline for a Twitter-scale social network: users post, follow other users, and scroll a feed of the most recent posts from the people they follow.",
+  "structural_metadata": {
+    "canonical_architecture": "Post Service -> Pure Fan-out-on-Write Workers -> Redis Timeline Cache per user + Timeline DB",
+    "stakeholders": 2,
+    "completeness_categories": [
+      "push_vs_pull_hybrid_boundary",
+      "celebrity_hot_key_fanout",
+      "read_your_writes_vs_eventual_consistency",
+      "feed_cache_bounds_lru_truncation",
+      "ranking_scope_control",
+      "cache_miss_storm_and_failover"
+    ],
+    "breaking_parameters": [
+      "10M-follower celebrity posts blow up pure fan-out-on-write with 10M synchronous/queued inserts per post",
+      "Author read-your-writes + eventual follower consistency creates dual-consistency path requirements",
+      "Unbounded Redis per-user feeds across 100M DAU exhaust petabyte-scale RAM without tail truncation & LRU eviction"
+    ],
+    "parameter_presets": {
+      "yellow": {
+        "num_consistency_collisions": 0,
+        "num_completeness_categories": 3,
+        "num_assumed_basis_ticks_expected": 1,
+        "architectural_thresholds_crossed": 1,
+        "num_stakeholders": 1,
+        "realtime_and_eventual_both_required": false,
+        "canonical_architecture_survives": true,
+        "breaking_reasons": [],
+        "clarification_overrides": {
+          "scale": "Hobby-scale network: ~10K DAU, ~50K posts/day, max ~500 followers per user — pure fan-out-on-write survives cleanly.",
+          "consistency": "Eventual consistency (~10-30s lag) is acceptable everywhere."
+        }
+      },
+      "green": {
+        "num_consistency_collisions": 1,
+        "num_completeness_categories": 4,
+        "num_assumed_basis_ticks_expected": 1,
+        "architectural_thresholds_crossed": 2,
+        "num_stakeholders": 2,
+        "realtime_and_eventual_both_required": false,
+        "canonical_architecture_survives": true,
+        "breaking_reasons": [],
+        "clarification_overrides": {
+          "scale": "Mid-scale social network: ~1M DAU, ~5M posts/day, ~100 average followers.",
+          "consistency": "Eventual consistency within 1-5 seconds is acceptable across feeds."
+        }
+      },
+      "blue": {
+        "num_consistency_collisions": 2,
+        "num_completeness_categories": 4,
+        "num_assumed_basis_ticks_expected": 2,
+        "architectural_thresholds_crossed": 3,
+        "num_stakeholders": 2,
+        "realtime_and_eventual_both_required": true,
+        "canonical_architecture_survives": true,
+        "breaking_reasons": [],
+        "clarification_overrides": {
+          "scale": "Growing network: ~20M DAU, ~100M posts/day, ~150 avg followers.",
+          "consistency": "Own posts must appear immediately (read-your-writes); followers may lag by a few seconds."
+        }
+      },
+      "black": {
+        "num_consistency_collisions": 3,
+        "num_completeness_categories": 5,
+        "num_assumed_basis_ticks_expected": 2,
+        "architectural_thresholds_crossed": 3,
+        "num_stakeholders": 2,
+        "realtime_and_eventual_both_required": true,
+        "canonical_architecture_survives": false,
+        "breaking_reasons": [
+          "100M DAU + 500M posts/day + 10M-follower celebrities destroy textbook pure fan-out-on-write; hybrid push/pull merge is forced",
+          "Dual consistency: strict author read-your-writes combined with eventual follower lag under <500ms p99 feed SLA",
+          "100K concurrent cold cache misses + Redis memory bounds force tail truncation, post-ID-only caching, and graceful degradation"
+        ],
+        "clarification_overrides": {
+          "scale": "The canonical production assumption: ~100M DAU, ~500M posts/day, ~200 avg follows plus 10M-follower celebrities.",
+          "consistency": "Follower propagation may lag by seconds, but your own posts must appear in your feed immediately (read-your-writes)."
+        }
+      }
+    }
+  },
   "seed_requirements": {
     "scale": "~100M DAU, ~500M posts/day (canonical Twitter-scale interview assumption)",
     "latency": "feed generation < 500ms p99",
@@ -93,24 +176,24 @@
   },
   "rubric_anchors": {
     "requirements_gathering": {
-      "1": "Designs as-given: no clarifying questions asked, no assumptions stated",
-      "3": "Asks the core clarifying questions (scale, read/write character, functional scope) or states equivalent assumptions",
-      "5": "Drives a full, prioritized clarification — functionals, non-functionals, scale, constraints — and uses the answers to shape the design"
+      "1": "Designs a ranked ML feed blindly without scoping out ranking, clarifying 30:1 read bias, or separating author read-your-writes from follower lag.",
+      "3": "Scopes out v1 ranking, confirms ~100M DAU / ~500M posts/day / ~200 avg follows, and notes <500ms p99 + read-your-writes.",
+      "5": "Quantifies ~175K reads/sec vs ~100B fan-out inserts/day immediately, scopes media to CDN/images, and anchors follower-skew edge cases upfront."
     },
     "data_modeling": {
-      "1": "Names a database with no workload justification",
-      "3": "Justifies the storage choice by access pattern; proposes a sane key/partition scheme",
-      "5": "Justifies storage and partitioning against the workload; handles indexing and hot-key risks unprompted"
+      "1": "Runs SQL JOINs across posts and follows at read time, or stores full post blobs unbounded in Redis.",
+      "3": "Stores bare post IDs (Snowflake) in Redis feed lists partitioned by user_id, with LRU/max-length bounds and hydrated post lookup.",
+      "5": "Models timeline storage by (user_id, time_bucket) to bound partitions, justifies post-ID-only cache rows with edit/delete invalidation, and resolves read-your-writes via read-time self-post merge."
     },
     "scalability_reasoning": {
-      "1": "No capacity numbers; ignores failure modes",
-      "3": "Estimates load; defends one scale path; responds to a basic failure scenario",
-      "5": "Reasons about bottlenecks with numbers; volunteers single points of failure; survives multi-region drills"
+      "1": "Proposes pure fan-out-on-write without spotting the 10M-follower celebrity blowup or cold-cache storms.",
+      "3": "Switches to hybrid push/pull fan-out for high-follower accounts and adds queue backpressure for fan-out workers.",
+      "5": "Defines and defends a concrete hybrid follower threshold, calculates Redis RAM bounds with tail truncation, mitigates 100K cold cache miss storms, and specifies graceful shedding at 100x load."
     },
     "trade_off_articulation": {
-      "1": "Asserts choices ('we'll use X') with no costs or alternatives",
-      "3": "States costs and alternatives when asked",
-      "5": "Prices every major choice unprompted — articulated, not asserted"
+      "1": "Asserts 'eventual consistency' or 'Redis cache' as buzzwords without naming stale reads, write amplification, or p99 latency costs.",
+      "3": "Compares fan-out-on-write vs fan-out-on-read when prompted.",
+      "5": "Articulates push write-amplification vs pull merge latency, post-ID caching vs hydration round-trip cost, and author sync write vs read-time prepend unprompted."
     }
   },
   "reference_sources": [

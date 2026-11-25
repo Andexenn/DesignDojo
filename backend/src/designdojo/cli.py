@@ -81,16 +81,18 @@ def cmd_config(args: argparse.Namespace) -> None:
 
 
 def cmd_problems(args: argparse.Namespace) -> None:
-    """Lists canonical system design interview problems."""
+    """Lists canonical system design interview problems and session belt ranges."""
     from designdojo.loaders.problem_loader import ProblemLoader
+    from designdojo.loaders.session_sampler import get_brief_belt_range
 
     problems = ProblemLoader.list_problems()
     print("\n🥋 \033[1mDesignDojo — Available Problem Katas\033[0m\n")
     for pid in problems:
         pdata = ProblemLoader.load_problem(pid)
-        belt = pdata.get("belt", "white").upper()
+        floor_b, ceil_b = get_brief_belt_range(pdata)
+        belt_str = f"{floor_b.upper()}->{ceil_b.upper()}"
         title = pdata.get("title", pid)
-        print(f"  • \033[1m{pid:<22}\033[0m [{belt} BELT] — {title}")
+        print(f"  • \033[1m{pid:<22}\033[0m [{belt_str:<14}] — {title}")
     print("\nStart an interview with: \033[1mdesigndojo interview <problem_id>\033[0m\n")
 
 

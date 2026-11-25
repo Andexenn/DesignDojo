@@ -23,7 +23,7 @@ async def start_interview(
     service: InterviewService = Depends(get_interview_service),
 ) -> StartInterviewResponse:
     """Initializes a new interview session and checkpoints the opening state."""
-    return service.start_interview(payload.problem)
+    return service.start_interview(payload.problem, target_belt=payload.target_belt)
 
 
 @router.post("/turn", response_model=TurnResponse)

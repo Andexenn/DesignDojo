@@ -31,6 +31,9 @@ interface ProblemMeta {
   id: string;
   title: string;
   belt: string;
+  floor_belt?: string;
+  ceiling_belt?: string;
+  belt_range?: { floor: string; ceiling: string };
   difficulty: string;
   prompt: string;
 }
@@ -211,7 +214,10 @@ export default function DojoInterviewPage() {
     {
       id: "url-shortener",
       title: "URL Shortener (TinyURL / Bitly)",
-      belt: "yellow",
+      belt: "white",
+      floor_belt: "white",
+      ceiling_belt: "green",
+      belt_range: { floor: "white", ceiling: "green" },
       difficulty: "beginner",
       prompt: "Design a URL shortener service like TinyURL or Bitly. Users submit a long URL and receive a short code; visiting redirects to destination.",
     },
@@ -219,19 +225,26 @@ export default function DojoInterviewPage() {
       id: "notification-service",
       title: "Notification Service (SMS/Email/Push)",
       belt: "green",
-      difficulty: "medium",
+      floor_belt: "yellow",
+      ceiling_belt: "blue",
+      belt_range: { floor: "yellow", ceiling: "blue" },
+      difficulty: "intermediate",
       prompt: "Design a high-throughput notification delivery platform supporting SMS, Email, and Push with priority queues and rate limiting.",
     },
     {
       id: "news-feed",
       title: "Twitter-Scale News Feed",
       belt: "blue",
-      difficulty: "hard",
+      floor_belt: "yellow",
+      ceiling_belt: "black",
+      belt_range: { floor: "yellow", ceiling: "black" },
+      difficulty: "advanced",
       prompt: "Design a scalable social media feed service (Twitter/Facebook) with fanout-on-write/read and hybrid celebrity ranking.",
     },
   ]);
 
   const [selectedProblem, setSelectedProblem] = useState<string>("url-shortener");
+  const [selectedBelt, setSelectedBelt] = useState<string>("");
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [stage, setStage] = useState<string>("CLARIFYING");
   const [turnCount, setTurnCount] = useState<number>(0);
@@ -396,18 +409,27 @@ export default function DojoInterviewPage() {
     }
   };
 
-  const startInterview = async (probId: string = selectedProblem) => {
+  const startInterview = async (
+    probId: string = selectedProblem,
+    targetBelt: string = selectedBelt
+  ) => {
     setIsLoading(true);
     try {
       const res = await fetch("/interview/start", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ problem: probId }),
+        body: JSON.stringify({
+          problem: probId,
+          target_belt: targetBelt || undefined,
+        }),
       });
       if (!res.ok) throw new Error("Failed to start session");
       const data = await res.json();
 
       setSessionId(data.session_id);
+      if (data.state?.target_belt) {
+        setSelectedBelt(data.state.target_belt);
+      }
       setStage(data.state?.stage || "CLARIFYING");
       setTurnCount(data.state?.turnCount || 1);
       setActiveSpeaker(data.state?.lastSpeaker || "analyst");
@@ -524,7 +546,8 @@ export default function DojoInterviewPage() {
   };
 
   const activeProblemObj = problems.find((p) => p.id === selectedProblem) || problems[0];
-  const beltClass = BELT_COLORS[activeProblemObj?.belt || "yellow"] || BELT_COLORS.yellow;
+  const displayBelt = selectedBelt || activeProblemObj?.belt || "white";
+  const beltClass = BELT_COLORS[displayBelt] || BELT_COLORS.white;
   const ActiveAgent = AGENTS[activeSpeaker as keyof typeof AGENTS] || AGENTS.analyst;
   const ActiveAgentIcon = ActiveAgent.icon;
 
@@ -579,11 +602,33 @@ export default function DojoInterviewPage() {
             <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           </div>
 
-          {/* Belt Tag */}
+          {/* Target Session Belt Selector & Range Badge */}
+          <div className="relative hidden sm:inline-block">
+            <select
+              value={selectedBelt}
+              onChange={(e) => {
+                const nextBelt = e.target.value;
+                setSelectedBelt(nextBelt);
+                startInterview(selectedProblem, nextBelt);
+              }}
+              className="appearance-none bg-slate-900 border border-slate-700/80 text-[11px] text-slate-200 py-1.5 pl-2.5 pr-7 rounded-lg focus:outline-none focus:border-sky-500 cursor-pointer font-mono uppercase"
+              title="Session Target Belt (sampled within brief floor..ceiling)"
+            >
+              <option value="">Auto Belt</option>
+              <option value="white">White</option>
+              <option value="yellow">Yellow</option>
+              <option value="green">Green</option>
+              <option value="blue">Blue</option>
+              <option value="black">Black</option>
+            </select>
+            <ChevronDown className="w-3 h-3 text-slate-400 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+          </div>
+
           <div
             className={`hidden md:inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold border uppercase tracking-wider ${beltClass}`}
+            title="Session Belt & Brief Structural Floor..Ceiling Range"
           >
-            {activeProblemObj?.belt} Belt
+            {(selectedBelt || activeProblemObj?.belt) ?? "white"} ({activeProblemObj?.floor_belt || activeProblemObj?.belt}→{activeProblemObj?.ceiling_belt || "black"})
           </div>
         </div>
 

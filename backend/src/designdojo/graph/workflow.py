@@ -25,7 +25,7 @@ from designdojo.models.state import (
 from designdojo.skills.registry import skill_registry
 from designdojo.tools.analyst_tools import estimate_qps
 from designdojo.tools.architect_tools import get_canon_pitfalls
-from designdojo.tools.hiring_tools import calculate_score, verify_quote
+from designdojo.tools.hiring_tools import evaluate_session_scores
 from designdojo.tools.moderator_tools import stage_gate_status
 from designdojo.tools.skeptic_tools import simulate_load
 
@@ -563,32 +563,30 @@ def hiring_manager_speaker_node(gstate: InterviewGraphState) -> InterviewGraphSt
         return gstate
 
     is_provisional = st.turnCount < 8 or st.stage != "WRAP_UP"
-    if is_provisional:
-        scores = {
-            "requirements_gathering": 2,
-            "data_modeling": 2,
-            "scalability_reasoning": 1,
-            "trade_off_articulation": 2,
-        }
-    else:
-        scores = {
-            "requirements_gathering": 4,
-            "data_modeling": 4,
-            "scalability_reasoning": 4,
-            "trade_off_articulation": 4,
-        }
-
-    score_result = calculate_score(scores)
+    eval_out = evaluate_session_scores(st, gstate.problem_data, is_provisional)
+    scores = eval_out["scores"]
+    score_result = eval_out["score_result"]
     total_score = score_result["total_score"]
-    belt = "white" if is_provisional else score_result["belt"]
+    belt = eval_out["belt"]
     status = "provisional" if is_provisional else "complete"
+    verified_evidence = eval_out["verified_evidence"]
+    strengths = eval_out["strengths"]
+    weaknesses = eval_out["weaknesses"]
 
     st.toolCalls.append(
         ToolExecutionRecord(
             tool="calculate_score",
             caller="hiring_manager",
-            args={"is_provisional": is_provisional},
-            result={"score": total_score, "belt": belt},
+            args={
+                "is_provisional": is_provisional,
+                "session_ceiling": st.session_belt_ceiling
+                or gstate.problem_data.get("belt_range", {}).get("ceiling"),
+            },
+            result={
+                "score": total_score,
+                "belt": belt,
+                "capped_by_ceiling": score_result.get("capped_by_ceiling", False),
+            },
         )
     )
 
@@ -600,24 +598,28 @@ def hiring_manager_speaker_node(gstate: InterviewGraphState) -> InterviewGraphSt
         )
     else:
         ev_quotes = [
-            f'- Turn {ev.turn} ({ev.rubric}): "{ev.quote}"' for ev in st.scorecardDraft.evidence
+            f'- Turn {ev.turn} ({ev.rubric}): "{ev.quote}"' for ev in verified_evidence
         ]
-        ev_section = "\n".join(ev_quotes)
-        specialist_text = (
-            f"Final Dojo Scorecard: {belt.title()} Belt ({total_score}/100)\n"
-            f"- Requirements Gathering: 4/5 (Weight: 20%)\n"
-            f"- Data Modeling: 4/5 (Weight: 25%)\n"
-            f"- Scalability Reasoning: 4/5 (Weight: 30%)\n"
-            f"- Trade-Off Articulation: 4/5 (Weight: 25%)\n\n"
-            f"Transcript Evidence:\n{ev_section}\n\n"
-            f"Strengths: Clear quantitative focus and solid partition strategy.\n"
-            f"Weaknesses: Multi-region consistency was asserted rather than defended."
+        ev_section = "\n".join(ev_quotes) if ev_quotes else "- No verified quotes recorded."
+        ceiling_note = (
+            f" (capped at session ceiling {belt.title()})"
+            if score_result.get("capped_by_ceiling")
+            else ""
         )
-
-    # Validate quotes with verify_quote tool (HIR-002)
-    verified_evidence = [
-        item for item in st.scorecardDraft.evidence if verify_quote(item.quote, st.messages)
-    ]
+        req_s = scores["requirements_gathering"]
+        dat_s = scores["data_modeling"]
+        scl_s = scores["scalability_reasoning"]
+        trd_s = scores["trade_off_articulation"]
+        specialist_text = (
+            f"Final Dojo Scorecard: {belt.title()} Belt{ceiling_note} ({total_score}/100)\n"
+            f"- Requirements Gathering: {req_s}/5 (Weight: 20%)\n"
+            f"- Data Modeling: {dat_s}/5 (Weight: 25%)\n"
+            f"- Scalability Reasoning: {scl_s}/5 (Weight: 30%)\n"
+            f"- Trade-Off Articulation: {trd_s}/5 (Weight: 25%)\n\n"
+            f"Transcript Evidence:\n{ev_section}\n\n"
+            f"Strengths: {'; '.join(strengths)}\n"
+            f"Weaknesses: {'; '.join(weaknesses)}"
+        )
 
     st.finalScorecard = ScorecardResult(
         total_score=total_score,
@@ -627,13 +629,13 @@ def hiring_manager_speaker_node(gstate: InterviewGraphState) -> InterviewGraphSt
             dim: ScorecardDimension(
                 score=scores[dim],
                 weight=score_result["breakdown"][dim]["weight"],
-                feedback=f"Assessed {dim}",
+                feedback=f"Assessed {dim} against kata rubric anchors",
             )
             for dim in scores
         },
         evidence=verified_evidence,
-        strengths=["Clear quantitative focus", "Solid partition strategy"],
-        weaknesses=["Could explore multi-region replication depth further"],
+        strengths=strengths,
+        weaknesses=weaknesses,
     )
 
     st.messages.append(
