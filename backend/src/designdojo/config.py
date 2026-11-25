@@ -229,12 +229,20 @@ class Settings(BaseSettings):
     # Data Paths, State Persistence & Storage Retention
     # ------------------------------------------------------------------
     problems_dir: str = ""
+    prompts_dir: str = ""
     checkpoint_db_path: str = "data/checkpoints/interviews.db"
     checkpoint_keep_last_n: int = 5
 
     traces_db_path: str = "data/observability/traces.db"
     traces_fallback_db_path: str = ""
     traces_keep_last_n: int = 200
+
+    # ------------------------------------------------------------------
+    # Output Guard (Contract C1/C2/C9 Fence Around LLM Renderer)
+    # ------------------------------------------------------------------
+    output_guard_enabled: bool = True
+    output_guard_specialist_max_words: int = 120
+    output_guard_moderator_max_words: int = 60
 
     # ------------------------------------------------------------------
     # Memory Compaction & Refetchable Tool-Output Clearing

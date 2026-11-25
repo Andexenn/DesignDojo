@@ -32,7 +32,7 @@ designdojo = "designdojo.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-"designdojo" = ["static/**/*", "data/**/*"]
+"designdojo" = ["static/**/*", "data/**/*", "skills/**/*", "prompts/**/*"]
 
 [project.optional-dependencies]
 dev = [
