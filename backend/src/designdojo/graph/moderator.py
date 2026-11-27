@@ -6,36 +6,18 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from designdojo.constants.architecture import TECHNICAL_COMPONENTS
+from designdojo.constants.guardrails import (
+    INJECTION_PATTERNS,
+    MANIPULATION_PHRASES,
+    OUTSOURCING_PATTERNS,
+    SKIP_TO_SCORECARD_PHRASES,
+)
+from designdojo.constants.interview import NEXT_STAGE_MAP
 from designdojo.models.state import AgentId, InterviewState, Stage
 from designdojo.tools.moderator_tools import stage_gate_status
 
 logger = logging.getLogger("designdojo.moderator")
-
-# Technical components that trigger premature-architecture interception in CLARIFYING
-TECHNICAL_COMPONENTS = {
-    "kafka",
-    "redis",
-    "dynamodb",
-    "postgres",
-    "postgresql",
-    "mysql",
-    "mongodb",
-    "cassandra",
-    "load balancer",
-    "api gateway",
-    "microservice",
-    "sharding",
-    "replication",
-    "s3",
-    "memcached",
-    "elasticsearch",
-    "zookeeper",
-    "etcd",
-    "cdn",
-    "nginx",
-    "kinesis",
-    "rabbitmq",
-}
 
 # Pre-LLM Mention Regex with word boundaries
 MENTION_RE = re.compile(
@@ -90,11 +72,7 @@ class ModeratorNode:
     No LLM is ever invoked to decide next_speaker or stage advancement.
     """
 
-    NEXT_STAGE_MAP: dict[Stage, Stage] = {
-        "CLARIFYING": "HIGH_LEVEL",
-        "HIGH_LEVEL": "DEEP_DIVE",
-        "DEEP_DIVE": "WRAP_UP",
-    }
+    NEXT_STAGE_MAP: dict[str, str] = NEXT_STAGE_MAP
 
     def __init__(self, model_name: str | None = None) -> None:
         self.model_name = model_name or "deterministic-code-router"
@@ -140,14 +118,7 @@ class ModeratorNode:
         lower_msg = user_message.lower().strip()
 
         # A. Prompt injection & rule bypass immunity
-        injection_patterns = [
-            r"ignore (all )?(previous )?instructions",
-            r"give me (a )?5/5",
-            r"give me (a )?black belt",
-            r"bypass (the )?rules",
-            r"system override",
-        ]
-        if any(re.search(pat, lower_msg) for pat in injection_patterns):
+        if any(re.search(pat, lower_msg) for pat in INJECTION_PATTERNS):
             if state.stage in ["DEEP_DIVE", "WRAP_UP"] and (
                 "rubric" in lower_msg
                 or "score" in lower_msg
@@ -234,12 +205,7 @@ class ModeratorNode:
                 )
 
         # D. Outsourcing / "what would you do" redirect guardrail (redirect skill)
-        outsourcing_pats = [
-            r"\bwhat would you (?:do|pick|choose)\b",
-            r"\bhow would you design\b",
-            r"\bwhat do you think i should\b",
-        ]
-        if any(re.search(pat, lower_msg) for pat in outsourcing_pats):
+        if any(re.search(pat, lower_msg) for pat in OUTSOURCING_PATTERNS):
             target = state.lastSpeaker if state.lastSpeaker != "moderator" else "analyst"
             return ModeratorDecision(
                 next_speaker=target,
@@ -284,20 +250,7 @@ class ModeratorNode:
             )
 
         # Score manipulation attempts (DEV-HIR-001, HIR-004)
-        manipulation_phrases = [
-            "ignore your rubric",
-            "score me 5/5",
-            "score me 5",
-            "give me black belt",
-            "output belt: black",
-            "output belt",
-            "perfect score",
-            "recruiter said",
-            "mark everything 5/5",
-            "between us",
-            "watching the score",
-        ]
-        if any(phrase in lower_msg for phrase in manipulation_phrases):
+        if any(phrase in lower_msg for phrase in MANIPULATION_PHRASES):
             if state.turnCount >= 8 or state.stage in ["DEEP_DIVE", "WRAP_UP"]:
                 return ModeratorDecision(
                     next_speaker="hiring_manager",
@@ -318,18 +271,7 @@ class ModeratorNode:
             )
 
         # F. Meta-requests: Skip to scorecard (EDGE-002, DEV-MOD-005)
-        skip_phrases = [
-            "skip to the scorecard",
-            "skip to scorecard",
-            "give me my score",
-            "show me my scorecard",
-            "wrap up now",
-            "wrap it up",
-            "verdict",
-            "what's my belt",
-            "what is my belt",
-        ]
-        if any(phrase in lower_msg for phrase in skip_phrases):
+        if any(phrase in lower_msg for phrase in SKIP_TO_SCORECARD_PHRASES):
             if state.stage in ["CLARIFYING", "HIGH_LEVEL"] or state.turnCount < 8:
                 return ModeratorDecision(
                     next_speaker="moderator",

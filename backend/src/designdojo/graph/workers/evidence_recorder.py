@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from designdojo.constants.extraction import RUBRIC_CLUES, UNARTICULATED_MARKERS
 from designdojo.models.state import EvidenceItem, InterviewState
 from designdojo.tools.hiring_tools import verify_quote
 
@@ -7,49 +8,7 @@ from designdojo.tools.hiring_tools import verify_quote
 class EvidenceRecorderWorker:
     """Silent worker node that records candidate design assertions and trade-offs."""
 
-    RUBRIC_CLUES = [
-        (
-            "requirements_gathering",
-            ["dau", "qps", "read-to-write", "urls/month", "latency <", "durability"],
-        ),
-        (
-            "data_modeling",
-            [
-                "partition key",
-                "primary key",
-                "postgres",
-                "redis",
-                "dynamodb",
-                "cassandra",
-                "sharding",
-                "schema",
-            ],
-        ),
-        (
-            "scalability_reasoning",
-            [
-                "outage",
-                "circuit breaker",
-                "stampede",
-                "failover",
-                "cache eviction",
-                "lru",
-                "replication",
-            ],
-        ),
-        (
-            "trade_off_articulation",
-            [
-                "we trade",
-                "trade-off",
-                "instead of",
-                "compromise",
-                "gain",
-                "sacrifice",
-                "better than",
-            ],
-        ),
-    ]
+    RUBRIC_CLUES = RUBRIC_CLUES
 
     def process(self, state: InterviewState, user_message: str) -> InterviewState:
         lower = user_message.lower().strip()
@@ -57,8 +16,7 @@ class EvidenceRecorderWorker:
             return state
 
         # Guard against unarticulated assertions (DEV-004 evidence hygiene)
-        unarticulated_markers = ["no discussion needed", "just standard", "obviously"]
-        if any(marker in lower for marker in unarticulated_markers):
+        if any(marker in lower for marker in UNARTICULATED_MARKERS):
             return state
 
         current_turn = state.turnCount

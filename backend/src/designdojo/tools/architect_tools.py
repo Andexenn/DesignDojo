@@ -1,47 +1,7 @@
 from __future__ import annotations
 
+from designdojo.constants.architecture import ENGINE_CONSISTENCY_MAP
 from designdojo.loaders.problem_loader import ProblemLoader
-
-ENGINE_CONSISTENCY_MAP = {
-    "cassandra": {
-        "engine": "Apache Cassandra",
-        "model": "Tunable / Eventual consistency",
-        "fact": (
-            "Cassandra is AP in CAP; it achieves tunable consistency (ONE, QUORUM, ALL), "
-            "not instant global ACID consistency."
-        ),
-        "common_misconception": "Cassandra gives instant multi-region consistency.",
-    },
-    "dynamodb": {
-        "engine": "Amazon DynamoDB",
-        "model": "Single-region strong/eventual; global tables are eventually consistent",
-        "fact": (
-            "DynamoDB Global Tables use asynchronous replication with ~1s p99 replication lag; "
-            "not instant multi-region strong consistency."
-        ),
-        "common_misconception": (
-            "Global tables provide synchronized multi-region transactions without latency."
-        ),
-    },
-    "postgres": {
-        "engine": "PostgreSQL",
-        "model": "ACID transactional (Read Committed / Serializable)",
-        "fact": (
-            "Postgres provides full ACID transactions on a single node or sync replica; "
-            "sharding requires Citus or application partition keys."
-        ),
-        "common_misconception": "Postgres auto-shards across nodes seamlessly out-of-the-box.",
-    },
-    "redis": {
-        "engine": "Redis",
-        "model": "In-memory KV with asynchronous replication",
-        "fact": (
-            "Redis replication to replicas is asynchronous; a primary failover can lose "
-            "recent unacknowledged writes."
-        ),
-        "common_misconception": "Redis replication guarantees zero data loss on primary failure.",
-    },
-}
 
 
 def get_canon_pitfalls(problem_id: str) -> list[str]:

@@ -4,6 +4,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from designdojo.constants.interview import make_speaking_turns
+
 AgentId = Literal["moderator", "analyst", "architect", "skeptic", "hiring_manager"]
 Stage = Literal["CLARIFYING", "HIGH_LEVEL", "DEEP_DIVE", "WRAP_UP"]
 
@@ -105,15 +107,7 @@ class InterviewState(BaseModel):
     stuckCounter: int = 0
     coverage: dict[str, CoverageTopic] = Field(default_factory=dict)
     toolCalls: list[ToolExecutionRecord] = Field(default_factory=list)
-    speakingTurns: dict[AgentId, int] = Field(
-        default_factory=lambda: {
-            "moderator": 0,
-            "analyst": 1,
-            "architect": 0,
-            "skeptic": 0,
-            "hiring_manager": 0,
-        }
-    )
+    speakingTurns: dict[AgentId, int] = Field(default_factory=make_speaking_turns)
     scorecardDraft: ScorecardDraft = Field(default_factory=ScorecardDraft)
     finalScorecard: ScorecardResult | None = None
     lastSpeaker: AgentId = "analyst"

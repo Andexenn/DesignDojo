@@ -6,6 +6,7 @@ import uuid
 
 from fastapi import HTTPException
 
+from designdojo.constants.interview import make_speaking_turns
 from designdojo.graph.builder import process_turn
 from designdojo.graph.checkpointer import InterviewCheckpointer
 from designdojo.loaders.session_sampler import session_sampler
@@ -64,13 +65,7 @@ class InterviewService:
             canonical_survives=sampled.difficulty_report.canonical_survives,
             session_params=sampled.params,
             difficulty_breakdown=sampled.difficulty_report.breakdown,
-            speakingTurns={
-                "moderator": 0,
-                "analyst": 1,
-                "architect": 0,
-                "skeptic": 0,
-                "hiring_manager": 0,
-            },
+            speakingTurns=make_speaking_turns("analyst"),
             messages=[
                 ChatMessage(
                     role="assistant",

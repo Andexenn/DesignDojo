@@ -2,6 +2,13 @@ from __future__ import annotations
 
 from typing import Any
 
+from designdojo.constants.architecture import (
+    DEFAULT_PEAK_FACTOR,
+    DEFAULT_RECORD_BYTES,
+    SECONDS_PER_DAY,
+    SECONDS_PER_MONTH,
+    SECONDS_PER_YEAR,
+)
 from designdojo.loaders.problem_loader import ProblemLoader
 
 
@@ -9,21 +16,20 @@ def estimate_qps(volume: float, period: str = "month") -> dict[str, Any]:
     """Calculates average QPS, peak QPS, and annual storage estimates from raw volume."""
     period_lower = period.lower()
     if "month" in period_lower:
-        seconds = 30 * 24 * 3600  # 2,592,000s
+        seconds = SECONDS_PER_MONTH
     elif "day" in period_lower:
-        seconds = 24 * 3600  # 86,400s
+        seconds = SECONDS_PER_DAY
     elif "sec" in period_lower:
         seconds = 1
     elif "year" in period_lower:
-        seconds = 365 * 24 * 3600
+        seconds = SECONDS_PER_YEAR
     else:
-        seconds = 30 * 24 * 3600
+        seconds = SECONDS_PER_MONTH
 
     avg_qps = volume / seconds
-    peak_qps = avg_qps * 2.5  # Standard 2.5x peak factor
-    # Standard estimate: 500 bytes per record
+    peak_qps = avg_qps * DEFAULT_PEAK_FACTOR
     multiplier = 12 if "month" in period_lower else 365 if "day" in period_lower else 1
-    storage_gb_year = (volume * multiplier * 500) / (1024**3)
+    storage_gb_year = (volume * multiplier * DEFAULT_RECORD_BYTES) / (1024**3)
 
     return {
         "volume": volume,

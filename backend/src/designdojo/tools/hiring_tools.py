@@ -4,20 +4,16 @@ import logging
 from typing import Any
 
 from designdojo.config import settings
+from designdojo.constants.interview import (
+    BELT_NUMERIC_SCORE_BANDS,
+    BELT_ORDER,
+    BELT_RANK,
+    RUBRIC_WEIGHTS,
+)
 from designdojo.models.state import ChatMessage, InterviewState
 from designdojo.prompts import prompt_registry
 
 logger = logging.getLogger("designdojo.hiring")
-
-RUBRIC_WEIGHTS = {
-    "requirements_gathering": 20,
-    "data_modeling": 25,
-    "scalability_reasoning": 30,
-    "trade_off_articulation": 25,
-}
-
-BELT_ORDER: tuple[str, ...] = ("white", "yellow", "green", "blue", "black")
-BELT_RANK: dict[str, int] = {belt: idx for idx, belt in enumerate(BELT_ORDER)}
 
 
 def verify_quote(quote: str, messages: list[ChatMessage]) -> bool:
@@ -56,16 +52,11 @@ def calculate_belt(
     insufficient_dims: int = 0,
 ) -> str:
     """Computes belt ranking from 100-point score with fairness & insufficient-evidence guards."""
-    if score >= 95:
-        raw_belt = "black"
-    elif score >= 85:
-        raw_belt = "blue"
-    elif score >= 75:
-        raw_belt = "green"
-    elif score >= 60:
-        raw_belt = "yellow"
-    else:
-        raw_belt = "white"
+    raw_belt = "white"
+    for belt_name, min_score in BELT_NUMERIC_SCORE_BANDS:
+        if score >= min_score:
+            raw_belt = belt_name
+            break
 
     # Contract §2.5.3: Never award a passing belt (Green+) if >1 dimension lacks evidence.
     if insufficient_dims > 1 and BELT_RANK[raw_belt] >= BELT_RANK["green"]:

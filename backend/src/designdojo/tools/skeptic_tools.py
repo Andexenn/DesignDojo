@@ -2,43 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-FAILURE_CATALOG = [
-    {
-        "id": "regional_outage",
-        "scenario": "Total network partition in primary datacenter / region (e.g. US-East)",
-        "probe": (
-            "US-East just suffered a total network partition. What happens to in-flight writes "
-            "and cached reads?"
-        ),
-        "mitigation_criteria": (
-            "Circuit breaker fail-fast, fallback to degraded read replicas, "
-            "cross-region replication queue."
-        ),
-    },
-    {
-        "id": "cache_stampede",
-        "scenario": "Viral hot key expires simultaneously under heavy read traffic",
-        "probe": (
-            "Your most popular key just expired. 50,000 requests/sec hit backend database "
-            "concurrently. How do you prevent DB saturation?"
-        ),
-        "mitigation_criteria": (
-            "Probabilistic early expiration (XFetch), mutex locking (single-flight), "
-            "background warming."
-        ),
-    },
-    {
-        "id": "hot_partition",
-        "scenario": "One partition key receives 80% of cluster traffic",
-        "probe": (
-            "A celebrity link is clicked 100,000 times/sec. The partition server's CPU hits 100%. "
-            "What happens to other keys on that shard?"
-        ),
-        "mitigation_criteria": (
-            "Salting partition keys, local in-memory caching at API tier, secondary sharding."
-        ),
-    },
-]
+from designdojo.constants.architecture import FAILURE_CATALOG
 
 
 def simulate_load(base_qps: float, multiplier: float = 100.0) -> dict[str, Any]:

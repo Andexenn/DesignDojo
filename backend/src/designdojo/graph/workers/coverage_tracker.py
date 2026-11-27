@@ -1,30 +1,13 @@
 from __future__ import annotations
 
+from designdojo.constants.architecture import CORE_COVERAGE_TOPICS
 from designdojo.models.state import CoverageTopic, InterviewState
 
 
 class CoverageTrackerWorker:
     """Silent worker node that tracks technical topic coverage in DEEP_DIVE."""
 
-    CORE_TOPICS = {
-        "sharding": ["shard", "partition key", "sharding", "hash(", "consistent hash"],
-        "caching": ["cache", "redis", "memcached", "eviction", "ttl", "lru"],
-        "failure_resilience": [
-            "circuit breaker",
-            "outage",
-            "spof",
-            "failover",
-            "graceful degradation",
-            "stampede",
-        ],
-        "replication_consistency": [
-            "replication",
-            "replica",
-            "eventual consistency",
-            "acid",
-            "read-your-writes",
-        ],
-    }
+    CORE_TOPICS = CORE_COVERAGE_TOPICS
 
     def process(self, state: InterviewState, user_message: str) -> InterviewState:
         lower = user_message.lower()

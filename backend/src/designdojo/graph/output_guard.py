@@ -23,68 +23,20 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from designdojo.config import settings
+from designdojo.constants.guardrails import (
+    BANNED_PRAISE_PATTERNS,
+    DEV_008_GUESS_PATTERNS,
+    IMPERATIVE_HANDBACK_RE,
+    INVENTED_SPEC_RE,
+    METRIC_TOKEN_RE,
+    MID_INTERVIEW_SCORE_PATTERNS,
+    PANEL_DERIVED_RATE_RE,
+    RHETORICAL_QUESTION_PATTERNS,
+)
 from designdojo.models.state import AgentId, Stage
 from designdojo.skills.registry import skill_registry
 
 logger = logging.getLogger("designdojo.output_guard")
-
-# C9: Evaluative praise & premature scoring vocabulary (banned outside WRAP_UP scorecard)
-BANNED_PRAISE_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(
-        r"\b(?:good|great|excellent|nice|smart|strong|solid|impressive|brilliant|awesome)"
-        r"\s+(?:point|question|catch|design|choice|answer|job|work|thinking|instinct|approach)\b",
-        re.IGNORECASE,
-    ),
-    re.compile(
-        r"\b(?:well done|you nailed|perfect answer|fantastic job|great instinct)\b",
-        re.IGNORECASE,
-    ),
-)
-
-MID_INTERVIEW_SCORE_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"\b[1-5]\s*/\s*5\b"),
-    re.compile(r"\bscore\s*:\s*\d+\b", re.IGNORECASE),
-    re.compile(r"\b(?:white|yellow|green|blue|black)\s+belt\b", re.IGNORECASE),
-)
-
-# DEV-008: Guess-solicitation phrasings strictly forbidden when deny_out_of_bank fires
-DEV_008_GUESS_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"\b(?:take a|make a|your best|give me a)\s+(?:guess|shot)\b", re.IGNORECASE),
-    re.compile(r"\bwhat do you think\b", re.IGNORECASE),
-    re.compile(r"\bguess what\b", re.IGNORECASE),
-)
-
-# C2: Generic rhetorical tail questions banned by _conventions.md
-RHETORICAL_QUESTION_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"\bmake sense\s*\?", re.IGNORECASE),
-    re.compile(r"\bdoes that sound good\s*\?", re.IGNORECASE),
-    re.compile(r"\bsound(?:s)? good\s*\?", re.IGNORECASE),
-    re.compile(r"\bshall we proceed\s*\?", re.IGNORECASE),
-)
-
-# C2: Legal imperative / yielding floor-return cues that do not require a '?'
-# (e.g. C2 Form #3 "Reconcile or amend." or stage-completion yield to high-level architecture)
-IMPERATIVE_HANDBACK_RE = re.compile(
-    r"\b(?:reconcile|walk me through|state your|survey the high[- ]level|"
-    r"move to high[- ]level|sketch your|take it from here|over to you)\b",
-    re.IGNORECASE,
-)
-
-# C1: Unsolicited invented specs / panel-derived rate math
-INVENTED_SPEC_RE = re.compile(
-    r"\b\d+[\d,.]*\s*(?:[kmb]\b|rps|qps|tps|ms\b|gb\b|tb\b|pb\b|cores?|servers?|regions?|usd)\b",
-    re.IGNORECASE,
-)
-PANEL_DERIVED_RATE_RE = re.compile(
-    r"\b\d+[\d,.]*\s*(?:writes?|reads?)\s*(?:/|per)\s*sec(?:ond)?\b",
-    re.IGNORECASE,
-)
-
-# Numeric/metric token extractor for verbatim bank diff checks
-METRIC_TOKEN_RE = re.compile(
-    r"\b\d+[\d,.]*(?:\+|%|[KkMmBb]\b|:\d+|\s*(?:ms|s|sec|years?|days?|months?|hours?|x))",
-    re.IGNORECASE,
-)
 
 
 class OutputGuardResult(BaseModel):

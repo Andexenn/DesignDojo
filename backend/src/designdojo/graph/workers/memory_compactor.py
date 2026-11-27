@@ -11,30 +11,10 @@ import logging
 from typing import Any
 
 from designdojo.config import settings
+from designdojo.constants.interview import NON_REFETCHABLE_TOOLS, REFETCHABLE_TOOLS
 from designdojo.models.state import ChatMessage, InterviewState, ToolExecutionRecord
 
 logger = logging.getLogger("designdojo.memory")
-
-# Pure, deterministic tools whose outputs can be cleared and recomputed on demand.
-REFETCHABLE_TOOLS: frozenset[str] = frozenset(
-    {
-        "stage_gate_status",
-        "estimate_qps",
-        "get_canon_pitfalls",
-        "simulate_load",
-        "get_consistency_reference",
-        "get_scale_facts",
-        "get_failure_catalog",
-    }
-)
-
-# Ledger / state-transition records whose outputs must stay intact.
-NON_REFETCHABLE_TOOLS: frozenset[str] = frozenset(
-    {
-        "advance_stage",
-        "calculate_score",
-    }
-)
 
 
 def is_tool_refetchable(record: ToolExecutionRecord) -> bool:

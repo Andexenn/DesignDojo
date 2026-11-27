@@ -1,13 +1,15 @@
 from __future__ import annotations
 
-import re
 from typing import Any
 
 from designdojo.config import settings
 from designdojo.graph.output_guard import output_guard
+from designdojo.graph.workers.extractor import RequirementsExtractorWorker
 from designdojo.llm.client import get_llm_client
 from designdojo.models.state import InterviewState
 from designdojo.prompts import prompt_registry
+
+_metric_extractor = RequirementsExtractorWorker()
 
 
 def _list_available_topics(problem_data: dict[str, Any]) -> str:
@@ -610,81 +612,7 @@ class RequirementsAnalystNode:
 
     def _extract_metrics_into_state(self, message: str, state: InterviewState) -> None:
         """Parses concrete scale metrics and requirements mentioned by the candidate."""
-        # Scale regex patterns (e.g. 100M new URLs a month, 10 to 1, 10:1, 500 QPS, < 100ms)
-        scale_patterns = [
-            (
-                r"\b\d+[\d,.]*\s*(?:[KkMmBb]|million|billion|thousand)?\s*"
-                r"(?:(?:new|active|total|shortened|incoming|unique)\s+)?"
-                r"(?:DAU|MAU|users?|requests?|posts?|URLs?|notifications?|events?|"
-                r"messages?|writes?|reads?|queries?)"
-                r"(?:\s*(?:/|(?:per|a)\s+)(?:sec|second|day|month|year|hr|hour))?\b"
-            ),
-            (
-                r"\b\d+\s*(?::|to)\s*\d+\s*"
-                r"(?:read[- ]to[- ]write|write[- ]to[- ]read|read/write|ratio)?\b"
-            ),
-            r"\b\d+[\d,.]*\s*(?:qps|rps|tps)\b",
-            (
-                r"\b(?:latency|p99|p95|p50|response time)\s*"
-                r"(?:<|<=|under|around|~)?\s*\d+\s*(?:ms|s|seconds?)\b"
-            ),
-            r"\b\d+\s*(?:ms|s|seconds?)\s*(?:latency|p99|p95|response time)\b",
-            r"\b\d+\s*(?:days?|months?|years?)\s*(?:retention|durability|storage)?\b",
-        ]
-
-        for pat in scale_patterns:
-            matches = re.findall(pat, message, re.IGNORECASE)
-            for m in matches:
-                clean_match = m.strip()
-                if len(clean_match) > 2 and clean_match not in state.requirements.scaleEstimates:
-                    state.requirements.scaleEstimates.append(clean_match)
-
-        # Functional requirements patterns with word boundaries and negative lookaheads
-        func_rules: list[tuple[re.Pattern, str]] = [
-            (re.compile(r"\bshorten(?:ing|ed|s)?\b", re.IGNORECASE), "URL shortening"),
-            (re.compile(r"\bredirect(?:ion|s|ed)?\b", re.IGNORECASE), "URL redirection"),
-            (re.compile(r"\b(?:custom\s+)?alias(?:es)?\b", re.IGNORECASE), "Custom alias support"),
-            (re.compile(r"\bexpir(?:y|ation|e|es|ed)\b", re.IGNORECASE), "Link expiration"),
-            (
-                re.compile(r"\banalytics|metrics|click\s+tracking\b", re.IGNORECASE),
-                "Click tracking & analytics",
-            ),
-            (re.compile(r"\bemail(?:s)?\b", re.IGNORECASE), "Email delivery channel"),
-            (re.compile(r"\bsms\b", re.IGNORECASE), "SMS delivery channel"),
-            (
-                re.compile(r"\b(?:mobile\s+)?push\b(?!\s*back)", re.IGNORECASE),
-                "Mobile push notifications",
-            ),
-            (
-                re.compile(r"\b(?:activity\s+|timeline\s+)?feed\b(?!\s*back)", re.IGNORECASE),
-                "Timeline feed view",
-            ),
-            (
-                re.compile(r"\b(?:social\s+graph|follow(?:ing|ers)?)\b(?!\s*up)", re.IGNORECASE),
-                "Social graph & follow",
-            ),
-        ]
-        for pattern, desc in func_rules:
-            if pattern.search(message) and desc not in state.requirements.functional:
-                state.requirements.functional.append(desc)
-
-        # Non-functional requirements patterns (factual, no invented SLAs)
-        non_func_rules: list[tuple[re.Pattern, str]] = [
-            (re.compile(r"\b(?:high\s+)?availability\b", re.IGNORECASE), "High availability"),
-            (re.compile(r"\b(?:low\s+)?latency\b", re.IGNORECASE), "Low latency targets"),
-            (re.compile(r"\bdurability\b", re.IGNORECASE), "Data durability"),
-            (
-                re.compile(
-                    r"\b(?:strong|eventual|read[- ]your[- ]writes)?\s*consistency\b", re.IGNORECASE
-                ),
-                "Consistency requirements",
-            ),
-            (re.compile(r"\bidempotent|idempotency\b", re.IGNORECASE), "Idempotency"),
-            (re.compile(r"\brate\s*limit(?:ing|er)?\b", re.IGNORECASE), "Rate limiting"),
-        ]
-        for pattern, desc in non_func_rules:
-            if pattern.search(message) and desc not in state.requirements.nonFunctional:
-                state.requirements.nonFunctional.append(desc)
+        _metric_extractor.process(state, message)
 
 
 analyst_node = RequirementsAnalystNode()

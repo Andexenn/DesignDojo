@@ -2,26 +2,8 @@ from __future__ import annotations
 
 import re
 
+from designdojo.constants.architecture import COMPONENT_CATEGORIES, KNOWN_WHITEBOARD_COMPONENTS
 from designdojo.models.state import GraphEdge, GraphNode, InterviewState, WhiteboardGraph
-
-COMPONENT_CATEGORIES = {
-    "client": ("client", "browser", "mobile", "app", "user"),
-    "lb": ("load balancer", "lb", "nginx", "envoy", "gateway", "api gateway"),
-    "cache": ("redis", "memcached", "cache", "cdn", "cloudfront"),
-    "database": (
-        "postgres",
-        "mysql",
-        "dynamodb",
-        "cassandra",
-        "mongodb",
-        "database",
-        "db",
-        "sql",
-        "kv store",
-    ),
-    "queue": ("kafka", "rabbitmq", "sqs", "event stream", "pubsub"),
-    "service": ("api service", "service", "shortener service", "worker", "key generation", "auth"),
-}
 
 
 class GraphBuilderWorker:
@@ -67,20 +49,7 @@ class GraphBuilderWorker:
 
     def _extract_components(self, text: str, state: InterviewState) -> None:
         lower = text.lower()
-        known_components = [
-            "Load Balancer",
-            "API Gateway",
-            "Redis",
-            "Postgres",
-            "MySQL",
-            "Cassandra",
-            "DynamoDB",
-            "Kafka",
-            "S3",
-            "Key Generation Service",
-            "Rate Limiter",
-        ]
-        for comp in known_components:
+        for comp in KNOWN_WHITEBOARD_COMPONENTS:
             if comp.lower() in lower and comp not in state.componentsMentioned:
                 state.componentsMentioned.append(comp)
 

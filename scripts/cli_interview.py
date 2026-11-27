@@ -32,6 +32,7 @@ for stream in (sys.stdin, sys.stdout, sys.stderr):
         except Exception:
             pass
 
+from designdojo.constants.interview import make_speaking_turns  # noqa: E402
 from designdojo.core.sanitizer import sanitize_str  # noqa: E402
 from designdojo.graph.builder import process_turn  # noqa: E402
 from designdojo.graph.checkpointer import checkpointer  # noqa: E402
@@ -117,13 +118,7 @@ def main() -> None:
         stage="CLARIFYING",
         turnCount=1,
         lastSpeaker="analyst",
-        speakingTurns={
-            "moderator": 0,
-            "analyst": 1,
-            "architect": 0,
-            "skeptic": 0,
-            "hiring_manager": 0,
-        },
+        speakingTurns=make_speaking_turns("analyst"),
         messages=[
             ChatMessage(
                 role="assistant",

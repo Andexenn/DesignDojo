@@ -18,41 +18,11 @@ from pydantic import AliasChoices, Field
 from pydantic.fields import FieldInfo
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 
+from designdojo.constants.providers import PROVIDER_DEFAULTS
+
 USER_CONFIG_DIR = Path.home() / ".designdojo"
 USER_CONFIG_PATH = USER_CONFIG_DIR / "config.json"
 REPO_ROOT = Path(__file__).resolve().parents[3]
-
-# Single source of truth for per-provider default model and API base URL.
-PROVIDER_DEFAULTS: dict[str, dict[str, str]] = {
-    "openrouter": {
-        "model": "openai/gpt-4o-mini",
-        "base_url": "https://openrouter.ai/api/v1",
-    },
-    "openai": {
-        "model": "gpt-4o-mini",
-        "base_url": "https://api.openai.com/v1",
-    },
-    "anthropic": {
-        "model": "claude-3-5-sonnet-20241022",
-        "base_url": "https://api.anthropic.com/v1",
-    },
-    "gemini": {
-        "model": "gemini-1.5-flash",
-        "base_url": "https://generativelanguage.googleapis.com/v1beta",
-    },
-    "groq": {
-        "model": "llama-3.3-70b-versatile",
-        "base_url": "https://api.groq.com/openai/v1",
-    },
-    "ollama": {
-        "model": "qwen2.5-coder:7b",
-        "base_url": "http://localhost:11434",
-    },
-    "mock": {
-        "model": "mock-analyst",
-        "base_url": "",
-    },
-}
 
 
 def get_user_config_path(override: Path | None = None) -> Path:
