@@ -1,12 +1,10 @@
 {
   "id": "url-shortener",
   "title": "Design a URL Shortener (TinyURL / Bitly)",
-  "belt": "white",
   "belt_range": {
     "floor": "white",
     "ceiling": "green"
   },
-  "difficulty": "beginner",
   "prompt": "Design a URL shortener service like TinyURL or Bitly. Users submit a long URL and receive a short code; visiting the short URL redirects to the original destination.",
   "structural_metadata": {
     "canonical_architecture": "Load Balancer -> Stateless API -> Auto-increment/Base62 Key Service -> SQL/KV DB + Redis read-through cache",
@@ -23,9 +21,12 @@
       "10+ year permanence combined with TTL expiration and analytics collides with naive 301 browser caching",
       "Custom aliases open key-collision / enumeration DoS surfaces against naive hash(url)"
     ],
-    "parameter_presets": {
-      "white": {
+    "parameter_tuples": [
+      {
+        "tuple_id": "url_small_white",
+        "calibrated_belt": "white",
         "num_consistency_collisions": 0,
+        "consistency_collisions": [],
         "num_completeness_categories": 2,
         "num_assumed_basis_ticks_expected": 0,
         "architectural_thresholds_crossed": 0,
@@ -33,13 +34,32 @@
         "realtime_and_eventual_both_required": false,
         "canonical_architecture_survives": true,
         "breaking_reasons": [],
+        "scale_input": {
+          "writes_per_month": 100000,
+          "read_write_ratio": 10.0,
+          "record_bytes": 500,
+          "retention_years": 10,
+          "peak_factor": 2.5,
+          "key_alphabet_size": 62,
+          "key_length": 7
+        },
         "clarification_overrides": {
-          "scale": "About 100K new URLs a month (~1 write/min) with a 10:1 read-to-write ratio — single-box scale.",
+          "scale": "About 100K new URLs a month (~0.04 writes/sec avg) with a 10:1 read-to-write ratio — single-box scale.",
           "retention": "No link expiration needed; keep mappings indefinitely on a single primary DB."
         }
       },
-      "yellow": {
+      {
+        "tuple_id": "url_mid_yellow",
+        "calibrated_belt": "yellow",
         "num_consistency_collisions": 1,
+        "consistency_collisions": [
+          {
+            "id": "C-1",
+            "req_a": "Optional custom aliases in v1 without collisions",
+            "req_b": "Fast link creation latency (<100ms p99) using deterministic hashing",
+            "tension": "unsalted hash truncation collides with user-chosen aliases unless checked transactionally or separated into distinct namespaces"
+          }
+        ],
         "num_completeness_categories": 3,
         "num_assumed_basis_ticks_expected": 1,
         "architectural_thresholds_crossed": 1,
@@ -47,13 +67,38 @@
         "realtime_and_eventual_both_required": false,
         "canonical_architecture_survives": true,
         "breaking_reasons": [],
+        "scale_input": {
+          "writes_per_month": 10000000,
+          "read_write_ratio": 10.0,
+          "record_bytes": 500,
+          "retention_years": 5,
+          "peak_factor": 3.0,
+          "key_alphabet_size": 62,
+          "key_length": 7
+        },
         "clarification_overrides": {
           "scale": "About 10M new URLs a month, and reads outnumber writes roughly 10 to 1.",
           "retention": "Assume 5+ year retention with optional TTL expiration."
         }
       },
-      "green": {
+      {
+        "tuple_id": "url_prod_green",
+        "calibrated_belt": "green",
         "num_consistency_collisions": 2,
+        "consistency_collisions": [
+          {
+            "id": "C-1",
+            "req_a": "Basic click analytics counting every redirect",
+            "req_b": "HTTP 301 permanent redirect caching in browsers and CDNs",
+            "tension": "301 instructs browsers/CDNs to cache locally and bypass origin servers, silently losing click counts"
+          },
+          {
+            "id": "C-2",
+            "req_a": "10+ year link permanence with optional custom aliases",
+            "req_b": "Single sequential counter or naive un-cached hash(short_code) lookups",
+            "tension": "central counters become single points of failure with enumerable codes, while uncached lookups bottleneck viral hot keys"
+          }
+        ],
         "num_completeness_categories": 4,
         "num_assumed_basis_ticks_expected": 2,
         "architectural_thresholds_crossed": 2,
@@ -65,17 +110,26 @@
           "Click analytics + 301 redirect caching silently undercount clicks",
           "Custom aliases + 10-year retention collide with simple sequential ID generation"
         ],
+        "scale_input": {
+          "writes_per_month": 100000000,
+          "read_write_ratio": 10.0,
+          "record_bytes": 500,
+          "retention_years": 10,
+          "peak_factor": 3.0,
+          "key_alphabet_size": 62,
+          "key_length": 7
+        },
         "clarification_overrides": {
           "scale": "About 100M new URLs a month, and reads outnumber writes roughly 10 to 1 with heavy viral hot-key spikes.",
           "retention": "Effectively permanent — assume 10+ year retention plus optional custom expiry. That changes your storage and caching math."
         }
       }
-    }
+    ]
   },
   "seed_requirements": {
-    "scale": "~100M new URLs/month, 10:1 read-to-write",
+    "scale": "Scoped per session tuple via scale_input (green ceiling: ~100M new URLs/month, 10:1 read-to-write)",
     "latency": "redirects must be < 100ms p99",
-    "durability": "shortened links effectively never die (10+ year retention)",
+    "durability": "shortened links effectively never die (resolved per session tuple; ceiling 10+ year retention)",
     "functional": [
       "shorten a long URL into a unique short code",
       "redirect short codes to the original URL",
@@ -84,14 +138,6 @@
       "basic click analytics"
     ]
   },
-  "scale_facts": [
-    "100M new URLs/month = ~40 writes/sec average; plan for 2-4x peak (~80-160 writes/sec).",
-    "10:1 read-to-write = ~400 redirects/sec average, ~1-1.6K/sec at peak.",
-    "Storage: a record (short code + long URL + metadata) is ~100-500 bytes. At 100M/month and 500B each, growth is ~50GB/month, ~600GB/year.",
-    "Key space: base62 with 7 characters = 62^7 = ~3.5 trillion codes — decades of runway at 1.2B URLs/year.",
-    "Latency anchors (Hello Interview, Numbers to Know, 2026): sub-1ms intra-AZ, 1-2ms cross-AZ, 50-150ms cross-region. A cached redirect well under 100ms p99 is achievable; uncached DB lookups are where p99 dies.",
-    "This is the canonical first case study in Alex Xu's System Design Interview Vol 1 — interviewers expect the 301/302 and key-generation discussions to be crisp."
-  ],
   "expected_components": [
     "Load Balancer",
     "API Gateway",
@@ -99,8 +145,12 @@
     "Base62 Encoding",
     "Cache Layer (Redis/Memcached)",
     "Relational or KV Store (Postgres / DynamoDB / Cassandra)",
-    "301 vs 302 redirect decision",
     "Rate Limiter"
+  ],
+  "expected_decisions": [
+    "301 vs 302 redirect semantics under analytics scope",
+    "Pre-allocated KGS ranges vs central auto-increment vs hash-with-collision-check",
+    "Hot-key cache stampede mitigation and partition key selection"
   ],
   "common_pitfalls": [
     "Naive central counter for ID generation — single point of failure plus enumerable codes",
@@ -125,12 +175,15 @@
       "How do you handle caching for negative lookups (expired or never-existing codes) if a scanner hammers random codes?"
     ],
     "hiring_manager": [
-      "Did the candidate ask about scale and the read/write ratio before choosing storage, or design blind and meet the numbers late?",
-      "Did they articulate the ACID trade-off — 'I lose relational queries, I gain latency and simple sharding' — or just assert 'DynamoDB scales'?",
-      "Did they spot the key-generation SPOF themselves, or only after the Skeptic pushed?",
-      "Under the outage simulation: panicked redesign, or a structured walk-through of failure semantics?"
+      "Looking back across your key generation and caching choices, which single trade-off carries the highest operational risk?"
     ]
   },
+  "post_session_signals": [
+    "Did the candidate ask about scale and read/write ratio before naming any storage component?",
+    "Did the candidate name the explicit loss/gain of dropping ACID for KV point lookups?",
+    "Did the candidate flag central counter ID generation SPOF prior to Skeptic outage prompt?",
+    "During regional partition simulation, did the candidate trace in-flight writes and stale cache state step-by-step?"
+  ],
   "clarification_bank": [
     {
       "question": "What's the expected write volume, and is this read-heavy or write-heavy?",
@@ -161,6 +214,34 @@
   },
   "rubric_anchors": {
     "requirements_gathering": {
+      "1": "scale_questions_before_first_component == false AND count(requirements.scaleEstimates) == 0",
+      "3": "scale_questions_before_first_component == true AND count(requirements.scaleEstimates) >= 2 AND banked_retention == true",
+      "5": "count(requirements.scaleEstimates) >= 3 AND derived_write_read_qps_present == true AND custom_alias_and_analytics_unlocked == true"
+    },
+    "data_modeling": {
+      "1": "count(componentsMentioned) <= 1 AND partition_or_primary_key_named == false",
+      "3": "partition_key_includes('short_code') == true AND key_scheme in {'Base62', 'KGS'} AND expected_components_overlap >= 2",
+      "5": "partition_key_includes('hash(short_code)') == true AND kgs_spof_eliminated == true AND redirect_301_vs_302_analytics_linked == true"
+    },
+    "scalability_reasoning": {
+      "1": "has_cache_layer == false AND id_spof_addressed == false",
+      "3": "has_cache_layer == true AND eviction_policy_named == true AND kgs_failover_handled == true",
+      "5": "stampede_mitigation in {'mutex', 'singleflight', 'jitter'} AND negative_lookup_cached == true AND viral_hot_key_isolated == true"
+    },
+    "trade_off_articulation": {
+      "1": "count(trade_off_articulation_evidence) == 0",
+      "3": "explicit_tradeoff_tokens_count >= 1 AND ('ACID' in transcripts OR '301' in transcripts)",
+      "5": "explicit_tradeoff_tokens_count >= 3 AND unprompted_cost_or_latency_tradeoffs >= 2 AND resolved_consistency_collisions == total_collisions"
+    }
+  },
+  "c9_signals": {
+    "requirements_gathering": {"min_scale_estimates": 2, "must_precede_storage": true},
+    "data_modeling": {"min_components": 3, "required_key_terms": ["short_code", "partition", "base62"]},
+    "scalability_reasoning": {"require_cache_eviction_or_stampede": true, "min_whiteboard_edges": 3},
+    "trade_off_articulation": {"min_tradeoff_quotes": 2, "decision_tokens": ["301", "302", "acid"]}
+  },
+  "coach_report_anchors": {
+    "requirements_gathering": {
       "1": "Accepts URL shortener brief as-given without clarifying write volume, read-to-write ratio, link retention, or 301/302 analytics scope.",
       "3": "Asks core clarifying questions (~100M URLs/mo, 10:1 read bias, 10-year retention) and derives average write/redirect QPS accurately.",
       "5": "Drives full quantitative scoping (write/read QPS, 7-char Base62 key space, 500B/record storage growth) and links custom aliases & click tracking directly to storage and redirect choices."
@@ -183,16 +264,22 @@
   },
   "reference_sources": [
     {
-      "name": "Hello Interview - Design a URL Shortener Like Bitly",
-      "url": "https://www.hellointerview.com/learn/system-design/problem-breakdowns/bitly"
+      "name": "Hello Interview - Design a URL Shortener Like Bitly (structure & 302 recommendation; entry uses entry-authored 100M/mo scale vs source 3M/mo)",
+      "url": "https://www.hellointerview.com/learn/system-design/problem-breakdowns/bitly",
+      "usage": "curation_time_only",
+      "provenance_type": "entry_authored_with_reference"
     },
     {
-      "name": "System Design Primer (donnemartin) - worked solutions",
-      "url": "https://github.com/donnemartin/system-design-primer"
+      "name": "System Design Primer (donnemartin) - worked URL shortener & Alex Xu Vol 1 Ch. 8 reference",
+      "url": "https://github.com/donnemartin/system-design-primer",
+      "usage": "curation_time_only",
+      "provenance_type": "external_reference"
     },
     {
-      "name": "Hello Interview - Numbers to Know (modern hardware reference)",
-      "url": "https://www.hellointerview.com/learn/system-design/core-concepts/numbers-to-know"
+      "name": "Hello Interview - Numbers to Know (intra-AZ <1ms, cross-AZ 1-2ms, cross-region 50-150ms)",
+      "url": "https://www.hellointerview.com/learn/system-design/core-concepts/numbers-to-know",
+      "usage": "curation_time_only",
+      "provenance_type": "external_reference"
     }
   ]
 }

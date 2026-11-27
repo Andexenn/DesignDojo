@@ -1,0 +1,334 @@
+{
+  "id": "vietnam-toll-network",
+  "title": "Design a National Non-Stop Toll Network (VETC / ePass Expressways)",
+  "belt_range": {
+    "floor": "yellow",
+    "ceiling": "black"
+  },
+  "prompt": "Design a national non-stop electronic toll collection (ETC) platform for Vietnam's expressways (e.g. VETC / North-South expressway free-flow gantries). Vehicles pass toll gates at highway speed, fees are calculated and settled with third-party wallet providers, and lanes must never physically block traffic or double-charge users.",
+  "structural_metadata": {
+    "canonical_architecture": "Gantry RFID Reader -> Edge Plaza Gateway -> Kafka -> Toll Rating Service -> Sync Third-Party Wallet API -> Billing Ledger DB",
+    "stakeholders": 3,
+    "completeness_categories": [
+      "edge_offline_resilience_and_never_block",
+      "rfid_primary_with_ocr_anpr_fallback",
+      "async_wallet_settlement_and_circuit_breaker",
+      "exactly_once_passage_idempotency",
+      "closed_loop_entry_exit_pricing_and_reconciliation",
+      "holiday_tet_surge_backpressure"
+    ],
+    "breaking_parameters": [
+      "Synchronous third-party wallet deduction at the gantry physically deadlocks lanes when upstream SLA degrades to 1.5s-2s",
+      "Automatic retry on wallet API timeout causes illegal double charges unless passage_id idempotency & saga reconciliation lock billing",
+      "10x Tet holiday bursts + dirty-plate ANPR image fallback spike compute and require edge buffering + local allowlist/blocklist"
+    ],
+    "parameter_tuples": [
+      {
+        "tuple_id": "toll_regional_yellow",
+        "calibrated_belt": "yellow",
+        "num_consistency_collisions": 0,
+        "consistency_collisions": [],
+        "num_completeness_categories": 3,
+        "num_assumed_basis_ticks_expected": 1,
+        "architectural_thresholds_crossed": 1,
+        "num_stakeholders": 1,
+        "realtime_and_eventual_both_required": false,
+        "canonical_architecture_survives": true,
+        "breaking_reasons": [],
+        "scale_input": {
+          "vehicles_per_day": 500000,
+          "plazas": 12,
+          "read_write_ratio": 1.0,
+          "record_bytes": 200,
+          "retention_years": 3,
+          "peak_factor": 3.0
+        },
+        "clarification_overrides": {
+          "scale": "Regional expressway corridor: ~500K vehicle passages/day across 12 plazas (~5.8 passages/sec average, 200B per fee record).",
+          "identification": "Non-stop RFID (eTag) only in v1; local plaza allowlist cache is acceptable for brief outages."
+        }
+      },
+      {
+        "tuple_id": "toll_corridor_green",
+        "calibrated_belt": "green",
+        "num_consistency_collisions": 1,
+        "consistency_collisions": [
+          {
+            "id": "C-1",
+            "req_a": "Gantry must never physically block highway traffic (<100ms edge pass decision)",
+            "req_b": "Fee deducted synchronously via third-party payment API inside gantry request",
+            "tension": "third-party wallet p99 stalls backup highway lanes unless gantry raises gate via local cache and settles asynchronously"
+          }
+        ],
+        "num_completeness_categories": 4,
+        "num_assumed_basis_ticks_expected": 1,
+        "architectural_thresholds_crossed": 2,
+        "num_stakeholders": 2,
+        "realtime_and_eventual_both_required": false,
+        "canonical_architecture_survives": true,
+        "breaking_reasons": [],
+        "scale_input": {
+          "vehicles_per_day": 2500000,
+          "plazas": 60,
+          "read_write_ratio": 2.0,
+          "record_bytes": 200,
+          "retention_years": 5,
+          "peak_factor": 4.0
+        },
+        "clarification_overrides": {
+          "scale": "Multi-province corridor: ~2.5M vehicle passages/day across 60 plazas (~28.9 passages/sec avg, 4x peak, 200B/record).",
+          "identification": "RFID (eTag) is mandatory primary flow, plus OCR/ANPR camera exception capture when tags are unreadable."
+        }
+      },
+      {
+        "tuple_id": "toll_national_blue",
+        "calibrated_belt": "blue",
+        "num_consistency_collisions": 2,
+        "consistency_collisions": [
+          {
+            "id": "C-1",
+            "req_a": "Gantry must never block highway lanes (<100ms local gate decision)",
+            "req_b": "Synchronous third-party wallet charge at gate (500ms-2000ms p99 SLA)",
+            "tension": "waiting for upstream third-party settlement at the physical gantry violates non-stop traffic flow"
+          },
+          {
+            "id": "C-2",
+            "req_a": "Automatic retry on third-party payment timeout",
+            "req_b": "Zero double charge, ever — strictly at-most-once user balance debit",
+            "tension": "blind retries across ambiguous HTTP timeouts double-debit drivers without deterministic passage_id idempotency keys and reconciliation ledgers"
+          }
+        ],
+        "num_completeness_categories": 4,
+        "num_assumed_basis_ticks_expected": 2,
+        "architectural_thresholds_crossed": 3,
+        "num_stakeholders": 2,
+        "realtime_and_eventual_both_required": true,
+        "canonical_architecture_survives": true,
+        "breaking_reasons": [],
+        "scale_input": {
+          "vehicles_per_day": 10000000,
+          "plazas": 160,
+          "read_write_ratio": 2.0,
+          "record_bytes": 200,
+          "retention_years": 7,
+          "peak_factor": 5.0
+        },
+        "clarification_overrides": {
+          "scale": "National expressway grid: 10M vehicle passages/day across 160 plazas (~115.7/sec avg, 5x peak, 200B/record -> ~2GB/day).",
+          "third_party_sla": "Third-party wallet API runs ~120ms p50, spikes to 2,000ms p99, and returns ambiguous 504 timeouts — frozen session SLA."
+        }
+      },
+      {
+        "tuple_id": "toll_tet_black",
+        "calibrated_belt": "black",
+        "num_consistency_collisions": 3,
+        "consistency_collisions": [
+          {
+            "id": "C-1",
+            "req_a": "Barrier-free non-stop gantries can never block expressway traffic (<100ms edge decision)",
+            "req_b": "Synchronous third-party wallet verification and fee deduction at gate passage",
+            "tension": "blocking the edge loop on a 2,000ms upstream wallet API collapses lane throughput during 10x Tet bursts"
+          },
+          {
+            "id": "C-2",
+            "req_a": "Automatic retry on wallet API timeout during network partitions",
+            "req_b": "No double charge, ever — legal zero-overcharge invariant per vehicle passage",
+            "tension": "retrying unconfirmed debits without idempotency tokens and asynchronous ledger reconciliation double-charges commuters"
+          },
+          {
+            "id": "C-3",
+            "req_a": "Closed-loop entry-to-exit distance tolling settled at exit",
+            "req_b": "Isolated provincial plazas must keep capturing passages across WAN fiber cuts",
+            "tension": "exit plazas lose entry timestamps during WAN splits unless entry events are carried on writable eTag / edge journal + delayed settlement"
+          }
+        ],
+        "num_completeness_categories": 5,
+        "num_assumed_basis_ticks_expected": 2,
+        "architectural_thresholds_crossed": 3,
+        "num_stakeholders": 3,
+        "realtime_and_eventual_both_required": true,
+        "canonical_architecture_survives": false,
+        "breaking_reasons": [
+          "10M vehicles/day with 10x Tet holiday rush (~1,157 passages/sec + concentrated corridor hotspots) destroys synchronous gate billing",
+          "Closed-loop entry/exit distance pricing breaks across provincial WAN splits without edge journal buffering and eventual ledger settlement",
+          "RFID default + dirty-tag OCR/ANPR challenge variant creates ambiguous duplicate sensor triggers requiring per-passage deduplication & saga reversal"
+        ],
+        "scale_input": {
+          "vehicles_per_day": 10000000,
+          "plazas": 200,
+          "read_write_ratio": 3.0,
+          "record_bytes": 200,
+          "retention_years": 10,
+          "peak_factor": 10.0
+        },
+        "clarification_overrides": {
+          "scale": "National barrier-free expressways: 10M vehicles/day across 200 gantries (~115.7/sec avg) surging 10x during Tet (~1,157/sec peak), 200B/record (~2GB/day, ~730GB/yr).",
+          "third_party_sla": "External e-wallet provider SLA caps at 2,000ms p99 with frequent ambiguous timeouts at peak; you cannot modify partner internals."
+        }
+      }
+    ]
+  },
+  "seed_requirements": {
+    "scale": "Scoped per session tuple via scale_input (national ceiling: 10M vehicles/day, ~115.7/sec avg, 200B/record)",
+    "identification": "Non-stop RFID eTag is the mandatory primary mechanism nationwide; OCR/ANPR cameras handle damaged-tag and plate-audit exceptions",
+    "gate_policy": "Non-stop free-flow gantries (<100ms edge allow/capture decision) — lanes can never physically block highway traffic",
+    "third_party_sla": "External wallet settlement API spikes up to 2,000ms p99 with ambiguous network timeouts",
+    "retry_and_billing": "Zero double-charge invariant per vehicle passage under all retries, sensor bounces, and offline reconciliations",
+    "functional": [
+      "detect vehicle passage via RFID eTag (with OCR/ANPR exception path)",
+      "record entry/exit plaza events for distance or flat-zone fee computation",
+      "deduct tolls asynchronously via third-party e-wallet providers with zero double charge",
+      "buffer and sync offline plaza logs across WAN disconnects",
+      "support toll reconciliation ledger and commuter dispute audit"
+    ]
+  },
+  "expected_components": [
+    "RFID Gantry & ANPR Camera Sensor Array",
+    "Edge Plaza Local Cache & Write-Ahead Journal",
+    "API Gateway",
+    "Kafka Passage Event Bus",
+    "Rating & Closed-Loop Matching Service",
+    "Billing Ledger DB (append-only, ACID)",
+    "Idempotency Store (Redis TTL + DB unique constraint)",
+    "Async Wallet Settlement Workers & DLQ",
+    "Dispute & Reconciliation Auditor"
+  ],
+  "expected_decisions": [
+    "Decoupling non-stop gate passage decision from asynchronous wallet deduction",
+    "Idempotency-key ledger invariant preventing double debits under timeout retries",
+    "Offline WAN partition edge buffering and closed-loop entry/exit reconciliation"
+  ],
+  "common_pitfalls": [
+    "Calling third-party wallet APIs synchronously inside the gantry pass loop — creates kilometer-long highway gridlock",
+    "Assuming US-style cash/barrier stop-and-pay flow instead of Vietnam VETC RFID non-stop free-flow",
+    "Retrying wallet charges on 504 timeout without unique passage_id idempotency keys — double charges commuters",
+    "Trusting OCR/ANPR plate recognition alone without RFID + confidence scoring + exception review queue",
+    "Failing to buffer passage logs locally at the plaza during WAN fiber cuts"
+  ],
+  "question_bank": {
+    "data_architect": [
+      "What is your primary key and idempotency guarantee in the billing ledger so retrying an ambiguous wallet timeout never double-charges a driver?",
+      "Between edge SQLite/RocksDB journaling and synchronous cloud commits, how do you persist passage records when a plaza loses WAN connectivity?",
+      "Walk me through matching entry and exit gantry events for closed-loop distance tolling when OCR and RFID fire within milliseconds of each other?",
+      "How do you model provisional debt vs settled ledger states when an e-wallet balance is insufficient on a free-flow gantry?"
+    ],
+    "scalability_skeptic": [
+      "Tet holiday traffic surges 10x and the third-party wallet API stalls at 2-second timeouts — what happens to highway lanes and worker queues?",
+      "A truck's windshield RFID triggers twice and the ANPR camera captures a blurry plate 300ms later — how does your pipeline avoid billing twice?",
+      "Three provincial plazas lose internet fiber for 4 hours — what happens to vehicles passing through, and how do you avoid a thundering-herd sync storm when link returns?",
+      "The billing dead-letter queue is growing after a partner outage — what is your replay invariant so reconciled passages never violate zero double-charge?"
+    ],
+    "hiring_manager": [
+      "Between edge availability and zero-double-charge ledger accuracy, which invariant took priority in your design and at what operational cost?"
+    ]
+  },
+  "post_session_signals": [
+    "Did the candidate clarify RFID primary vs OCR exception identification before naming camera ML stacks?",
+    "Did the candidate decouple the physical gantry flow from third-party wallet calls without stalling traffic?",
+    "Did the candidate define a unique deterministic passage_id idempotency key and reconciliation ledger on retry?",
+    "Did the candidate size edge write-ahead journal retention during WAN partitions using derived GB/day numbers?"
+  ],
+  "clarification_bank": [
+    {
+      "question": "How are vehicles identified at the gantry — RFID tags, license-plate cameras, or barriers?",
+      "answer": "Non-stop RFID (eTag) is the mandatory primary mechanism nationwide, with high-speed OCR/ANPR cameras only as exception capture for unreadable tags or plate audits.",
+      "unlocks": ["identification"]
+    },
+    {
+      "question": "What traffic scale and record size are we sizing for?",
+      "answer": "National scale is ~10M vehicle passages/day across 200 gantries (~115.7/sec average, 10x Tet peak) with ~200B per passage fee record (~2GB/day, ~730GB/year).",
+      "unlocks": ["scale"]
+    },
+    {
+      "question": "What is the third-party payment provider's SLA and timeout behavior?",
+      "answer": "External e-wallet provider SLA averages 120ms p50, spikes to 2,000ms p99 under holiday load, and returns ambiguous timeouts — frozen single-source SLA.",
+      "unlocks": ["third_party_sla", "latency"]
+    },
+    {
+      "question": "Can the toll gate ever hold a vehicle waiting on a slow balance check?",
+      "answer": "Never — free-flow non-stop gantries cannot block expressway lanes; the lane must clear in under 100ms locally.",
+      "unlocks": ["gate_policy"]
+    },
+    {
+      "question": "How should we treat retries vs double-charging commuters?",
+      "answer": "Zero double-charge, ever — overcharging a vehicle on retry is an immediate severity-0 defect even under partner timeouts.",
+      "unlocks": ["retry_and_billing"]
+    }
+  ],
+  "rubric": {
+    "requirements_gathering": 20,
+    "data_modeling": 25,
+    "scalability_reasoning": 30,
+    "trade_off_articulation": 25
+  },
+  "rubric_anchors": {
+    "requirements_gathering": {
+      "1": "rfid_primary_banked == false AND gate_never_block_or_sla_banked == false",
+      "3": "rfid_with_ocr_fallback_banked == true AND count(requirements.scaleEstimates) >= 2 AND wallet_sla_banked == true",
+      "5": "daily_and_per_plaza_qps_derived == true AND storage_2gb_day_derived == true AND zero_double_charge_banked == true"
+    },
+    "data_modeling": {
+      "1": "sync_wallet_at_gate == true OR idempotency_key_named == false",
+      "3": "passage_id_idempotency_key == true AND edge_journal_persisted == true AND append_only_ledger == true",
+      "5": "state_machine_pending_settled_disputed == true AND rfid_anpr_dedup_window == true AND closed_loop_partition_key_defined == true"
+    },
+    "scalability_reasoning": {
+      "1": "edge_offline_buffering == false AND async_wallet_queue == false",
+      "3": "kafka_decoupled_settlement == true AND circuit_breaker_on_wallet_api == true",
+      "5": "local_allowlist_cache_bounded == true AND backoff_jitter_dlq_replay == true AND wan_reconnect_rate_limited == true"
+    },
+    "trade_off_articulation": {
+      "1": "count(trade_off_articulation_evidence) == 0",
+      "3": "explicit_tradeoff_tokens_count >= 1 AND ('never block' in transcripts OR 'double' in transcripts OR 'rfid' in transcripts)",
+      "5": "explicit_tradeoff_tokens_count >= 3 AND revenue_leakage_vs_lane_throughput_priced == true AND resolved_consistency_collisions == total_collisions"
+    }
+  },
+  "c9_signals": {
+    "requirements_gathering": {"min_scale_estimates": 2, "must_precede_storage": true},
+    "data_modeling": {"min_components": 4, "required_key_terms": ["idempotency", "passage_id", "ledger"]},
+    "scalability_reasoning": {"require_edge_buffer_or_async_wallet": true, "min_whiteboard_edges": 3},
+    "trade_off_articulation": {"min_tradeoff_quotes": 2, "decision_tokens": ["rfid", "ocr", "async", "idempotency"]}
+  },
+  "coach_report_anchors": {
+    "requirements_gathering": {
+      "1": "Assumes US-style barrier toll lanes or jumps to databases without clarifying VETC RFID primary flow, 10M/day scale, wallet SLA, and zero-block mandate.",
+      "3": "Clarifies RFID default with ANPR fallback, 10M passages/day (~115.7/sec avg, ~2GB/day), 2s wallet SLA, and zero double-charge constraint.",
+      "5": "Derives national vs Tet holiday burst QPS and edge storage footprints upfront while surfacing both gate-blocking and retry-double-charge collisions."
+    },
+    "data_modeling": {
+      "1": "Deduces fees synchronously in the gate loop or lacks deterministic idempotency keys and append-only billing ledgers.",
+      "3": "Models append-only billing ledger with unique passage_id idempotency keys, edge write-ahead journal, and RFID/ANPR passage deduplication.",
+      "5": "Designs complete passage-settlement state machines (provisional -> settled / dispute), closed-loop entry/exit matching across offline plazas, and bounded negative/blocklist allowlists."
+    },
+    "scalability_reasoning": {
+      "1": "Lets 2s partner SLA stalls freeze expressway lanes or overflows WAN links during reconnection.",
+      "3": "Decouples gantry capture from Kafka async wallet settlement with circuit breakers and offline plaza disk journaling.",
+      "5": "Sizes 10x Tet holiday queue backpressure, handles messy multi-sensor RFID+OCR triggers, and bounds post-partition catch-up sync rates."
+    },
+    "trade_off_articulation": {
+      "1": "Asserts 'we'll use Kafka and Redis' without pricing leakage risk vs traffic throughput or synchronous consistency vs offline availability.",
+      "3": "Explains trading synchronous balance verification at the gate for bounded micro-credit leakage when prompted.",
+      "5": "Explicitly prices zero physical lane blocking vs rare unpaid-pass reconciliation and idempotent settlement complexity vs zero duplicate debits."
+    }
+  },
+  "reference_sources": [
+    {
+      "name": "Vietnam VETC Electronic Toll Collection Architecture (nationwide RFID eTag non-stop mandatory flow)",
+      "url": "https://vetc.com.vn",
+      "usage": "curation_time_only",
+      "provenance_type": "domain_grounding"
+    },
+    {
+      "name": "Vietnam North-South Expressway Smart-Tolling Rollout (Feb 2026 free-flow gantry & closed-loop ETC telemetry)",
+      "url": "https://baochinhphu.vn",
+      "usage": "curation_time_only",
+      "provenance_type": "domain_grounding"
+    },
+    {
+      "name": "Entry-authored scale & collision parameters (10M vehicles/day national model, 200B records, frozen 2s third-party SLA)",
+      "url": "https://github.com/Andexenn/DesignDojo",
+      "usage": "curation_time_only",
+      "provenance_type": "entry_authored_with_reference"
+    }
+  ]
+}

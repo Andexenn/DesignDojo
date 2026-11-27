@@ -1,12 +1,10 @@
 {
   "id": "news-feed",
   "title": "Design a News Feed (Twitter / Instagram)",
-  "belt": "blue",
   "belt_range": {
     "floor": "yellow",
     "ceiling": "black"
   },
-  "difficulty": "advanced",
   "prompt": "Design the home timeline for a Twitter-scale social network: users post, follow other users, and scroll a feed of the most recent posts from the people they follow.",
   "structural_metadata": {
     "canonical_architecture": "Post Service -> Pure Fan-out-on-Write Workers -> Redis Timeline Cache per user + Timeline DB",
@@ -24,9 +22,12 @@
       "Author read-your-writes + eventual follower consistency creates dual-consistency path requirements",
       "Unbounded Redis per-user feeds across 100M DAU exhaust petabyte-scale RAM without tail truncation & LRU eviction"
     ],
-    "parameter_presets": {
-      "yellow": {
+    "parameter_tuples": [
+      {
+        "tuple_id": "feed_hobby_yellow",
+        "calibrated_belt": "yellow",
         "num_consistency_collisions": 0,
+        "consistency_collisions": [],
         "num_completeness_categories": 3,
         "num_assumed_basis_ticks_expected": 1,
         "architectural_thresholds_crossed": 1,
@@ -34,13 +35,30 @@
         "realtime_and_eventual_both_required": false,
         "canonical_architecture_survives": true,
         "breaking_reasons": [],
+        "scale_input": {
+          "posts_per_day": 50000,
+          "read_write_ratio": 30.0,
+          "record_bytes": 250,
+          "retention_years": 2,
+          "peak_factor": 3.0
+        },
         "clarification_overrides": {
           "scale": "Hobby-scale network: ~10K DAU, ~50K posts/day, max ~500 followers per user — pure fan-out-on-write survives cleanly.",
           "consistency": "Eventual consistency (~10-30s lag) is acceptable everywhere."
         }
       },
-      "green": {
+      {
+        "tuple_id": "feed_growing_green",
+        "calibrated_belt": "green",
         "num_consistency_collisions": 1,
+        "consistency_collisions": [
+          {
+            "id": "C-1",
+            "req_a": "Reverse-chronological home feed <500ms p99",
+            "req_b": "Full SQL JOIN across posts and social-follow graph on read",
+            "tension": "multi-table joins across hundreds of followed timelines violate the <500ms feed budget without precomputed Redis timeline lists"
+          }
+        ],
         "num_completeness_categories": 4,
         "num_assumed_basis_ticks_expected": 1,
         "architectural_thresholds_crossed": 2,
@@ -48,13 +66,36 @@
         "realtime_and_eventual_both_required": false,
         "canonical_architecture_survives": true,
         "breaking_reasons": [],
+        "scale_input": {
+          "posts_per_day": 5000000,
+          "read_write_ratio": 30.0,
+          "record_bytes": 250,
+          "retention_years": 3,
+          "peak_factor": 3.0
+        },
         "clarification_overrides": {
           "scale": "Mid-scale social network: ~1M DAU, ~5M posts/day, ~100 average followers.",
           "consistency": "Eventual consistency within 1-5 seconds is acceptable across feeds."
         }
       },
-      "blue": {
+      {
+        "tuple_id": "feed_hybrid_blue",
+        "calibrated_belt": "blue",
         "num_consistency_collisions": 2,
+        "consistency_collisions": [
+          {
+            "id": "C-1",
+            "req_a": "Own posts appear immediately (read-your-writes)",
+            "req_b": "Pure asynchronous fan-out workers updating Redis timeline caches",
+            "tension": "async worker lag delays the author's own post unless written synchronously or merged at read time"
+          },
+          {
+            "id": "C-2",
+            "req_a": "High-fanout users pushing to Redis per-user feeds",
+            "req_b": "Bounded Redis cluster RAM budget",
+            "tension": "denormalized post blobs overflow Redis unless lists store bare post IDs with tail truncation and LRU eviction"
+          }
+        ],
         "num_completeness_categories": 4,
         "num_assumed_basis_ticks_expected": 2,
         "architectural_thresholds_crossed": 3,
@@ -62,13 +103,42 @@
         "realtime_and_eventual_both_required": true,
         "canonical_architecture_survives": true,
         "breaking_reasons": [],
+        "scale_input": {
+          "posts_per_day": 100000000,
+          "read_write_ratio": 30.0,
+          "record_bytes": 200,
+          "retention_years": 3,
+          "peak_factor": 3.5
+        },
         "clarification_overrides": {
           "scale": "Growing network: ~20M DAU, ~100M posts/day, ~150 avg followers.",
           "consistency": "Own posts must appear immediately (read-your-writes); followers may lag by a few seconds."
         }
       },
-      "black": {
+      {
+        "tuple_id": "feed_celebrity_black",
+        "calibrated_belt": "black",
         "num_consistency_collisions": 3,
+        "consistency_collisions": [
+          {
+            "id": "C-1",
+            "req_a": "10M-follower celebrity posts visible across follower feeds within seconds",
+            "req_b": "Pure fan-out-on-write worker pipeline at ~100B inserts/day",
+            "tension": "10M synchronous/queued inserts per celebrity post flood worker queues unless routed via hybrid push/pull merge"
+          },
+          {
+            "id": "C-2",
+            "req_a": "Author read-your-writes guaranteed alongside eventual follower lag",
+            "req_b": "Single eventual-consistency read path (e.g. default DynamoDB/Redis async writes)",
+            "tension": "authors observe missing own posts under async lag without synchronous self-feed write or read-time merge"
+          },
+          {
+            "id": "C-3",
+            "req_a": "Feed cache supporting 100M DAU at <500ms p99 latency",
+            "req_b": "100K concurrent cold cache misses after restart",
+            "tension": "cold storms stampede origin timeline tables unless guarded by singleflight coalescing, bounded tail truncation, and graceful degradation"
+          }
+        ],
         "num_completeness_categories": 5,
         "num_assumed_basis_ticks_expected": 2,
         "architectural_thresholds_crossed": 3,
@@ -80,15 +150,23 @@
           "Dual consistency: strict author read-your-writes combined with eventual follower lag under <500ms p99 feed SLA",
           "100K concurrent cold cache misses + Redis memory bounds force tail truncation, post-ID-only caching, and graceful degradation"
         ],
+        "scale_input": {
+          "posts_per_day": 500000000,
+          "read_write_ratio": 30.0,
+          "feed_reads_per_day": 15000000000,
+          "record_bytes": 200,
+          "retention_years": 5,
+          "peak_factor": 3.0
+        },
         "clarification_overrides": {
           "scale": "The canonical production assumption: ~100M DAU, ~500M posts/day, ~200 avg follows plus 10M-follower celebrities.",
           "consistency": "Follower propagation may lag by seconds, but your own posts must appear in your feed immediately (read-your-writes)."
         }
       }
-    }
+    ]
   },
   "seed_requirements": {
-    "scale": "~100M DAU, ~500M posts/day (canonical Twitter-scale interview assumption)",
+    "scale": "Scoped per session tuple via scale_input (black ceiling: ~100M DAU, ~500M posts/day)",
     "latency": "feed generation < 500ms p99",
     "consistency": "your own posts appear in your feed immediately (read-your-writes); follower propagation may lag by seconds",
     "functional": [
@@ -98,18 +176,10 @@
       "feed pagination (infinite scroll)"
     ]
   },
-  "scale_facts": [
-    "Reads dominate: 100M DAU scrolling ~150 feed items/session generates ~15B feed reads/day = ~175K reads/sec — roughly 30x the write rate.",
-    "Fan-out-on-write at 500M posts/day x ~200 average followers = ~100B feed-row inserts/day. Whether you push or pull is THE design decision in this problem.",
-    "Celebrity problem: one post from a 10M-follower account = 10M inserts in a single burst. Pure push fan-out dies here; the expected senior answer is a hybrid — push for normal users, pull (merge at read) for celebrity posts.",
-    "Feed cache math: Redis lists holding ~400 items per user x ~200B per row x 100M users is petabyte-scale memory if done naively. LRU eviction and tail truncation are load-bearing, not optional.",
-    "Read-your-writes: prepend your own posts at read time. Eventual consistency for followers is usually acceptable — but the candidate must state it, not discover it.",
-    "Real-world anchor: Discord partitions messages by (channel, time bucket) with Snowflake IDs and still fought hot partitions at trillions of rows — the time-bucketed partitioning and hot-partition lessons transfer directly to timeline storage."
-  ],
   "expected_components": [
     "Feed Service (read path)",
     "Fan-out Workers (push path)",
-    "Celebrity Pull Path / Hybrid Fan-out",
+    "Celebrity Pull Service",
     "Feed Cache (Redis lists per user)",
     "Timeline Store (Cassandra-style, partitioned by user_id + time bucket)",
     "Post Service",
@@ -117,6 +187,11 @@
     "Snowflake-style ID Generation",
     "Media CDN",
     "Backpressure / queue between post service and fan-out"
+  ],
+  "expected_decisions": [
+    "Hybrid push vs pull follower threshold boundary",
+    "Bare post-ID caching with hydration vs full payload denormalization",
+    "Author read-your-writes synchronous self-feed write vs read-time merge"
   ],
   "common_pitfalls": [
     "Pure fan-out-on-write with no celebrity handling — the classic answer that collapses at 10M-follower accounts",
@@ -140,12 +215,15 @@
       "A fan-out worker dies mid-broadcast. Who didn't get the post, how would you even know, and does the user care?"
     ],
     "hiring_manager": [
-      "Did the candidate surface the push/pull trade-off themselves, or wait to be fed it? Senior signal: naming the celebrity problem unprompted.",
-      "Did they explicitly scope ranking out of v1? That's scope control — a promotion-level behavior.",
-      "When hit with the celebrity problem, did they redesign in a panic or adjust one boundary calmly?",
-      "Did their consistency answer state the trade-off ('followers see it seconds later and that's fine') — or did they hand-wave 'eventual consistency' as a magic word?"
+      "Looking back at your hybrid fan-out threshold and dual-consistency path, where would a subtle operational regression most likely appear first?"
     ]
   },
+  "post_session_signals": [
+    "Did the candidate surface the push/pull celebrity boundary unprompted or only after prompting?",
+    "Did the candidate scope ML ranking out of v1 cleanly upfront?",
+    "Did the candidate adjust one follower-threshold boundary calmly under the 10M celebrity probe?",
+    "Did the consistency model explicitly separate author read-your-writes from eventual follower lag?"
+  ],
   "clarification_bank": [
     {
       "question": "Whose feed are we building — Twitter-style reverse-chronological, or ranked Instagram-style?",
@@ -176,6 +254,34 @@
   },
   "rubric_anchors": {
     "requirements_gathering": {
+      "1": "ranking_scoped_out == false AND read_bias_or_read_your_writes_banked == false",
+      "3": "ranking_scoped_out == true AND count(requirements.scaleEstimates) >= 2 AND read_your_writes_banked == true",
+      "5": "read_qps_and_fanout_writes_quantified == true AND media_cdn_scoped == true AND celebrity_skew_banked == true"
+    },
+    "data_modeling": {
+      "1": "sql_join_on_read == true OR feed_cache_unbounded == true",
+      "3": "id_scheme == 'Snowflake' AND cache_stores_post_ids == true AND partition_key == 'user_id' AND lru_bound == true",
+      "5": "partition_key == '(user_id, time_bucket)' AND post_id_hydration_with_delete_invalidation == true AND self_post_merge == true"
+    },
+    "scalability_reasoning": {
+      "1": "celebrity_hybrid_fanout == false AND cold_cache_storm_mitigated == false",
+      "3": "hybrid_push_pull == true AND queue_backpressure == true",
+      "5": "explicit_follower_threshold == true AND redis_ram_bounded == true AND cold_storm_singleflight == true AND graceful_load_shedding == true"
+    },
+    "trade_off_articulation": {
+      "1": "count(trade_off_articulation_evidence) == 0",
+      "3": "explicit_tradeoff_tokens_count >= 1 AND ('push' in transcripts or 'pull' in transcripts)",
+      "5": "explicit_tradeoff_tokens_count >= 3 AND hydration_vs_denorm_stated == true AND author_sync_vs_follower_async_stated == true"
+    }
+  },
+  "c9_signals": {
+    "requirements_gathering": {"min_scale_estimates": 2, "must_precede_storage": true},
+    "data_modeling": {"min_components": 4, "required_key_terms": ["user_id", "time_bucket", "snowflake"]},
+    "scalability_reasoning": {"require_hybrid_fanout_or_backpressure": true, "min_whiteboard_edges": 3},
+    "trade_off_articulation": {"min_tradeoff_quotes": 2, "decision_tokens": ["push", "pull", "hybrid", "merge"]}
+  },
+  "coach_report_anchors": {
+    "requirements_gathering": {
       "1": "Designs a ranked ML feed blindly without scoping out ranking, clarifying 30:1 read bias, or separating author read-your-writes from follower lag.",
       "3": "Scopes out v1 ranking, confirms ~100M DAU / ~500M posts/day / ~200 avg follows, and notes <500ms p99 + read-your-writes.",
       "5": "Quantifies ~175K reads/sec vs ~100B fan-out inserts/day immediately, scopes media to CDN/images, and anchors follower-skew edge cases upfront."
@@ -199,15 +305,21 @@
   "reference_sources": [
     {
       "name": "Hello Interview - FB News Feed breakdown",
-      "url": "https://www.hellointerview.com/learn/system-design/in-a-hurry/problem-breakdowns"
+      "url": "https://www.hellointerview.com/learn/system-design/in-a-hurry/problem-breakdowns",
+      "usage": "curation_time_only",
+      "provenance_type": "entry_authored_with_reference"
     },
     {
       "name": "Kleppmann - Designing Data-Intensive Applications (replication & consistency, Ch. 5-6)",
-      "url": "https://dataintensive.net"
+      "url": "https://dataintensive.net",
+      "usage": "curation_time_only",
+      "provenance_type": "external_reference"
     },
     {
       "name": "Discord - How Discord Stores Trillions of Messages (partitioning strategy)",
-      "url": "https://discord.com/blog/how-discord-stores-trillions-of-messages"
+      "url": "https://discord.com/blog/how-discord-stores-trillions-of-messages",
+      "usage": "curation_time_only",
+      "provenance_type": "external_reference"
     }
   ]
 }

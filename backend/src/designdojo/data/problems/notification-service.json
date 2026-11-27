@@ -1,13 +1,11 @@
 {
   "id": "notification-service",
   "title": "Design a Notification Service",
-  "belt": "green",
   "belt_range": {
     "floor": "yellow",
     "ceiling": "blue"
   },
-  "difficulty": "intermediate",
-  "prompt": "Design a notification service that delivers transactional and promotional notifications across push, email, and SMS channels to ~10M daily active users.",
+  "prompt": "Design a notification service that delivers transactional and promotional notifications across push, email, and SMS channels.",
   "structural_metadata": {
     "canonical_architecture": "API Gateway -> Async Queue (Kafka/SQS) -> Fan-out Workers -> Channel Providers (FCM/SES/Twilio) + Notification DB",
     "stakeholders": 3,
@@ -24,9 +22,12 @@
       "Synchronous provider calls blow the <30s push budget under FCM/Twilio throttling",
       "At-least-once retries without Redis TTL dedupe + jitter cause duplicate pings and retry storms"
     ],
-    "parameter_presets": {
-      "yellow": {
+    "parameter_tuples": [
+      {
+        "tuple_id": "notif_transactional_yellow",
+        "calibrated_belt": "yellow",
         "num_consistency_collisions": 0,
+        "consistency_collisions": [],
         "num_completeness_categories": 3,
         "num_assumed_basis_ticks_expected": 1,
         "architectural_thresholds_crossed": 1,
@@ -34,13 +35,30 @@
         "realtime_and_eventual_both_required": false,
         "canonical_architecture_survives": true,
         "breaking_reasons": [],
+        "scale_input": {
+          "writes_per_day": 200000,
+          "read_write_ratio": 1.0,
+          "record_bytes": 400,
+          "retention_years": 2,
+          "peak_factor": 3.0
+        },
         "clarification_overrides": {
           "scale": "About 100K daily active users with ~2 transactional notifications per user/day (~200K/day).",
           "scope:channels": "Email and Push only for v1; single queue worker pool suffices."
         }
       },
-      "green": {
+      {
+        "tuple_id": "notif_multi_channel_green",
+        "calibrated_belt": "green",
         "num_consistency_collisions": 1,
+        "consistency_collisions": [
+          {
+            "id": "C-1",
+            "req_a": "Per-user preference filtering and rate checks on every send",
+            "req_b": "Low-latency campaign ingestion under 3x burst traffic",
+            "tension": "synchronous DB lookups inside the ingestion handler saturate database connections during promotional spikes"
+          }
+        ],
         "num_completeness_categories": 4,
         "num_assumed_basis_ticks_expected": 1,
         "architectural_thresholds_crossed": 2,
@@ -48,13 +66,36 @@
         "realtime_and_eventual_both_required": false,
         "canonical_architecture_survives": true,
         "breaking_reasons": [],
+        "scale_input": {
+          "writes_per_day": 10000000,
+          "read_write_ratio": 1.0,
+          "record_bytes": 400,
+          "retention_years": 3,
+          "peak_factor": 3.0
+        },
         "clarification_overrides": {
-          "scale": "About 2M daily active users averaging 5 notifications/day with 3x campaign spikes.",
+          "scale": "About 2M daily active users averaging 5 notifications/day (~10M/day) with 3x campaign spikes.",
           "scope:channels": "Push and Email in v1, with user preferences and per-user rate limits."
         }
       },
-      "blue": {
+      {
+        "tuple_id": "notif_blast_blue",
+        "calibrated_belt": "blue",
         "num_consistency_collisions": 2,
+        "consistency_collisions": [
+          {
+            "id": "C-1",
+            "req_a": "<30s real-time delivery SLA for transactional OTP and security alerts",
+            "req_b": "Shared single Kafka topic / worker pool carrying 5M-user promotional campaign blasts",
+            "tension": "5M-user blast bursts fill queue depth and cause head-of-line blocking for urgent OTP messages"
+          },
+          {
+            "id": "C-2",
+            "req_a": "Automatic retries on FCM/Twilio 429 rate-limit failures",
+            "req_b": "User-invisible duplicate rate and zero retry storms",
+            "tension": "synchronized retries amplify upstream outages and double-ping users unless paired with jittered backoff and idempotency dedupe"
+          }
+        ],
         "num_completeness_categories": 5,
         "num_assumed_basis_ticks_expected": 2,
         "architectural_thresholds_crossed": 2,
@@ -66,15 +107,22 @@
           "Third-party SMS/FCM rate limits trigger retry storms unless workers use exponential backoff + jitter + per-channel queues + DLQ",
           "Strict deduplication under at-least-once fan-out requires idempotency keys / Redis TTL dedupe window"
         ],
+        "scale_input": {
+          "writes_per_day": 100000000,
+          "read_write_ratio": 1.0,
+          "record_bytes": 400,
+          "retention_years": 3,
+          "peak_factor": 8.0
+        },
         "clarification_overrides": {
-          "scale": "About 10M daily active users averaging ~10 notifications a day. Campaign bursts run 5-10x average — plan accordingly.",
+          "scale": "About 10M daily active users averaging ~10 notifications a day (~100M/day). Campaign bursts run 5-10x average — plan accordingly.",
           "scope:channels": "All three in v1 (Push, Email, SMS). Push needs <30s, SMS costs real money per message and needs strict rate limiting."
         }
       }
-    }
+    ]
   },
   "seed_requirements": {
-    "scale": "~10M DAU, ~10 notifications/day/user (100M notifications/day)",
+    "scale": "Scoped per session tuple via scale_input (blue ceiling: ~10M DAU, 100M notifications/day)",
     "latency": "soft real-time: push delivered within 30 seconds end-to-end",
     "delivery": "at-least-once with dedupe; user preferences and quiet hours honored",
     "functional": [
@@ -85,14 +133,6 @@
       "delivery tracking with retries"
     ]
   },
-  "scale_facts": [
-    "10M DAU x 10 notifications/day = 100M notifications/day = ~1,150/sec average. Plan 5-10x burst for campaigns and breaking news (~10K/sec peak).",
-    "The hard problem is fan-out, not the trigger: one campaign to 5M users is 5M deliveries. Write amplification is where this system dies.",
-    "Channels differ wildly: push (FCM/APNs) is nearly free and <30s; email (SES/SendGrid) is cheap and <1min; SMS (Twilio) costs real money per message and needs strict rate limiting.",
-    "At-least-once delivery means duplicates WILL happen — idempotency keys or a dedupe window are mandatory, or users get double-pinged.",
-    "Real-world anchor: Discord ran 177 Cassandra nodes for trillions of messages and still fought hot partitions — a viral campaign hammering one partition is the same failure mode. Their p99 read fix (ScyllaDB + request coalescing, 40-125ms down to 15ms) is the reference story for hot-partition mitigation.",
-    "Latency anchors: sub-1ms intra-AZ, 1-2ms cross-AZ, 50-150ms cross-region (Hello Interview, Numbers to Know, 2026). Synchronous sends in the request path will blow the 30s push budget on any hiccup."
-  ],
   "expected_components": [
     "API Gateway + Rate Limiter",
     "Notification DB (history + status)",
@@ -101,14 +141,18 @@
     "Fan-out Workers",
     "Channel Adapters (push/email/SMS)",
     "Dedupe store (Redis TTL)",
-    "Delivery tracking + exponential backoff retries",
     "Dead-letter queue (DLQ)",
     "Template Service"
   ],
+  "expected_decisions": [
+    "Async API-to-worker trigger split vs synchronous channel calls",
+    "Per-channel & priority queue isolation (transactional vs promotional)",
+    "Exponential backoff with jitter + Redis idempotency dedupe strategy"
+  ],
   "common_pitfalls": [
     "Synchronous send in the request path — the 30s latency budget dies immediately",
-    "No dedupe → duplicate notifications, which users notice instantly",
-    "Retries without exponential backoff and jitter → retry storms that amplify the original outage",
+    "No dedupe -> duplicate notifications, which users notice instantly",
+    "Retries without exponential backoff and jitter -> retry storms that amplify the original outage",
     "Hot partitions from a single viral campaign (Discord's exact documented failure mode)",
     "Treating user preferences/unsubscribe as optional — CAN-SPAM and GDPR make it a legal requirement",
     "Conflating fan-out-on-write vs fan-out-on-read with push vs pull channel delivery"
@@ -128,12 +172,15 @@
       "The DLQ is filling up. Walk me through the operational story, not the architecture diagram. Who gets paged, and what runbook do they follow?"
     ],
     "hiring_manager": [
-      "Did they separate the trigger path from the delivery path, or jam send() into the request handler?",
-      "Did they quantify fan-out before choosing queue technology, or pick Kafka because it's fashionable?",
-      "When probed on retries — did they mention exponential backoff with jitter unprompted? That's production instinct.",
-      "Did they ask about compliance (unsubscribe, quiet hours) or state it as a constraint — or did it never come up?"
+      "Between priority queue isolation and retry-storm suppression, which design choice most directly protects your SLA?"
     ]
   },
+  "post_session_signals": [
+    "Did the candidate separate the trigger API path from asynchronous channel delivery before adding workers?",
+    "Did the candidate quantify campaign fan-out throughput prior to selecting Kafka vs SQS?",
+    "Did the candidate specify exponential backoff with randomized jitter unprompted when probed on retries?",
+    "Did the candidate capture unsubscribe compliance and quiet-hour user preferences explicitly?"
+  ],
   "clarification_bank": [
     {
       "question": "Which channels are in scope — push, email, SMS?",
@@ -164,6 +211,34 @@
   },
   "rubric_anchors": {
     "requirements_gathering": {
+      "1": "channels_differentiated == false AND burst_factor_banked == false",
+      "3": "count(requirements.scaleEstimates) >= 2 AND at_least_once_delivery_banked == true AND compliance_noted == true",
+      "5": "transactional_vs_promotional_split == true AND push_30s_sla_and_sms_rate_cap_banked == true"
+    },
+    "data_modeling": {
+      "1": "sync_send_in_api == true OR (idempotency_key_named == false AND dedupe_store_named == false)",
+      "3": "queue_decoupled == true AND delivery_state_db_modeled == true AND ('redis' in components or 'idempotency' in transcripts)",
+      "5": "partition_key_per_user_or_bucket == true AND ordering_tradeoff_stated == true AND dedupe_ttl_memory_bounded == true"
+    },
+    "scalability_reasoning": {
+      "1": "fanout_burst_addressed == false AND channel_rate_limiting == false",
+      "3": "per_channel_queues == true AND retry_backoff == true AND 'dlq' in whiteboard_or_components",
+      "5": "backoff_and_jitter == true AND channel_backpressure == true AND priority_lane_isolation == true AND DLQ_runbook_defined == true"
+    },
+    "trade_off_articulation": {
+      "1": "count(trade_off_articulation_evidence) == 0",
+      "3": "explicit_tradeoff_tokens_count >= 1 AND ('kafka' in transcripts OR 'dedupe' in transcripts)",
+      "5": "explicit_tradeoff_tokens_count >= 3 AND priority_isolation_cost_stated == true AND resolved_consistency_collisions == total_collisions"
+    }
+  },
+  "c9_signals": {
+    "requirements_gathering": {"min_scale_estimates": 2, "must_precede_storage": true},
+    "data_modeling": {"min_components": 4, "required_key_terms": ["idempotency", "partition", "ttl"]},
+    "scalability_reasoning": {"require_dlq_or_jitter": true, "min_whiteboard_edges": 3},
+    "trade_off_articulation": {"min_tradeoff_quotes": 2, "decision_tokens": ["kafka", "sqs", "jitter", "dedupe"]}
+  },
+  "coach_report_anchors": {
+    "requirements_gathering": {
       "1": "Treats push, email, and SMS identically without asking about volume bursts, delivery semantics, or compliance quiet hours.",
       "3": "Clarifies 10M DAU, 100M notifications/day (~1,150/sec avg, 5-10x burst), at-least-once delivery, and opt-out constraints before designing.",
       "5": "Separates transactional vs promotional fan-out math upfront, bounds <30s push latency vs per-SMS cost caps, and locks down user preferences/CAN-SPAM compliance."
@@ -187,15 +262,21 @@
   "reference_sources": [
     {
       "name": "Hello Interview - Notification System breakdown",
-      "url": "https://www.hellointerview.com/learn/system-design/in-a-hurry/problem-breakdowns"
+      "url": "https://www.hellointerview.com/learn/system-design/in-a-hurry/problem-breakdowns",
+      "usage": "curation_time_only",
+      "provenance_type": "entry_authored_with_reference"
     },
     {
       "name": "Discord - How Discord Stores Trillions of Messages (hot partitions, queue lessons)",
-      "url": "https://discord.com/blog/how-discord-stores-trillions-of-messages"
+      "url": "https://discord.com/blog/how-discord-stores-trillions-of-messages",
+      "usage": "curation_time_only",
+      "provenance_type": "external_reference"
     },
     {
       "name": "ByteByteGo system-design-101 (queue patterns, async architecture)",
-      "url": "https://github.com/ByteByteGoHq/system-design-101"
+      "url": "https://github.com/ByteByteGoHq/system-design-101",
+      "usage": "curation_time_only",
+      "provenance_type": "external_reference"
     }
   ]
 }
