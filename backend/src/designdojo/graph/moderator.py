@@ -401,6 +401,19 @@ class ModeratorNode:
                     ),
                 )
 
+            # Check timeboxing pacing threshold when stage lingers near turn budget
+            if state.turnCount >= 6 and not wants_advance:
+                return ModeratorDecision(
+                    next_speaker="analyst",
+                    advance_stage=False,
+                    skill="timeboxing",
+                    meta_intent="timeboxing",
+                    reason="Timeboxing pacing nudge: CLARIFYING nearing budget limit",
+                    transition_message=(
+                        "Let's keep momentum on scoping so we have room for architecture."
+                    ),
+                )
+
             return ModeratorDecision(
                 next_speaker="analyst",
                 advance_stage=False,
@@ -432,6 +445,19 @@ class ModeratorNode:
                     transition_message=(
                         "High-level architecture in place. Transitioning to DEEP DIVE. "
                         "Routing to the Data Architect to examine storage and data modeling."
+                    ),
+                )
+
+            if state.turnCount >= 9:
+                return ModeratorDecision(
+                    next_speaker="moderator",
+                    advance_stage=False,
+                    skill="timeboxing",
+                    meta_intent="timeboxing",
+                    reason="Timeboxing pacing nudge: HIGH_LEVEL nearing budget limit",
+                    transition_message=(
+                        "Room for one more high-level pass before deep-dive stress testing. "
+                        "What are your primary service components and data stores?"
                     ),
                 )
 
@@ -562,6 +588,18 @@ class ModeratorNode:
 
             # Default panel rotation between architect and skeptic
             next_spec: AgentId = "skeptic" if skep_turns <= arch_turns else "architect"
+            if state.turnCount >= 16:
+                return ModeratorDecision(
+                    next_speaker=next_spec,
+                    advance_stage=False,
+                    skill="timeboxing",
+                    meta_intent="timeboxing",
+                    reason=f"Timeboxing pacing nudge in DEEP_DIVE; routing to {next_spec}",
+                    transition_message=(
+                        "Room for one focused deep-dive check before we transition to wrap-up."
+                    ),
+                )
+
             return ModeratorDecision(
                 next_speaker=next_spec,
                 advance_stage=False,

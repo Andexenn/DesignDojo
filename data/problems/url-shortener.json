@@ -111,18 +111,18 @@
   ],
   "question_bank": {
     "data_architect": [
-      "A relational DB gives you ACID. Do you actually need transactions for a code-to-URL mapping? What do you lose with a KV store, and what do you gain?",
+      "A relational DB gives you ACID, whereas a KV store trades multi-row transactions for simpler sharding — what do you gain and lose for a code-to-URL mapping?",
       "Walk me through the data model. What is the primary key — and why the short code as partition key?",
       "Compare key generation strategies: central auto-increment vs pre-allocated ID ranges vs hash-with-collision-check. Which do you pick and why?",
       "If you shard, what is the partition key — and how do you avoid a hot partition on a viral link?",
-      "301 or 302? One of them makes your analytics quietly wrong. Which, and why?"
+      "Between HTTP 301 and 302, one quietly breaks your click analytics — which do you pick and why?"
     ],
     "scalability_skeptic": [
-      "What happens at 100x traffic? What breaks first: the key service, the DB, or the cache?",
-      "Your key-generation node just died. Walk me through what happens. Do writes stop?",
+      "Under 100x traffic, what breaks first: the key service, the DB, or the cache?",
+      "Your key-generation node just died — walk me through what happens to writes and active ranges?",
       "10:1 read bias — what's your caching strategy, your eviction policy, and what happens on a cache stampede over one viral link?",
-      "US-East just died. What does the user see? Is multi-region active-active worth it for a redirect service?",
-      "Do you cache negative lookups (expired or never-existing codes)? If not, what happens under a scanner hammering random codes?"
+      "If US-East just died, what does the user see — and is multi-region active-active worth it for a redirect service?",
+      "How do you handle caching for negative lookups (expired or never-existing codes) if a scanner hammers random codes?"
     ],
     "hiring_manager": [
       "Did the candidate ask about scale and the read/write ratio before choosing storage, or design blind and meet the numbers late?",

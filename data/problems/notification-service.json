@@ -116,13 +116,13 @@
   "question_bank": {
     "data_architect": [
       "Where do the fan-out writes land — one partition per campaign, or per user? Show me you've thought about hot partitions.",
-      "Queue choice: Kafka partitions vs SQS. What is your ordering requirement, really? Does a notification service even need global ordering?",
+      "Between Kafka partitions and SQS, what is your true ordering requirement — and does a notification service even need global ordering?",
       "How do you store delivery state so you can retry without double-sending? Walk me through idempotency keys.",
       "What's the dedupe window, and where does it live — a Redis TTL set or a DB check on every send? Justify the read cost."
     ],
     "scalability_skeptic": [
       "Your campaign to 5M users just fired. What does queue depth look like 30 seconds in, and what dies first?",
-      "FCM starts rate-limiting your credentials mid-campaign. Now what? Do you have per-channel backpressure?",
+      "If FCM starts rate-limiting your credentials mid-campaign, how does your per-channel backpressure respond?",
       "A worker dies mid-send. At-least-once says that user might get pinged twice — how do you shrink that window?",
       "What happens at 100x — Black Friday and a viral campaign at the same time?",
       "The DLQ is filling up. Walk me through the operational story, not the architecture diagram. Who gets paged, and what runbook do they follow?"

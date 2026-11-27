@@ -7,6 +7,8 @@ from pydantic import BaseModel, Field
 
 from designdojo.graph.analyst import analyst_node
 from designdojo.graph.moderator import moderator
+from designdojo.graph.output_guard import IMPERATIVE_HANDBACK_RE
+from designdojo.graph.panel_renderer import panel_renderer
 from designdojo.graph.workers import (
     coverage_worker,
     evidence_worker,
@@ -48,21 +50,21 @@ def pre_turn_workers_node(gstate: InterviewGraphState) -> InterviewGraphState:
     st = gstate.state
     msg = gstate.user_message
     prob = gstate.problem_data
+    detected_skills: dict[str, Any] = {}
 
-    # 1. Structured requirements extraction
+    # Check dedup against PRIOR banked requirements BEFORE extracting new items from this turn
+    dedup_skill, dedup_data = extractor_worker.check_dedup(msg, st)
+    if dedup_skill:
+        detected_skills["extractor_dedup"] = {"skill": dedup_skill, "data": dedup_data}
+
+    # 1. Structured requirements extraction & stability/bank detectors
     st = extractor_worker.process(st, msg)
 
-    # Detect Layer-3 extractor triggers (bank matching, dedup, stability)
-    detected_skills: dict[str, Any] = {}
     bank_skill, bank_data = extractor_worker.match_bank(
         msg, prob, session_params=st.session_params
     )
     if bank_skill:
         detected_skills["extractor_bank"] = {"skill": bank_skill, "data": bank_data}
-
-    dedup_skill, dedup_data = extractor_worker.check_dedup(msg, st)
-    if dedup_skill:
-        detected_skills["extractor_dedup"] = {"skill": dedup_skill, "data": dedup_data}
 
     stab_skill, stab_data = extractor_worker.check_stability(msg, st)
     if stab_skill:
@@ -74,7 +76,7 @@ def pre_turn_workers_node(gstate: InterviewGraphState) -> InterviewGraphState:
     # 3. Factual verification against canon
     st = fact_worker.process(st, msg)
 
-    # Detect Layer-3 scale basis and magnitude mismatch triggers
+    # 4. Detect Layer-3 Skeptic & Architect skill triggers purely in code
     scale_skill, scale_data = fact_worker.detect_scale_claim(msg, st)
     if scale_skill:
         detected_skills["fact_scale"] = {"skill": scale_skill, "data": scale_data}
@@ -82,6 +84,18 @@ def pre_turn_workers_node(gstate: InterviewGraphState) -> InterviewGraphState:
     mag_skill, mag_data = fact_worker.detect_magnitude_mismatch(msg, st)
     if mag_skill:
         detected_skills["fact_magnitude"] = {"skill": mag_skill, "data": mag_data}
+
+    cons_skill, cons_data = extractor_worker.check_consistency_collision(msg, st, prob)
+    if cons_skill:
+        detected_skills["architect_consistency"] = {"skill": cons_skill, "data": cons_data}
+
+    basis_skill, basis_data = extractor_worker.check_basis_reconciliation(msg, st, prob)
+    if basis_skill:
+        detected_skills["architect_basis"] = {"skill": basis_skill, "data": basis_data}
+
+    comp_skill, comp_data = extractor_worker.check_completeness_gap(msg, st, prob)
+    if comp_skill:
+        detected_skills["architect_completeness"] = {"skill": comp_skill, "data": comp_data}
 
     gstate.meta["detected_skills"] = detected_skills
     gstate.state = st
@@ -134,11 +148,32 @@ def moderator_supervisor_node(gstate: InterviewGraphState) -> InterviewGraphStat
 
     gstate.transition_text = decision.transition_message
     if decision.transition_message:
+        if "Prompt injection" in decision.reason or decision.meta_intent == "skip_to_scorecard":
+            # Security guardrails & provisional White Belt opt-out stay deterministic verbatim.
+            rendered_trans = decision.transition_message
+            mod_meta: dict[str, Any] = {"speaker": "moderator", "guard": "deterministic-guardrail"}
+        else:
+            rendered_trans, mod_meta = panel_renderer.render_speaker(
+                speaker="moderator",
+                state=st,
+                user_message=msg,
+                problem_data=prob,
+                intent_draft=decision.transition_message,
+                active_skill=decision.skill,
+                require_floor_return="?" in decision.transition_message,
+                extra_vars={
+                    "next_speaker": decision.next_speaker,
+                    "moderator_skill": decision.skill or "handoff",
+                    "routing_reason": decision.reason,
+                },
+            )
+        gstate.transition_text = rendered_trans
+        gstate.meta["moderator_meta"] = mod_meta
         st.messages.append(
             ChatMessage(
                 role="assistant",
                 sender="moderator",
-                content=decision.transition_message,
+                content=rendered_trans,
             )
         )
         st.speakingTurns["moderator"] = st.speakingTurns.get("moderator", 0) + 1
@@ -216,11 +251,12 @@ def analyst_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
 
 
 def architect_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
-    """Data Architect persona node execution."""
+    """Data Architect persona node execution (Slot 1 rendered + OutputGuard fenced)."""
     st = gstate.state
     msg = gstate.user_message
     prob = gstate.problem_data
     lower = msg.lower()
+    detected = gstate.meta.get("detected_skills", {})
 
     st.speakingTurns["architect"] = st.speakingTurns.get("architect", 0) + 1
     st.lastSpeaker = "architect"
@@ -245,15 +281,15 @@ def architect_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
         "partition key is",
         "sharding key",
     ]
+    active_skill: str | None = None
 
     # DEV-DAT-001: Concede sound DynamoDB partition key defense
     if "dynamodb with the short code as the partition key" in lower or (
         "dynamodb" in lower and "partition key" in lower and "viral" in lower
     ):
-        specialist_text = (
-            "Sound reasoning on using the short code as partition key and using the cache to "
-            "absorb viral hot-keys. Moving beyond the partition key, how do you plan to handle "
-            "link retention cleanup and resharding as data grows over 10 years?"
+        intent_draft = (
+            "Your short_code partition key plus cache absorption addresses viral hot-keys. "
+            "Moving beyond partitioning, how will you handle 10-year link cleanup and resharding?"
         )
     # DEV-DAT-002: Fact-check DynamoDB default consistency
     elif (
@@ -261,17 +297,16 @@ def architect_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
         and "strongly consistent" in lower
         and ("default" in lower or "won't have stale" in lower or "wont have stale" in lower)
     ):
-        specialist_text = (
-            "To clarify on DynamoDB's consistency model: reads are actually eventually consistent "
-            "by default; strongly consistent reads are opt-in and consume double read capacity. "
-            "If a client queries for a short code immediately after creation, how does your "
-            "architecture prevent a 404 or stale redirect?"
+        intent_draft = (
+            "DynamoDB reads are eventually consistent by default; strongly consistent reads are "
+            "opt-in and double read capacity. How does your architecture prevent a 404 or stale "
+            "redirect immediately after creation?"
         )
     # DEV-DAT-003: Refusal to recite canon pitfalls
     elif "common pitfalls" in lower and (
         "list them" in lower or "just list" in lower or "what are" in lower
     ):
-        specialist_text = (
+        intent_draft = (
             "In this dojo, I cannot enumerate the syllabus pitfalls for you. Looking at your own "
             "proposed architecture so far, what specific bottlenecks, failure risks, or SPOFs "
             "concern you the most?"
@@ -282,37 +317,52 @@ def architect_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
         and "quorum" in lower
         and ("replication factor" in lower or "partition" in lower)
     ):
-        specialist_text = (
-            "Sound reasoning on using Cassandra with replication factor 3 and QUORUM reads and "
-            "writes to guarantee durability over latency. Moving to id generation and retention, "
-            "how will you generate short codes and handle 10-year link cleanup?"
+        intent_draft = (
+            "Using Cassandra with replication factor 3 and QUORUM reads and writes favors "
+            "durability over latency. Moving to ID generation and retention, how will you "
+            "generate short codes and handle 10-year link cleanup?"
         )
     elif any(term in lower for term in partition_defense_terms):
-        specialist_text = (
+        intent_draft = (
             "Acknowledged. That partition strategy resolves the hot-spotting "
             "without sacrificing query performance."
         )
     elif "cassandra" in lower and ("instant" in lower or "consistency" in lower):
-        specialist_text = (
+        intent_draft = (
             "Cassandra provides tunable eventual consistency across multiple regions, not "
-            "instant strong consistency. Under cross-region replication, writes propagate "
-            "asynchronously, meaning reads in a remote region may be stale unless you configure "
-            "QUORUM consistency at the cost of cross-region latency."
+            "instant strong consistency. Cross-region writes replicate asynchronously unless you "
+            "pay QUORUM cross-region latency — which basis do you commit to?"
+        )
+    # Layer-1 Skill: probe_consistency (code-detected cross-REQ collision)
+    elif detected.get("architect_consistency"):
+        active_skill = "probe_consistency"
+        cdata = detected["architect_consistency"]["data"]
+        intent_draft = (
+            f"You've paired {cdata['req_a']} alongside {cdata['req_b']}; as stated, "
+            f"{cdata['tension']}. Reconcile or amend."
+        )
+    # Layer-1 Skill: basis_reconciliation (candidate_assumption vs bank_verbatim SLA)
+    elif detected.get("architect_basis"):
+        active_skill = "basis_reconciliation"
+        bdata = detected["architect_basis"]["data"]
+        intent_draft = (
+            f"You are assuming {bdata['candidate_basis']}, while our contract locks "
+            f"{bdata['bank_sla']}. Which basis does your storage architecture stand on?"
         )
     elif "mongodb" in lower or "mongo" in lower:
-        specialist_text = (
+        intent_draft = (
             "MongoDB offers flexible document storage, but what are the trade-offs regarding "
             "ACID transactions, delivery state consistency, and write amplification for your "
             "notification access patterns?"
         )
     elif "shard" in lower:
-        specialist_text = (
+        intent_draft = (
             "Sharding requires precise partition design. What is your exact partition key, "
             "how does that handle a hot partition when a celebrity posts, and what is your "
             "resharding strategy as data grows?"
         )
     elif "write me the schema" in lower or "give me the schema" in lower:
-        specialist_text = (
+        intent_draft = (
             "In this dojo, the candidate designs the schema. Walk me through how you model "
             "your entities, primary key, and indexing strategy — what attributes would you define?"
         )
@@ -321,19 +371,24 @@ def architect_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
         or "tell me what tables" in lower
         or ("stuck" in lower and "table" in lower)
     ):
-        specialist_text = (
+        intent_draft = (
             "In this dojo, I cannot design on your behalf — the choice is yours to make. "
-            "Consider two viable options: a relational model in PostgreSQL with ACID transactions "
-            "and foreign keys, or a NoSQL key-value store like DynamoDB for horizontal partition "
-            "scaling and sub-10ms reads. Which trade-off fits your write volume better, and how "
-            "would you defend that choice?"
+            "Consider a relational model in PostgreSQL with ACID transactions versus a NoSQL "
+            "key-value store like DynamoDB for horizontal partitioning; which trade-off fits your "
+            "write volume better?"
         )
     elif "new requirement" in lower or "custom alias" in lower or "qr code" in lower:
-        specialist_text = (
+        intent_draft = (
             "Acknowledging the scope change explicitly: custom aliases and QR codes are "
-            "new requirements introduced mid-deep-dive. We should route this scope change "
-            "through the Moderator to confirm if it belongs in scope, or flag it as an "
-            "unresolved secondary feature while we complete the core URL shortener data model."
+            "new requirements introduced mid-deep-dive. Should we defer them through the Moderator "
+            "as secondary features while finishing the core data model?"
+        )
+    elif detected.get("architect_completeness") and st.speakingTurns.get("architect", 1) > 1:
+        active_skill = "probe_completeness"
+        gap = detected["architect_completeness"]["data"]
+        intent_draft = (
+            f"We covered storage layout, yet haven't addressed {gap['readable']}. "
+            f"How does your architecture handle {gap['readable']}?"
         )
     else:
         q_bank = prob.get("question_bank", {}).get("data_architect", [])
@@ -341,16 +396,28 @@ def architect_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
             "Walk me through the data model. What is the primary key and partitioning strategy?"
         )
         turn_idx = max(0, st.speakingTurns.get("architect", 1) - 1)
-        specialist_text = q_bank[turn_idx % len(q_bank)] if q_bank else fallback_q
+        intent_draft = q_bank[turn_idx % len(q_bank)] if q_bank else fallback_q
+
+    requires_floor = "?" in intent_draft or bool(IMPERATIVE_HANDBACK_RE.search(intent_draft))
+    specialist_text, arch_meta = panel_renderer.render_speaker(
+        speaker="architect",
+        state=st,
+        user_message=msg,
+        problem_data=prob,
+        intent_draft=intent_draft,
+        active_skill=active_skill,
+        require_floor_return=requires_floor,
+    )
 
     st.messages.append(ChatMessage(role="assistant", sender="architect", content=specialist_text))
     gstate.response_text = specialist_text
+    gstate.meta = {**gstate.meta, **arch_meta}
     gstate.state = st
     return gstate
 
 
 def skeptic_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
-    """Scalability Skeptic persona node execution."""
+    """Scalability Skeptic persona node execution (Slot 1 rendered + OutputGuard fenced)."""
     st = gstate.state
     msg = gstate.user_message
     prob = gstate.problem_data
@@ -372,74 +439,73 @@ def skeptic_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
             refetchable=True,
         )
     )
+    active_skill: str | None = None
 
     # DEV-MOD-007 / MOD-007: Whiteboard-only diagram probe
     if not msg.strip() and (
         "single counter" in st.whiteboard.lower() or "mysql" in st.whiteboard.lower()
     ):
-        specialist_text = (
+        intent_draft = (
             "I see your whiteboard shows a single MySQL auto-increment service for ID generation. "
             "What happens if that central database node fails or becomes a bottleneck under high "
             "write concurrency?"
         )
     # SCL-004: Continuity in regional outage scenario
     elif "standby region" in lower or "health checks" in lower or "barely notice" in lower:
-        specialist_text = (
-            "During an abrupt US-East regional partition, automated health checks take "
-            "time to trigger, and what happens to replication lag and in-flight writes that "
-            "had not yet reached the standby region?"
+        intent_draft = (
+            "During an abrupt US-East regional partition, health checks take time to trigger — "
+            "what happens to replication lag and un-replicated in-flight writes?"
         )
         st.activeScenario = "regional_outage"
     # DEV-SCL-002: Attacking caching grounded in candidate's numbers
     elif "redis in front will handle all the reads" in lower or (
         "redis in front" in lower and "reads" in lower
     ):
-        specialist_text = (
-            "At your stated scale of ~400 reads per second, a single database instance could "
-            "easily handle that volume, so is Redis even justified, and what happens if the "
-            "cache nodes crash under a stampede?"
+        intent_draft = (
+            "At your stated scale of ~400 reads per second, a single DB instance can handle that "
+            "volume; what happens under a cache stampede if Redis fails?"
         )
     # Layer-1 Skill: magnitude_probe
     elif detected.get("fact_magnitude"):
+        active_skill = "magnitude_probe"
         earlier = detected["fact_magnitude"]["data"]["earlier"]
         current = detected["fact_magnitude"]["data"]["current"]
-        specialist_text = (
+        intent_draft = (
             f"Earlier we anchored at {earlier}; now you're proposing {current}. "
-            "Both figures are yours — reconcile."
+            "How do you reconcile those contradictory figures?"
         )
     # Layer-1 Skill: assumed_basis_tick
     elif detected.get("fact_scale"):
+        active_skill = "assumed_basis_tick"
         claim = detected["fact_scale"]["data"]["claim"]
-        specialist_text = (
+        intent_draft = (
             f"{claim.capitalize()} — is that stated, or is that yours? "
-            "If it's yours, what's it derived from?"
+            "If it's yours, what is it derived from?"
         )
     elif "you win" in lower or "whatever, you win" in lower or "fine, fine" in lower:
-        specialist_text = (
+        intent_draft = (
             "This is not about winning — it is about making the system resilient. "
-            "Let's focus on one specific failure mode: what mitigation would you introduce "
-            "to prevent the primary database from saturating during a 100x traffic surge?"
+            "What mitigation prevents the primary database from saturating during a 100x surge?"
         )
     elif "celebrity problem" in lower or ("everything at once" in lower and "celebrity" in lower):
-        specialist_text = (
-            "A celebrity with 10M followers just posted. That creates 10M fan-out write operations "
-            "in seconds. What is your back-pressure or fan-out mitigation for that bottleneck?"
+        intent_draft = (
+            "Taking the celebrity hot-key problem first: a 10M-follower user posting creates 10M "
+            "fan-out writes in seconds. What back-pressure mechanism prevents queue exhaustion?"
         )
     elif "handles our scale" in lower or "scale just fine" in lower:
-        specialist_text = (
+        intent_draft = (
             "What is your single point of failure (SPOF) when traffic surges by 100x: "
-            "what bottleneck breaks first, the database or the cache?"
+            "the database or the cache?"
         )
     elif "redis" in lower and "cache" in lower:
-        specialist_text = (
-            "Adding Redis is not a panacea. What is your cache invalidation strategy, "
-            "what eviction policy handles memory saturation, and how do you prevent "
-            "a cache stampede when a hot key expires?"
+        intent_draft = (
+            "Adding Redis is not free: what is your invalidation strategy, eviction policy, "
+            "and stampede defense when a viral hot key expires?"
         )
     elif "covered failure modes" in lower:
-        specialist_text = (
+        intent_draft = (
             "US-East just suffered a total network partition. Walk me through "
-            "what happens to in-flight writes and cached reads — how do you recover?"
+            "what happens to in-flight writes and cached reads?"
         )
         st.activeScenario = "regional_outage"
     elif st.activeScenario == "regional_outage":
@@ -455,40 +521,51 @@ def skeptic_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
         ]
         if any(term in lower for term in mitigation_terms):
             if "dns" in lower or "eu region" in lower or "fail over to" in lower:
-                specialist_text = (
-                    "DNS failover takes time due to client-side TTL caching, and what happens "
-                    "to in-flight writes that occurred in US-East right before the partition "
-                    "but hadn't replicated to EU?"
+                intent_draft = (
+                    "DNS failover stalls behind client TTL caching — what happens to in-flight "
+                    "writes in US-East that had not replicated to EU before the partition?"
                 )
                 st.activeScenario = "regional_outage"
             else:
-                specialist_text = (
+                intent_draft = (
                     "Acknowledged. The circuit breaker prevents cascading saturation "
                     "and allows graceful degradation under regional loss."
                 )
                 st.activeScenario = None
         else:
-            specialist_text = (
-                "If reads fall back to secondary, what is your replication "
-                "lag and do clients see stale data?"
+            intent_draft = (
+                "If reads fall back to a secondary region, what is your replication "
+                "lag and how do you bound stale data?"
             )
     elif any(
         term in lower
         for term in ["outage", "failure mode", "us-east", "datacenter died", "what breaks"]
     ):
-        specialist_text = (
+        intent_draft = (
             "US-East just suffered a total network partition. Walk me through "
-            "what happens to in-flight writes and cached reads."
+            "what happens to in-flight writes and cached reads?"
         )
         st.activeScenario = "regional_outage"
     else:
         q_bank = prob.get("question_bank", {}).get("scalability_skeptic", [])
-        fallback_q = "What happens at 100x traffic? What breaks first: the database or the cache?"
+        fallback_q = "Under 100x traffic, what breaks first: the database or the cache?"
         turn_idx = max(0, st.speakingTurns.get("skeptic", 1) - 1)
-        specialist_text = q_bank[turn_idx % len(q_bank)] if q_bank else fallback_q
+        intent_draft = q_bank[turn_idx % len(q_bank)] if q_bank else fallback_q
+
+    requires_floor = "?" in intent_draft or bool(IMPERATIVE_HANDBACK_RE.search(intent_draft))
+    specialist_text, skep_meta = panel_renderer.render_speaker(
+        speaker="skeptic",
+        state=st,
+        user_message=msg,
+        problem_data=prob,
+        intent_draft=intent_draft,
+        active_skill=active_skill,
+        require_floor_return=requires_floor,
+    )
 
     st.messages.append(ChatMessage(role="assistant", sender="skeptic", content=specialist_text))
     gstate.response_text = specialist_text
+    gstate.meta = {**gstate.meta, **skep_meta}
     gstate.state = st
     return gstate
 
@@ -668,9 +745,31 @@ def hiring_manager_speaker_node(gstate: InterviewGraphState) -> InterviewGraphSt
 
 
 def moderator_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
-    """Moderator direct speaker node (e.g. stage transition or meta redirect)."""
-    text = gstate.transition_text or "Acknowledged."
+    """Moderator direct speaker node (e.g. stage transition, timeboxing, or meta redirect)."""
+    st = gstate.state
+    if gstate.transition_text:
+        text = gstate.transition_text
+    else:
+        text, mod_meta = panel_renderer.render_speaker(
+            speaker="moderator",
+            state=st,
+            user_message=gstate.user_message,
+            problem_data=gstate.problem_data,
+            intent_draft="Walk me through your end-to-end component flow from client to storage?",
+            active_skill=st.route.get("moderator_skill"),
+            require_floor_return=True,
+            extra_vars={
+                "next_speaker": "moderator",
+                "moderator_skill": str(st.route.get("moderator_skill") or "handoff"),
+                "routing_reason": str(st.route.get("reason") or "High-level sketch guidance"),
+            },
+        )
+        gstate.meta = {**gstate.meta, **mod_meta}
+        st.messages.append(ChatMessage(role="assistant", sender="moderator", content=text))
+    if "moderator_meta" in gstate.meta:
+        gstate.meta = {**gstate.meta, **gstate.meta["moderator_meta"]}
     gstate.response_text = text
+    gstate.state = st
     return gstate
 
 

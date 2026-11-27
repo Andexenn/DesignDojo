@@ -151,7 +151,15 @@ class OutputGuard:
                     violations.append(f"c1_fabricated_spec:{tok}")
                     break
 
-        # 6. C1: No panel-derived QPS/RPS arithmetic in CLARIFYING unless present in bank/candidate
+        # 6. C1: Data Architect never writes SQL DDL / JSON schema on candidate's behalf
+        if speaker == "architect" and re.search(
+            r"\b(?:create\s+table|foreign\s+key\s*\()",
+            text,
+            re.IGNORECASE,
+        ):
+            violations.append("c1_architect_wrote_schema")
+
+        # 7. C1: No panel-derived QPS/RPS arithmetic in CLARIFYING unless present in bank/candidate
         if stage == "CLARIFYING" and speaker == "analyst":
             bank_answer_str = str((bank_data or {}).get("answer") or "").lower()
             user_lower = user_message.lower()
@@ -177,6 +185,7 @@ class OutputGuard:
         speaker: AgentId,
         active_skill: str | None,
         bank_data: dict[str, Any] | None,
+        fallback_text: str | None = None,
     ) -> str:
         """Builds a deterministic contract-compliant fallback utterance on guard failure."""
         if active_skill == "answer_from_bank" and bank_data and bank_data.get("answer"):
@@ -190,6 +199,9 @@ class OutputGuard:
                 "Not in the brief. If that parameter matters for your design, "
                 "state your assumption and your basis — what are you assuming?"
             )
+
+        if fallback_text and fallback_text.strip():
+            return fallback_text.strip()
 
         if active_skill:
             skill_obj = skill_registry.get_skill(speaker, active_skill)
@@ -213,6 +225,7 @@ class OutputGuard:
         active_skill: str | None = None,
         bank_data: dict[str, Any] | None = None,
         require_floor_return: bool = True,
+        fallback_text: str | None = None,
     ) -> OutputGuardResult:
         """Validates rendered LLM output and replaces with safe fallback on contract violation."""
         if not settings.output_guard_enabled:
@@ -248,6 +261,7 @@ class OutputGuard:
             speaker=speaker,
             active_skill=active_skill,
             bank_data=bank_data,
+            fallback_text=fallback_text,
         )
         return OutputGuardResult(
             text=fallback,
