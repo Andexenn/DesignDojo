@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 
 import yaml
+from validate_bank_entry import validate_bank_entry
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -53,66 +54,15 @@ def validate_problems():
             errors.append(f"Failed to parse JSON {p_path.name}: {e}")
             continue
 
-        req_fields = [
-            "id",
-            "title",
-            "belt",
-            "difficulty",
-            "prompt",
-            "seed_requirements",
-            "scale_facts",
-            "expected_components",
-            "common_pitfalls",
-            "question_bank",
-        ]
-        for rf in req_fields:
-            if rf not in data:
-                errors.append(f"Problem {p_path.name} is missing required field: '{rf}'")
-
-        if data.get("belt") not in VALID_BELTS:
-            belt_err = (
-                f"Problem {p_path.name} has invalid belt '{data.get('belt')}'. "
-                f"Expected one of {VALID_BELTS}"
-            )
-            errors.append(belt_err)
-
-        belt_range = data.get("belt_range")
-        if not isinstance(belt_range, dict):
-            errors.append(f"Problem {p_path.name} is missing structural 'belt_range'")
-        else:
-            if belt_range.get("floor") not in VALID_BELTS:
-                errors.append(f"Problem {p_path.name} has invalid belt_range.floor")
-            if belt_range.get("ceiling") not in VALID_BELTS:
-                errors.append(f"Problem {p_path.name} has invalid belt_range.ceiling")
-
         packaged_copy = PACKAGED_PROBLEMS_DIR / p_path.name
-        if not packaged_copy.exists():
-            errors.append(f"Missing packaged copy of {p_path.name} in {PACKAGED_PROBLEMS_DIR}")
-        elif packaged_copy.read_bytes() != p_path.read_bytes():
-            errors.append(
-                f"Packaged copy {packaged_copy} is out of sync with {p_path}"
+        errors.extend(
+            validate_bank_entry(
+                data,
+                entry_name=p_path.name,
+                source_path=p_path,
+                packaged_path=packaged_copy,
             )
-
-        q_bank = data.get("question_bank", {})
-        if not isinstance(q_bank, dict):
-            errors.append(f"Problem {p_path.name} question_bank must be a dictionary")
-        else:
-            has_clarification_bank = (
-                "clarification_bank" in data
-                and isinstance(data["clarification_bank"], list)
-                and len(data["clarification_bank"]) > 0
-            )
-            required_roles = ["data_architect", "scalability_skeptic"]
-            if not has_clarification_bank:
-                required_roles.append("requirements_analyst")
-
-            for role in required_roles:
-                if role not in q_bank or len(q_bank[role]) == 0:
-                    q_err = (
-                        f"Problem {p_path.name} question_bank is missing or has empty "
-                        f"questions for role '{role}'"
-                    )
-                    errors.append(q_err)
+        )
 
         problems[data.get("id", p_path.stem)] = data
 

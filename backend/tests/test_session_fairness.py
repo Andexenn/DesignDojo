@@ -67,10 +67,15 @@ def test_sampler_filters_briefs_by_belt_range_and_overlaps_cleanly():
     assert session_sampler.list_eligible_briefs("white") == ["url-shortener"]
 
     green_eligible = session_sampler.list_eligible_briefs("green")
-    assert set(green_eligible) == {"news-feed", "notification-service", "url-shortener"}
+    assert set(green_eligible) == {
+        "news-feed",
+        "notification-service",
+        "url-shortener",
+        "vietnam-toll-network",
+    }
 
     black_eligible = session_sampler.list_eligible_briefs("black")
-    assert black_eligible == ["news-feed"]
+    assert set(black_eligible) == {"news-feed", "vietnam-toll-network"}
 
     # Sampling green on URL shortener picks top-of-range parameters where canonical breaks
     url_green = session_sampler.sample_session(problem_id="url-shortener", target_belt="green")

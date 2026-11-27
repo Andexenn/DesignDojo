@@ -474,13 +474,13 @@ Authoring careful JSON is not enough — reliability must be enforced by **sessi
    - Remove redundant difficulty vocabularies (`belt`, `difficulty`), keeping only structural `belt_range` (`floor` / `ceiling`); store parameter **tuples** rather than hand-keying presets by belt label, and let the 7-term difficulty function compute the belt.
    - Separate architectural decisions (e.g. `"301 vs 302 redirect decision"`) out of `expected_components`.
 
-### 11.3 Action Items to Implement Later
-- [ ] **Permanent Registry CI Gate (`validate_bank_entry.py` -> `.github/workflows/ci.yml`):** Extend `scripts/validate_data.py` (or add `scripts/validate_bank_entry.py` into the `validate-data` CI job) so every problem entry — including future auto-ingested entries — must pass JSON syntax, `rubric` sum = `100`, derived-math re-derivation, single-source-of-truth check, enumerated-vs-counted equality, C9 countable-signal schema, and dual-copy sync (`data/problems/` == `backend/src/designdojo/data/problems/`) before freezing.
-- [ ] **Refactor `SessionSampler` + `url-shortener.json` / `notification-service.json` / `news-feed.json`:** Move to tuple-keyed configs + runtime math derivation at session-init, enumerate exact collision pairs, separate `hiring_manager` post-session signals, convert C9 anchors to countable signals, and explicitly tag entry-authored vs reference provenance in `reference_sources`.
-- [ ] **Author New Anti-Memorization Kata — Vietnam Electronic Toll Collection (`vietnam-toll-network`):**
+### 11.3 Action Items Implemented (§11 Priority 2)
+- [x] **Permanent Registry CI Gate (`scripts/validate_bank_entry.py` -> `scripts/validate_data.py` -> `.github/workflows/ci.yml`):** Automated JSON syntax, `rubric` sum = `100`, derived-math re-derivation (`derive_scale_metrics`), single-source-of-truth check (`resolve_frozen_bank`), enumerated-vs-counted equality (`consistency_collisions`), C9 countable-signal schema (`rubric_anchors` + `c9_signals` vs prose `coach_report_anchors`), retrospective `post_session_signals` separation, provenance separation, and dual-copy sync (`data/problems/` == `backend/src/designdojo/data/problems/`).
+- [x] **Refactor `SessionSampler` + `url-shortener.json` / `notification-service.json` / `news-feed.json`:** Moved to tuple-list `parameter_tuples` + pure-stdlib runtime math derivation (`bank_math.py`) at session-init, enumerated exact `consistency_collisions`, separated `post_session_signals` & `expected_decisions`, converted `rubric_anchors` to countable C9 signals, and tagged curation-time provenance in `reference_sources`.
+- [x] **Author New Anti-Memorization Kata — Vietnam Electronic Toll Collection (`vietnam-toll-network`):**
   - *Why:* Zero canonical prep-site chapter (resists textbook memorization); grounded in real-world VETC RFID non-stop tolling & Feb 2026 North-South expressway smart-tolling rollout (`identification: RFID` default; `OCR/ANPR` as challenge variant).
-  - *Derived-at-init math:* `(bridges, vehicles/day, fee_record_bytes)` in -> `10M vehicles/day = 115.7/sec` avg + peak factor -> per-gate load; `200B × 10M/day = 2GB/day (~730GB/year)` computed dynamically.
-  - *Enumerated collisions:* `C-1` (`"gate must never block"` vs synchronous third-party fee API at gate); `C-2` (`"retry on API timeout"` vs `"no double charge, ever"`).
-  - *Frozen SLA + computed belt:* Single verbatim third-party SLA config field resolved at session-init; belt computed from the difficulty function & pinned as frozen cases.
+  - *Derived-at-init math:* `(plazas, vehicles_per_day, record_bytes)` in -> `10M vehicles/day = 115.74/sec` avg + peak factor -> per-plaza load; `200B × 10M/day = 2.0GB/day (~730.0GB/year)` computed dynamically.
+  - *Enumerated collisions:* `C-1` (`"gantry must never block"` vs synchronous third-party fee API at gate); `C-2` (`"retry on timeout"` vs `"no double charge, ever"`); `C-3` (`"closed-loop entry/exit pricing"` vs `"provincial WAN fiber cuts"`).
+  - *Frozen SLA + computed belt:* Single verbatim third-party SLA config field resolved at session-init; calibrated tuples computed via `compute_difficulty_score()`.
 
 
