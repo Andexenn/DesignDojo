@@ -280,3 +280,183 @@ class RequirementsExtractorWorker:
         ):
             return "probe_stability", "Earlier single-region vs now multi-region"
         return None, None
+
+    def check_consistency_collision(
+        self,
+        user_message: str,
+        state: InterviewState,
+        problem_data: dict[str, Any] | None = None,
+    ) -> tuple[str | None, dict[str, Any] | None]:
+        """Detects cross-REQ architectural contradictions for `probe_consistency` (Architect)."""
+        lower = user_message.lower()
+        reqs_text = " ".join(
+            state.requirements.functional
+            + state.requirements.nonFunctional
+            + state.requirements.scaleEstimates
+        ).lower()
+        user_history = " ".join(m.content.lower() for m in state.messages if m.role == "user")
+        context = f"{reqs_text} {user_history}"
+
+        # Pair 1: Sub-10ms latency requirement vs cross-region synchronous / quorum writes
+        has_tight_latency = any(
+            t in f"{lower} {context}"
+            for t in ("sub-5ms", "sub-10ms", "< 5ms", "<5ms", "< 10ms", "<10ms")
+        )
+        has_sync_geo = any(
+            t in lower
+            for t in (
+                "synchronous cross-region",
+                "cross-region synchronous",
+                "multi-master synchronous",
+                "synchronous global replication",
+            )
+        )
+        if has_tight_latency and has_sync_geo:
+            return "probe_consistency", {
+                "req_a": "sub-10ms latency SLA",
+                "req_b": "cross-region synchronous replication",
+                "tension": "speed-of-light cross-region RTT prevents sub-10ms synchronous commits",
+            }
+
+        # Pair 2: 301 permanent browser caching vs click-count analytics
+        wants_analytics = "click tracking" in reqs_text or "analytics" in f"{lower} {reqs_text}"
+        if "301" in lower and "302" not in lower and wants_analytics and (
+            "analytics" in lower or "click" in lower or "cache" in lower
+        ):
+            return "probe_consistency", {
+                "req_a": "HTTP 301 browser-cached permanent redirects",
+                "req_b": "server-side click analytics",
+                "tension": "browsers cache 301 redirects locally and bypass your backend servers",
+            }
+
+        # Pair 3: Synchronous third-party send in request handler vs tight delivery latency SLA
+        if state.problem == "notification-service" and (
+            "synchronous" in lower
+            and ("twilio" in lower or "fcm" in lower or "third-party" in lower)
+        ):
+            return "probe_consistency", {
+                "req_a": "<30s real-time push budget",
+                "req_b": "synchronous third-party provider calls in API handler",
+                "tension": "downstream throttling stalls or drops API request threads",
+            }
+
+        return None, None
+
+    def check_basis_reconciliation(
+        self,
+        user_message: str,
+        state: InterviewState,
+        problem_data: dict[str, Any] | None = None,
+    ) -> tuple[str | None, dict[str, Any] | None]:
+        """Detects candidate_assumption vs bank_verbatim SLA conflicts."""
+        lower = user_message.lower()
+        overrides = (state.session_params or {}).get("clarification_overrides", {}) or {}
+        seed_consistency = ""
+        if "consistency" not in overrides and problem_data:
+            seed_consistency = str(
+                (problem_data.get("seed_requirements") or {}).get("consistency", "")
+            )
+        reqs_text = " ".join(
+            state.requirements.nonFunctional
+            + state.requirements.scaleEstimates
+            + ([seed_consistency] if seed_consistency else [])
+        ).lower()
+        bank_text = f"{reqs_text} {' '.join(str(v) for v in overrides.values()).lower()}"
+
+        demands_strict_reads = any(
+            t in bank_text
+            for t in ("zero stale", "read-your-writes", "immediately", "strong consistency")
+        )
+        assumes_eventual = any(
+            t in lower
+            for t in (
+                "eventual consistency",
+                "eventually consistent",
+                "async replication lag",
+                "asynchronously replicate",
+            )
+        )
+        proposes_sync_fix = any(
+            t in lower
+            for t in (
+                "strongly consistent",
+                "consistent read",
+                "quorum",
+                "write-through",
+                "sync write",
+                "primary read",
+                "leader read",
+            )
+        )
+        if demands_strict_reads and assumes_eventual and not proposes_sync_fix:
+            return "basis_reconciliation", {
+                "candidate_basis": (
+                    "eventual consistency / async replication [candidate_assumption]"
+                ),
+                "bank_sla": "immediate read-your-writes / zero stale reads [bank_verbatim]",
+            }
+
+        return None, None
+
+    def check_completeness_gap(
+        self,
+        user_message: str,
+        state: InterviewState,
+        problem_data: dict[str, Any] | None = None,
+    ) -> tuple[str | None, dict[str, Any] | None]:
+        """Identifies top uncovered structural category for `probe_completeness` (Architect)."""
+        if state.stage not in ("HIGH_LEVEL", "DEEP_DIVE") or not problem_data:
+            return None, None
+
+        categories = (
+            problem_data.get("structural_metadata", {}).get("completeness_categories") or []
+        )
+        if not categories:
+            return None, None
+
+        covered_text = " ".join(
+            [user_message.lower(), state.whiteboard.lower()]
+            + [c.lower() for c in state.componentsMentioned]
+            + [k.lower() for k, v in state.coverage.items() if v.covered]
+        )
+
+        category_cues: dict[str, tuple[str, ...]] = {
+            "scale_and_read_write_ratio": ("scale", "qps", "read", "write"),
+            "retention_and_ttl": ("retention", "ttl", "expir", "10 year"),
+            "collision_and_key_generation": (
+                "base62",
+                "key generation",
+                "kgs",
+                "collision",
+                "hash",
+            ),
+            "redirect_301_vs_302_analytics": ("301", "302", "redirect", "analytics"),
+            "hot_key_caching": ("redis", "cache", "memcached", "hot key", "cdn"),
+            "async_trigger_vs_delivery_split": ("queue", "kafka", "sqs", "async"),
+            "channel_isolation_and_rate_limits": ("rate limit", "channel", "priority", "twilio"),
+            "at_least_once_idempotency_dedupe": ("idempoten", "dedup", "at-least-once"),
+            "retry_backoff_jitter_and_dlq": ("retry", "backoff", "jitter", "dlq", "dead-letter"),
+            "hot_campaign_partitioning": ("partition", "shard", "campaign"),
+            "preferences_and_compliance": ("preference", "opt-out", "unsubscribe", "quiet hours"),
+            "push_vs_pull_hybrid_boundary": ("fan-out", "fanout", "hybrid", "push", "pull"),
+            "celebrity_hot_key_fanout": ("celebrity", "follower", "hot key"),
+            "read_your_writes_vs_eventual_consistency": (
+                "read-your-writes",
+                "eventual",
+                "consisten",
+            ),
+            "feed_cache_bounds_lru_truncation": ("lru", "evict", "truncat", "bound"),
+            "ranking_scope_control": ("ranking", "chronological", "scope"),
+            "cache_miss_storm_and_failover": ("cold cache", "miss storm", "failover", "stampede"),
+        }
+
+        for cat in categories:
+            cues = category_cues.get(cat, tuple(cat.split("_")))
+            if not any(cue in covered_text for cue in cues):
+                readable = cat.replace("_", " ")
+                return "probe_completeness", {
+                    "category": cat,
+                    "readable": readable,
+                }
+
+        return None, None

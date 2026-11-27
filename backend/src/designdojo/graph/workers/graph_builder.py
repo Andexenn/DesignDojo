@@ -5,6 +5,8 @@ import re
 from designdojo.constants.architecture import COMPONENT_CATEGORIES, KNOWN_WHITEBOARD_COMPONENTS
 from designdojo.models.state import GraphEdge, GraphNode, InterviewState, WhiteboardGraph
 
+ARROW_NORMALIZE_RE = re.compile(r"\s*(?:-+>|=>)\s*")
+
 
 class GraphBuilderWorker:
     """Silent worker node that builds structured graph nodes and edges for React Flow."""
@@ -14,43 +16,51 @@ class GraphBuilderWorker:
         if not text_to_parse.strip():
             return state
 
-        # 1. Parse whiteboard syntax: "A -> B -> C"
-        if "->" in state.whiteboard:
+        # 1. Parse whiteboard arrow topology line-by-line: "A -> B -> C"
+        if ARROW_NORMALIZE_RE.search(state.whiteboard):
             self._parse_arrow_syntax(state.whiteboard, state)
 
-        # 2. Extract mentioned components into state.componentsMentioned and nodes
+        # 2. Extract mentioned components into state.componentsMentioned
         self._extract_components(text_to_parse, state)
 
         return state
 
-    def _parse_arrow_syntax(self, whiteboard_text: str, state: InterviewState) -> None:
-        parts = [p.strip() for p in whiteboard_text.split("->") if p.strip()]
-        if len(parts) < 2:
-            return
+    @staticmethod
+    def _slugify_node(label: str) -> str:
+        return re.sub(r"[^a-zA-Z0-9_]", "_", label.lower()).strip("_") or "node"
 
+    def _parse_arrow_syntax(self, whiteboard_text: str, state: InterviewState) -> None:
         existing_node_ids = {n.id for n in state.whiteboardGraph.nodes}
         nodes: list[GraphNode] = list(state.whiteboardGraph.nodes)
         edges: list[GraphEdge] = list(state.whiteboardGraph.edges)
 
-        for i, part in enumerate(parts):
-            node_id = re.sub(r"[^a-zA-Z0-9_]", "_", part.lower())
-            if node_id not in existing_node_ids:
-                category = self._classify_category(part)
-                nodes.append(GraphNode(id=node_id, label=part, category=category))
-                existing_node_ids.add(node_id)
+        for raw_line in whiteboard_text.splitlines():
+            if not ARROW_NORMALIZE_RE.search(raw_line):
+                continue
+            normalized = ARROW_NORMALIZE_RE.sub(" -> ", raw_line)
+            parts = [p.strip() for p in normalized.split("->") if p.strip()]
+            if len(parts) < 2:
+                continue
 
-            if i > 0:
-                prev_id = re.sub(r"[^a-zA-Z0-9_]", "_", parts[i - 1].lower())
-                edge_exists = any(e.source == prev_id and e.target == node_id for e in edges)
-                if not edge_exists:
-                    edges.append(GraphEdge(source=prev_id, target=node_id))
+            for i, part in enumerate(parts):
+                node_id = self._slugify_node(part)
+                if node_id not in existing_node_ids:
+                    category = self._classify_category(part)
+                    nodes.append(GraphNode(id=node_id, label=part, category=category))
+                    existing_node_ids.add(node_id)
+
+                if i > 0:
+                    prev_id = self._slugify_node(parts[i - 1])
+                    if not any(e.source == prev_id and e.target == node_id for e in edges):
+                        edges.append(GraphEdge(source=prev_id, target=node_id))
 
         state.whiteboardGraph = WhiteboardGraph(nodes=nodes, edges=edges)
 
     def _extract_components(self, text: str, state: InterviewState) -> None:
         lower = text.lower()
         for comp in KNOWN_WHITEBOARD_COMPONENTS:
-            if comp.lower() in lower and comp not in state.componentsMentioned:
+            pattern = rf"\b{re.escape(comp.lower())}\b"
+            if re.search(pattern, lower) and comp not in state.componentsMentioned:
                 state.componentsMentioned.append(comp)
 
     def _classify_category(self, label: str) -> str:

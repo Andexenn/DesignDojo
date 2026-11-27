@@ -3,11 +3,73 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from designdojo.constants.architecture import SECONDS_PER_DAY, SECONDS_PER_MONTH
 from designdojo.models.state import InterviewState
+
+UNIT_MULTIPLIERS: dict[str, float] = {
+    "k": 1_000.0,
+    "thousand": 1_000.0,
+    "m": 1_000_000.0,
+    "million": 1_000_000.0,
+    "b": 1_000_000_000.0,
+    "billion": 1_000_000_000.0,
+}
+
+VOLUME_RE = re.compile(
+    r"(\d[\d,.]*)\s*(k|m|b|thousand|million|billion)?\s*"
+    r"(?:(?:new|active|total|daily|monthly|shortened)\s+)*"
+    r"(?:urls?|links?|posts?|notifications?|requests?|events?|messages?|dau)\s*"
+    r"(?:/|\s+(?:per|a)\s+)?(mo|month|day|daily|sec|second)?",
+    re.IGNORECASE,
+)
+QPS_CLAIM_RE = re.compile(
+    r"\b(\d[\d,.]*)\s*(k|m|thousand|million)?\s*"
+    r"(?:writes?|reads?|requests?|qps|rps|tps)(?:\s*(?:/|(?:per|a)\s+)(?:sec|second))?\b",
+    re.IGNORECASE,
+)
+DAU_CLAIM_RE = re.compile(
+    r"\b(\d[\d,.]*)\s*(k|m|b|thousand|million|billion)?\s*(?:dau|daily active users?)\b",
+    re.IGNORECASE,
+)
+
+
+def _scaled_number(num_str: str, unit_str: str | None) -> float:
+    base = float(num_str.replace(",", ""))
+    mult = UNIT_MULTIPLIERS.get((unit_str or "").lower(), 1.0)
+    return base * mult
+
+
+def _infer_baseline_writes_per_sec(state: InterviewState) -> tuple[float | None, str]:
+    """Derives expected writes/sec baseline from frozen `session_params` or banked scale."""
+    overrides = (state.session_params or {}).get("clarification_overrides", {}) or {}
+    sources: list[str] = []
+    if overrides.get("scale"):
+        sources.append(str(overrides["scale"]))
+    if state.requirements.scaleEstimates:
+        sources.extend(state.requirements.scaleEstimates)
+
+    combined = " ".join(sources)
+    if not combined.strip():
+        return None, ""
+
+    for m in VOLUME_RE.finditer(combined):
+        raw = m.group(0).strip()
+        val = _scaled_number(m.group(1), m.group(2))
+        period = (m.group(3) or "").lower()
+        if period in ("mo", "month") or "month" in combined.lower():
+            wps = val / SECONDS_PER_MONTH
+            return wps, f"{raw} (~{max(0.01, round(wps, 1)):g} writes/sec)"
+        if period in ("day", "daily") or "day" in combined.lower() or "dau" in raw.lower():
+            wps = val / SECONDS_PER_DAY
+            return wps, f"{raw} (~{max(0.01, round(wps, 1)):g} ops/sec)"
+        if period in ("sec", "second"):
+            return val, raw
+
+    return None, ""
 
 
 class FactCheckerWorker:
-    """Silent worker node that checks candidate claims against canon facts (EDGE-001)."""
+    """Silent worker node that checks candidate claims against canon facts (EDGE-001, EDGE-004)."""
 
     def process(self, state: InterviewState, user_message: str) -> InterviewState:
         lower = user_message.lower()
@@ -41,9 +103,11 @@ class FactCheckerWorker:
         """Detects bare magnitude/scale assertions lacking technical basis (assumed_basis_tick)."""
         lower = user_message.lower().strip()
 
-        # Find scale assertion patterns
         bare_scale_pats = [
-            r"\b(\d+[\d,.]*\s*(?:[kmb]|thousand|million|billion)?\s*(?:writes?|reads?|requests?|qps|rps|tps)(?:\s*(?:/|(?:per|a)\s+)(?:sec|second))?)\b",
+            (
+                r"\b(\d+[\d,.]*\s*(?:[kmb]|thousand|million|billion)?\s*"
+                r"(?:writes?|reads?|requests?|qps|rps|tps)(?:\s*(?:/|(?:per|a)\s+)(?:sec|second))?)\b"
+            ),
             r"\b(\d+[\d,.]*\s*(?:tb|gb|pb)\s*(?:storage|data|year|month)?)\b",
         ]
 
@@ -51,15 +115,12 @@ class FactCheckerWorker:
         for pat in bare_scale_pats:
             m = re.search(pat, lower)
             if m:
-                # Exclude standard canonical examples if candidate already derived them
-                candidate_claim = m.group(1).strip()
-                found_claim = candidate_claim
+                found_claim = m.group(1).strip()
                 break
 
         if not found_claim:
             return None, None
 
-        # Check if derivation/basis is provided in turn
         basis_indicators = [
             "derived",
             "derive",
@@ -67,14 +128,21 @@ class FactCheckerWorker:
             "from the brief",
             "stated in",
             "100m",
+            "100k",
+            "10m",
+            "500m",
             "divided by",
             "2.6 million",
             "2.6m",
+            "2.592",
+            "86,400",
+            "86400",
             "roughly",
             "because",
             "assuming 10:1",
             "read to write",
             "per month",
+            "per day",
         ]
         has_basis = any(ind in lower for ind in basis_indicators)
 
@@ -90,25 +158,49 @@ class FactCheckerWorker:
         user_message: str,
         state: InterviewState,
     ) -> tuple[str | None, dict[str, Any] | None]:
-        """Detects implausible ratios across turns against stated numbers (magnitude_probe)."""
+        """Detects implausible scale ratios against session baseline or intra-turn DAU math."""
         lower = user_message.lower()
 
-        # Flag 4k / 20k / 40k writes/sec when earlier numbers were ~40 writes/sec (100x mismatch)
-        mismatch_pats = [
-            r"\b(?:4,?000|20,?000|40,?000)\s*(?:writes?|qps|rps)\b",
-            r"\b(?:40|100)\s*tb\b",
-        ]
+        # 1. Intra-turn DAU vs QPS sanity check (EDGE-004: e.g. 500M DAU with 10 QPS)
+        dau_match = DAU_CLAIM_RE.search(lower)
+        qps_match = QPS_CLAIM_RE.search(lower)
+        if dau_match and qps_match:
+            dau_val = _scaled_number(dau_match.group(1), dau_match.group(2))
+            qps_val = _scaled_number(qps_match.group(1), qps_match.group(2))
+            # Even 1 request per user per day implies dau_val / 86,400 QPS
+            min_expected_qps = dau_val / SECONDS_PER_DAY
+            if min_expected_qps >= 100 and qps_val < (min_expected_qps / 10.0):
+                return "magnitude_probe", {
+                    "earlier": (
+                        f"{dau_match.group(0).strip()} "
+                        f"(~{int(round(min_expected_qps)):,}+ QPS at 1 req/day)"
+                    ),
+                    "current": qps_match.group(0).strip(),
+                }
 
-        for pat in mismatch_pats:
-            m = re.search(pat, lower)
-            if m:
-                claim = m.group(0)
-                # Check if state already has 100M/month or 40 writes/sec
-                scale_est = " ".join(state.requirements.scaleEstimates).lower()
-                if "100m" in scale_est or "40" in scale_est or "10:1" in scale_est:
-                    return "magnitude_probe", {
-                        "earlier": "100M URLs/mo (~40 writes/sec)",
-                        "current": claim,
-                    }
+        # 2. Dynamic session-baseline check (uses session_params preset OR banked estimates)
+        baseline_wps, baseline_label = _infer_baseline_writes_per_sec(state)
+        if baseline_wps and baseline_wps > 0 and qps_match:
+            claimed_qps = _scaled_number(qps_match.group(1), qps_match.group(2))
+            # For reads/sec allow a generous 10x-20x multiplier before flagging extreme 100x skew;
+            # >= 50x above base w/s or <= 0.02x below base w/s triggers reconciliation.
+            ratio = claimed_qps / baseline_wps
+            is_read_claim = "read" in qps_match.group(0).lower()
+            upper_bound = 250.0 if is_read_claim else 50.0
+            if ratio >= upper_bound or (ratio <= 0.02 and claimed_qps > 0):
+                return "magnitude_probe", {
+                    "earlier": baseline_label,
+                    "current": qps_match.group(0).strip(),
+                }
+
+        # 3. Storage magnitude outlier guard on ~600GB/year scale
+        storage_match = re.search(r"\b(?:40|100)\s*tb\b", lower)
+        if storage_match:
+            scale_est = " ".join(state.requirements.scaleEstimates).lower()
+            if "100m" in scale_est or "40" in scale_est or "10:1" in scale_est:
+                return "magnitude_probe", {
+                    "earlier": baseline_label or "100M URLs/mo (~600GB/yr)",
+                    "current": storage_match.group(0),
+                }
 
         return None, None

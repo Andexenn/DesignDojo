@@ -60,14 +60,22 @@ KNOWN_WHITEBOARD_COMPONENTS: tuple[str, ...] = (
     "Load Balancer",
     "API Gateway",
     "Redis",
+    "Memcached",
+    "CDN",
+    "DNS",
     "Postgres",
     "MySQL",
     "Cassandra",
     "DynamoDB",
     "Kafka",
+    "SQS",
     "S3",
+    "Elasticsearch",
     "Key Generation Service",
     "Rate Limiter",
+    "DLQ",
+    "APNs",
+    "FCM",
 )
 
 # Technical topics tracked in DEEP_DIVE coverage

@@ -1,8 +1,13 @@
 from __future__ import annotations
 
+import re
+
 from designdojo.constants.extraction import RUBRIC_CLUES, UNARTICULATED_MARKERS
 from designdojo.models.state import EvidenceItem, InterviewState
 from designdojo.tools.hiring_tools import verify_quote
+
+# Split sentences without slicing through decimals like 99.99% or ~3.5T
+SENTENCE_SPLIT_RE = re.compile(r"(?<!\d)\.(?!\d)\s*|\n+")
 
 
 class EvidenceRecorderWorker:
@@ -24,16 +29,15 @@ class EvidenceRecorderWorker:
         for rubric, keywords in self.RUBRIC_CLUES:
             for kw in keywords:
                 if kw in lower:
-                    # Extract sentence or snippet containing keyword
-                    snippet = self._extract_snippet(user_message, kw)
+                    # Extract sentence or snippet containing keyword, trimmed cleanly to 90 chars
+                    snippet = self._extract_snippet(user_message, kw)[:90].strip()
                     if snippet and verify_quote(snippet, state.messages):
-                        # Avoid duplicates
                         existing_quotes = [e.quote.lower() for e in state.scorecardDraft.evidence]
                         if snippet.lower() not in existing_quotes:
                             state.scorecardDraft.evidence.append(
                                 EvidenceItem(
                                     rubric=rubric,
-                                    quote=snippet[:90],
+                                    quote=snippet,
                                     turn=current_turn,
                                 )
                             )
@@ -41,8 +45,8 @@ class EvidenceRecorderWorker:
         return state
 
     def _extract_snippet(self, full_text: str, keyword: str) -> str:
-        sentences = full_text.split(".")
+        sentences = [s.strip() for s in SENTENCE_SPLIT_RE.split(full_text) if s.strip()]
         for s in sentences:
             if keyword in s.lower():
-                return s.strip()
+                return s
         return full_text[:90].strip()
