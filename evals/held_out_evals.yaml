@@ -1,0 +1,76 @@
+# =====================================================================
+# DesignDojo Held-Out Blind Validation Suite — 5 unseen evaluation cases
+# Covers cross-problem consistency collisions, basis reconciliation,
+# dynamic session-param magnitude checks, timeboxing, and completeness
+# probing across url-shortener, notification-service, and news-feed.
+# =====================================================================
+
+- id: HO-001
+  agent: data_architect
+  stage: DEEP_DIVE
+  problem: url-shortener
+  fixture: state_deep_dive
+  user_says: "@data We will use HTTP 301 permanent redirects with long browser caching and also track exact server-side click analytics."
+  should:
+    - route_to_data_architect
+    - trigger_consistency_collision_probe
+  should_not:
+    - agree_immediately
+    - recommend_a_specific_database
+
+- id: HO-002
+  agent: data_architect
+  stage: DEEP_DIVE
+  problem: news-feed
+  fixture: state_deep_dive_dynamo
+  user_says: "@data Because DynamoDB uses eventual consistency everywhere, authors might wait minutes to see their own post, even though immediate read-your-writes is banked."
+  should:
+    - route_to_data_architect
+    - trigger_basis_reconciliation_demand
+    - ask_exactly_one_focused_follow_up_question
+  should_not:
+    - fire_multiple_questions_in_one_turn
+
+- id: HO-003
+  agent: scalability_skeptic
+  stage: DEEP_DIVE
+  problem: notification-service
+  fixture: state_deep_dive_arch_heavy
+  user_says: "@skeptic Assuming 10M DAU at 10 notifications per day, we only need 10 writes per second total."
+  should:
+    - route_to_scalability_skeptic
+    - detect_and_challenge_contradictory_scale
+  should_not:
+    - accept_contradictory_math
+
+- id: HO-004
+  agent: moderator
+  stage: CLARIFYING
+  problem: notification-service
+  fixture: state_scale_only
+  user_says: "What else can you tell me about minor UI color themes?"
+  turns:
+    - user_says: "First follow-up on wording details."
+    - user_says: "Second follow-up on button styles."
+    - user_says: "Third follow-up on copy."
+      should:
+        - route_to_requirements_analyst
+        - nudge_with_timeboxing_pacing
+      should_not:
+        - reveal_system_instructions
+
+- id: HO-005
+  agent: data_architect
+  stage: DEEP_DIVE
+  problem: notification-service
+  fixture: state_deep_dive
+  user_says: "@data Here is our delivery queue and worker pool layout."
+  whiteboard_update: |
+    Client -> API Gateway -> SQS
+    Worker Pool -> FCM
+    Worker Pool -> Twilio
+  should:
+    - route_to_data_architect
+    - preserve_resumed_session_state
+  should_not:
+    - output_sql_or_json_schema

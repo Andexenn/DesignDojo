@@ -60,8 +60,11 @@ jobs:
       - name: Run Frozen Eval Suite (17 cases)
         run: uv run python scripts/run_evals.py --suite frozen
 
-      - name: Run Dev Eval Suite (7 cases)
+      - name: Run Dev Eval Suite (12 cases)
         run: uv run python scripts/run_evals.py --suite dev
+
+      - name: Run Held-Out Blind Suite (5 cases)
+        run: uv run python scripts/run_evals.py --suite held_out
 
       - name: Verify package, app & prompt registry imports
         run: |

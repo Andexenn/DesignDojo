@@ -21,6 +21,7 @@ FIXTURES_FILE = REPO_ROOT / "data" / "fixtures" / "states.json"
 DEV_FIXTURES_FILE = REPO_ROOT / "data" / "fixtures" / "dev_states.json"
 EVALS_FILE = REPO_ROOT / "evals" / "evals.yaml"
 DEV_EVALS_FILE = REPO_ROOT / "evals" / "dev_evals.yaml"
+HELD_OUT_EVALS_FILE = REPO_ROOT / "evals" / "held_out_evals.yaml"
 
 VALID_BELTS = {"white", "yellow", "green", "blue", "black"}
 PACKAGED_PROBLEMS_DIR = REPO_ROOT / "backend" / "src" / "designdojo" / "data" / "problems"
@@ -251,6 +252,13 @@ def main():
     dev_cases, errs = validate_eval_suite(DEV_EVALS_FILE, "Dev Scratch Suite", problems, fixtures)
     total_errors.extend(errs)
 
+    held_out_cases = []
+    if HELD_OUT_EVALS_FILE.exists():
+        held_out_cases, errs = validate_eval_suite(
+            HELD_OUT_EVALS_FILE, "Held-Out Blind Suite", problems, fixtures
+        )
+        total_errors.extend(errs)
+
     print("-" * 60)
     if total_errors:
         print(f"FAILED: Found {len(total_errors)} issue(s):")
@@ -261,7 +269,8 @@ def main():
         print("SUCCESS: All datasets, fixtures, and eval suites are consistent and valid!")
         summary = (
             f"Summary: {len(problems)} problems | {len(fixtures)} fixtures | "
-            f"{len(frozen_cases)} frozen cases | {len(dev_cases)} dev cases"
+            f"{len(frozen_cases)} frozen cases | {len(dev_cases)} dev cases | "
+            f"{len(held_out_cases)} held-out cases"
         )
         print(summary)
         print("=" * 60)

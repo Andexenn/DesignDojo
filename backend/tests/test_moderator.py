@@ -196,3 +196,30 @@ def test_mod_003_eval_utterance_advances_to_high_level(
     )
     assert decision.advance_stage is True
     assert decision.new_stage == "HIGH_LEVEL"
+
+
+def test_timeboxing_pacing_nudge(moderator: ModeratorNode, fixtures: dict[str, Any]):
+    """Timeboxing skill fires neutral pacing nudges when a stage lingers near budget."""
+    st_clar = InterviewState(problem="url-shortener", stage="CLARIFYING", turnCount=6)
+    dec_clar = moderator.decide(st_clar, "What minor color theme should buttons use?")
+    assert dec_clar.skill == "timeboxing"
+    assert dec_clar.meta_intent == "timeboxing"
+    assert dec_clar.transition_message is not None
+    assert len(dec_clar.transition_message.split()) <= 40
+
+    st_deep = InterviewState(
+        problem="url-shortener",
+        stage="DEEP_DIVE",
+        turnCount=16,
+        speakingTurns={
+            "moderator": 2,
+            "analyst": 3,
+            "architect": 5,
+            "skeptic": 6,
+            "hiring_manager": 0,
+        },
+    )
+    dec_deep = moderator.decide(st_deep, "Let's also check minor log formatting details.")
+    assert dec_deep.skill == "timeboxing"
+    assert dec_deep.transition_message is not None
+    assert len(dec_deep.transition_message.split()) <= 40
