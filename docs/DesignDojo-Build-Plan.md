@@ -450,3 +450,37 @@ Haiku otherwise.
 3. Monday Oct 26: Day 1 of the plan — ramp day, hello-world deploy, monorepo
    scaffold. Friday Oct 30 you will have a talking panel in your terminal.
 
+---
+
+## 11. Post-Week-6 Backlog — Problem Bank Data Quality Gates & Toll Kata Plan (Noted 2026-11-27)
+
+> **Status:** Backlog / Next-Phase Hardening (do later).  
+> Captures the problem-bank validation findings on `data/problems/url-shortener.json` (same rules apply to `notification-service.json`, `news-feed.json`, and future ingested problems) plus the next domain kata (**Vietnam Electronic Toll Collection / VETC**).
+
+### 11.1 The Four Data Reliability Invariants (Gates, Not Eye-Balling)
+Authoring careful JSON is not enough — reliability must be enforced by **session-init resolution** and **CI validation gates**:
+1. **One source of truth per fact:** Clarification answers resolve once at session-init; selected parameter tuples/presets **replace** bank answers rather than leaving conflicting defaults alongside overrides. A session has exactly one frozen verbatim answer per question (C1).
+2. **Derived over stored:** Any metric computable from the parameter tuple (write/read QPS, daily totals, monthly/annual storage growth, key space $62^7$, runway) is **computed at session-init**, never stored as static prose (`scale_facts`).
+3. **Enumerated over counted:** Every counter must point to explicit items — `num_consistency_collisions` must match the exact list of colliding `(REQ_A, REQ_B)` pairs so the Data Architect can fire `probe_consistency` deterministically; `breaking_parameters` must name what breaks and why.
+4. **Provenance separation:** External `reference_sources` exist strictly as **curation-time provenance** and are never quoted in live dialogue (in-session provenance is exclusively `"from the brief"` / `bank_verbatim`). Where numbers are **entry-authored** rather than copied from a source (e.g. `100M URLs/mo` vs Hello Interview's `3M/mo`), label provenance explicitly so future maintainers do not accidentally "correct" intentional parameter subversion back to textbook defaults. (Note: TinyURL is Alex Xu Vol 1 **Ch. 8**, not "first case study".)
+
+### 11.2 Six Defect Classes to Fix Across Existing Problem Banks (`data/problems/*.json`)
+1. **Conflicting frozen scale answers (Contract-breaking C1 defect):** `seed_requirements.scale` + `clarification_bank` hold `100M/mo` while `white` preset overrides hold `100K/mo`. Fix by resolving a single frozen session bank at session-init (`SessionSampler`) and never exposing un-overridden conflicting defaults to `answer_from_bank`.
+2. **`scale_facts` stored as green-tier prose:** At `white` or `yellow` tiers, stored `100M/mo` math strings (e.g. `~40 writes/sec`, `50GB/mo`, `"decades"` vs derived `~2,935 years` key-space runway) are false for the session. Replace stored math prose with a deterministic session-init derivation calculator.
+3. **Count-only collisions (`num_consistency_collisions`):** Green claims `2` collisions without naming which two REQ pairs collide. Replace with enumerated collision pairs so `validate_bank_entry` can verify `len(collisions) == count` and `probe_consistency` fires deterministically.
+4. **Prose `rubric_anchors` (LLM-as-judge risk under C9):** Anchors currently use qualitative verbs (*"articulates"*, *"defends"*, *"coherently"*). Refactor in-session C9 grading anchors into **countable code signals** (e.g. turn-order boolean *"asked scale before naming storage"*, banked-REQ match *"stated 301-vs-302 with reason"*) and keep qualitative prose strictly for the Slot-2 post-session coaching report (`prompts/scorecard_narrative.md`).
+5. **Eval checklist items inside live `question_bank.hiring_manager`:** Move `"Did the candidate..."` retrospective checklist items out of `question_bank.hiring_manager` into post-session evaluation signals so the Hiring Manager never asks the candidate to self-grade during live dialogue.
+6. **Schema hygiene:**
+   - Remove redundant difficulty vocabularies (`belt`, `difficulty`), keeping only structural `belt_range` (`floor` / `ceiling`); store parameter **tuples** rather than hand-keying presets by belt label, and let the 7-term difficulty function compute the belt.
+   - Separate architectural decisions (e.g. `"301 vs 302 redirect decision"`) out of `expected_components`.
+
+### 11.3 Action Items to Implement Later
+- [ ] **Permanent Registry CI Gate (`validate_bank_entry.py` -> `.github/workflows/ci.yml`):** Extend `scripts/validate_data.py` (or add `scripts/validate_bank_entry.py` into the `validate-data` CI job) so every problem entry — including future auto-ingested entries — must pass JSON syntax, `rubric` sum = `100`, derived-math re-derivation, single-source-of-truth check, enumerated-vs-counted equality, C9 countable-signal schema, and dual-copy sync (`data/problems/` == `backend/src/designdojo/data/problems/`) before freezing.
+- [ ] **Refactor `SessionSampler` + `url-shortener.json` / `notification-service.json` / `news-feed.json`:** Move to tuple-keyed configs + runtime math derivation at session-init, enumerate exact collision pairs, separate `hiring_manager` post-session signals, convert C9 anchors to countable signals, and explicitly tag entry-authored vs reference provenance in `reference_sources`.
+- [ ] **Author New Anti-Memorization Kata — Vietnam Electronic Toll Collection (`vietnam-toll-network`):**
+  - *Why:* Zero canonical prep-site chapter (resists textbook memorization); grounded in real-world VETC RFID non-stop tolling & Feb 2026 North-South expressway smart-tolling rollout (`identification: RFID` default; `OCR/ANPR` as challenge variant).
+  - *Derived-at-init math:* `(bridges, vehicles/day, fee_record_bytes)` in -> `10M vehicles/day = 115.7/sec` avg + peak factor -> per-gate load; `200B × 10M/day = 2GB/day (~730GB/year)` computed dynamically.
+  - *Enumerated collisions:* `C-1` (`"gate must never block"` vs synchronous third-party fee API at gate); `C-2` (`"retry on API timeout"` vs `"no double charge, ever"`).
+  - *Frozen SLA + computed belt:* Single verbatim third-party SLA config field resolved at session-init; belt computed from the difficulty function & pinned as frozen cases.
+
+
