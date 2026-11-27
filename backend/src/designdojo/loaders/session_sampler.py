@@ -11,27 +11,13 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from designdojo.loaders.problem_loader import ProblemLoader
-from designdojo.tools.hiring_tools import BELT_ORDER, BELT_RANK
-
-DEFAULT_DIFFICULTY_WEIGHTS: dict[str, float] = {
-    "w1_collisions": 1.0,
-    "w2_completeness": 0.5,
-    "w3_assumed_ticks": 1.0,
-    "w4_arch_thresholds": 1.5,
-    "w5_stakeholders": 1.0,
-    "w6_dual_consistency": 1.0,
-    "w7_canonical_broken": 1.0,
-}
-
-# Thresholds calibrated so preset sessions reproduce [white..black] belt labels.
-BELT_SCORE_THRESHOLDS: tuple[tuple[str, float], ...] = (
-    ("black", 18.0),
-    ("blue", 13.5),
-    ("green", 9.0),
-    ("yellow", 5.0),
-    ("white", 0.0),
+from designdojo.constants.interview import (
+    BELT_ORDER,
+    BELT_RANK,
+    BELT_SCORE_THRESHOLDS,
+    DEFAULT_DIFFICULTY_WEIGHTS,
 )
+from designdojo.loaders.problem_loader import ProblemLoader
 
 
 @dataclass(frozen=True)
@@ -184,8 +170,18 @@ class SessionSampler:
                 eligible = ProblemLoader.list_problems()
             fresh = [p for p in eligible if p not in recent]
             pool = fresh or eligible
+
             # Bias toward problems whose ceiling sits closest to requested belt for progression
-            chosen_id = pool[0]
+            target_rank = BELT_RANK[effective_belt]
+
+            def _brief_rank_key(pid: str) -> tuple[int, int, str]:
+                p_meta = ProblemLoader.load_problem(pid)
+                p_floor, p_ceil = get_brief_belt_range(p_meta)
+                ceil_distance = abs(BELT_RANK[p_ceil] - target_rank)
+                range_span = BELT_RANK[p_ceil] - BELT_RANK[p_floor]
+                return (ceil_distance, range_span, pid)
+
+            chosen_id = min(pool, key=_brief_rank_key)
             pdata = ProblemLoader.load_problem(chosen_id)
             floor_b, ceil_b = get_brief_belt_range(pdata)
             effective_belt = clamp_belt_to_range(effective_belt, floor_b, ceil_b)

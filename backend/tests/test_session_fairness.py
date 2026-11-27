@@ -88,6 +88,21 @@ def test_sampler_filters_briefs_by_belt_range_and_overlaps_cleanly():
     assert black_session.target_belt == "black"
     assert black_session.difficulty_report.canonical_survives is False
 
+    # Sampling with problem_id=None biases toward the problem whose ceiling sits closest to target
+    green_auto = session_sampler.sample_session(problem_id=None, target_belt="green")
+    assert green_auto.problem_id == "url-shortener"  # ceiling green (distance 0)
+    assert green_auto.target_belt == "green"
+
+    blue_auto = session_sampler.sample_session(problem_id=None, target_belt="blue")
+    assert blue_auto.problem_id == "notification-service"  # ceiling blue (distance 0)
+    assert blue_auto.target_belt == "blue"
+
+    # Excluding recent problems advances cleanly to the next closest eligible brief
+    green_next = session_sampler.sample_session(
+        problem_id=None, target_belt="green", recent_problems=["url-shortener"]
+    )
+    assert green_next.problem_id == "notification-service"
+
 
 def test_sampler_clamps_explicit_problem_to_structural_ceiling():
     """Requesting black on url-shortener clamps to its structural green ceiling."""
