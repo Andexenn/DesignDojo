@@ -83,7 +83,8 @@ class PanelRenderer:
 
         system_prompt += (
             "\n\n### CODE-DECIDED INTENT ANCHOR\n"
-            "Preserve the exact engineering facts, numbers, and stance of this code intent:\n"
+            "Preserve the exact engineering facts, numbers, stance, key framing phrases, "
+            "and single-question count (strictly <= 1 '?') of this code intent:\n"
             f"{intent_draft}\n"
         )
         return system_prompt

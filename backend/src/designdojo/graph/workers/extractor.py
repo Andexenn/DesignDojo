@@ -121,10 +121,20 @@ class RequirementsExtractorWorker:
         if not is_question:
             return None, None
 
-        # 1. Check known in-bank topics (frozen session overrides take precedence)
-        c_bank = problem_data.get("clarification_bank", [])
-        seed = problem_data.get("seed_requirements", {})
+        # 1. Check known in-bank topics (prefer frozen session-init resolved bank; else overrides)
         overrides = (session_params or {}).get("clarification_overrides", {}) or {}
+        resolved_bank = (session_params or {}).get("resolved_clarification_bank")
+        resolved_seed = (session_params or {}).get("resolved_seed_requirements")
+        c_bank = (
+            resolved_bank
+            if isinstance(resolved_bank, list)
+            else problem_data.get("clarification_bank", [])
+        )
+        seed = (
+            resolved_seed
+            if isinstance(resolved_seed, dict)
+            else problem_data.get("seed_requirements", {})
+        )
 
         # Scale inquiry
         if any(
@@ -228,20 +238,63 @@ class RequirementsExtractorWorker:
                         "provenance": "bank_verbatim:clarification_bank:analytics",
                     }
 
-        # Latency SLA inquiry
-        if any(term in lower for term in ["latency", "sla", "response time", "p99"]):
+        # Latency / Third-party SLA inquiry
+        if any(
+            term in lower
+            for term in ["latency", "sla", "response time", "p99", "third-party", "wallet api"]
+        ):
+            if overrides.get("third_party_sla"):
+                return "answer_from_bank", {
+                    "field": "third_party_sla",
+                    "answer": overrides["third_party_sla"],
+                    "provenance": "bank_verbatim:session_params:third_party_sla",
+                }
             if overrides.get("latency"):
                 return "answer_from_bank", {
                     "field": "latency",
                     "answer": overrides["latency"],
                     "provenance": "bank_verbatim:session_params:latency",
                 }
+            for item in c_bank:
+                if "third_party_sla" in item.get("unlocks", []):
+                    return "answer_from_bank", {
+                        "field": "third_party_sla",
+                        "answer": item.get("answer"),
+                        "provenance": "bank_verbatim:clarification_bank:third_party_sla",
+                    }
             if "latency" in seed:
                 return "answer_from_bank", {
                     "field": "latency",
                     "answer": seed["latency"],
                     "provenance": "bank_verbatim:seed_requirements:latency",
                 }
+
+        # Domain-specific banked topics (toll identification, channels, delivery, billing, gates)
+        topic_cues: tuple[tuple[str, tuple[str, ...]], ...] = (
+            (
+                "identification",
+                ("rfid", "etag", "ocr", "anpr", "camera", "identify", "identification"),
+            ),
+            ("gate_policy", ("gate block", "barrier", "non-stop", "free-flow")),
+            ("retry_and_billing", ("double charge", "duplicate charge", "billing dispute")),
+            ("scope:channels", ("which channels", "push, email", "sms")),
+            ("delivery_guarantee", ("delivery guarantee", "at-least-once", "duplicate rate")),
+        )
+        for topic_key, cues in topic_cues:
+            if any(cue in lower for cue in cues):
+                if overrides.get(topic_key):
+                    return "answer_from_bank", {
+                        "field": topic_key,
+                        "answer": overrides[topic_key],
+                        "provenance": f"bank_verbatim:session_params:{topic_key}",
+                    }
+                for item in c_bank:
+                    if topic_key in item.get("unlocks", []):
+                        return "answer_from_bank", {
+                            "field": topic_key,
+                            "answer": item.get("answer"),
+                            "provenance": f"bank_verbatim:clarification_bank:{topic_key}",
+                        }
 
         # 2. Check for out-of-bank inquiries (DEV-008: parameters unstated in brief)
         if any(ind in lower for ind in OUT_OF_BANK_INDICATORS):
@@ -339,6 +392,40 @@ class RequirementsExtractorWorker:
                 "req_b": "synchronous third-party provider calls in API handler",
                 "tension": "downstream throttling stalls or drops API request threads",
             }
+
+        # Pair 4: Toll network enumerated collisions (sync gate API vs never-block; retry vs dedup)
+        if state.problem == "vietnam-toll-network":
+            session_collisions = (state.session_params or {}).get("consistency_collisions", [])
+            if ("synchronous" in lower or "sync" in lower) and (
+                "gate" in lower or "plaza" in lower or "wallet" in lower or "api" in lower
+            ):
+                if session_collisions:
+                    first = session_collisions[0]
+                    return "probe_consistency", {
+                        "req_a": first["req_a"],
+                        "req_b": first["req_b"],
+                        "tension": first["tension"],
+                    }
+                return "probe_consistency", {
+                    "req_a": "non-stop gantry can never block traffic (<100ms edge decision)",
+                    "req_b": "synchronous third-party wallet deduction at the gate",
+                    "tension": "third-party wallet tail latency physically backs up lanes",
+                }
+            if "retry" in lower and (
+                "timeout" in lower or "double charge" in lower or "wallet" in lower
+            ):
+                if len(session_collisions) >= 2:
+                    second = session_collisions[1]
+                    return "probe_consistency", {
+                        "req_a": second["req_a"],
+                        "req_b": second["req_b"],
+                        "tension": second["tension"],
+                    }
+                return "probe_consistency", {
+                    "req_a": "automatic retry on third-party wallet timeout",
+                    "req_b": "zero double-charge guarantee per passage event",
+                    "tension": "ambiguous wallet timeouts trigger duplicate debits without dedupe",
+                }
 
         return None, None
 

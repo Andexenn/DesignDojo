@@ -238,7 +238,12 @@ class RequirementsAnalystNode:
         )
         if is_scale_inquiry:
             overrides = updated_state.session_params.get("clarification_overrides", {})
-            c_bank = problem_data.get("clarification_bank", [])
+            resolved_bank = updated_state.session_params.get("resolved_clarification_bank")
+            c_bank = (
+                resolved_bank
+                if isinstance(resolved_bank, list)
+                else problem_data.get("clarification_bank", [])
+            )
             scale_ans = overrides.get("scale", "")
             if not scale_ans:
                 for item in c_bank:
@@ -246,15 +251,25 @@ class RequirementsAnalystNode:
                         scale_ans = item.get("answer", "")
                         break
             if not scale_ans:
-                scale_ans = (
-                    "About 100M new URLs a month, and reads outnumber writes roughly 10 to 1."
+                resolved_seed = updated_state.session_params.get("resolved_seed_requirements")
+                seed = (
+                    resolved_seed
+                    if isinstance(resolved_seed, dict)
+                    else problem_data.get("seed_requirements", {})
+                )
+                scale_ans = str(
+                    seed.get(
+                        "scale",
+                        "About 100M new URLs a month, and reads outnumber writes roughly 10 to 1.",
+                    )
                 )
 
-            scale_record = scale_ans if len(scale_ans) < 70 else (
-                "~100M new URLs/month, 10:1 read-to-write ratio"
-            )
-            if "100M" in scale_ans and "10" in scale_ans:
+            if "100m" in scale_ans.lower() and "10" in scale_ans.lower():
                 scale_record = "~100M new URLs/month, 10:1 read-to-write ratio"
+            elif len(scale_ans) <= 100:
+                scale_record = scale_ans
+            else:
+                scale_record = scale_ans[:97].rstrip() + "..."
             if scale_record not in updated_state.requirements.scaleEstimates:
                 updated_state.requirements.scaleEstimates.append(scale_record)
 
@@ -345,6 +360,36 @@ class RequirementsAnalystNode:
                 updated_state.requirements.functional.append(ana_record)
 
             reply = f"{ana_ans} What else do you want to know before you design?"
+            return self._wrap_guardrail(
+                reply,
+                updated_state,
+                system_prompt,
+                trace_span,
+                return_meta,
+                active_skill="answer_from_bank",
+            )
+
+        # Domain-specific frozen bank inquiries (SLA, identification, billing, channels)
+        if (
+            active_skill == "answer_from_bank"
+            and bank_data
+            and bank_data.get("field")
+            in {
+                "identification",
+                "third_party_sla",
+                "gate_policy",
+                "retry_and_billing",
+                "scope:channels",
+                "delivery_guarantee",
+            }
+            and bank_data.get("answer")
+        ):
+            ans_text = str(bank_data["answer"]).strip()
+            reply = (
+                ans_text
+                if ans_text.endswith("?")
+                else f"{ans_text} What else do you want to know before you design?"
+            )
             return self._wrap_guardrail(
                 reply,
                 updated_state,

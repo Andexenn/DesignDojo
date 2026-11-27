@@ -10,6 +10,7 @@ from designdojo.constants.architecture import (
     SECONDS_PER_YEAR,
 )
 from designdojo.loaders.problem_loader import ProblemLoader
+from designdojo.loaders.session_sampler import derive_scale_facts
 
 
 def estimate_qps(volume: float, period: str = "month") -> dict[str, Any]:
@@ -44,10 +45,15 @@ def estimate_qps(volume: float, period: str = "month") -> dict[str, Any]:
     }
 
 
-def get_scale_facts(problem_id: str) -> list[str]:
-    """Retrieves canonical scale facts for the problem to sanity-check candidate math."""
+def get_scale_facts(
+    problem_id: str,
+    session_params: dict[str, Any] | None = None,
+) -> list[str]:
+    """Derives session-accurate scale facts from `scale_input` tuples (never static prose)."""
+    if session_params and session_params.get("derived_scale_facts"):
+        return list(session_params["derived_scale_facts"])
     try:
         pdata = ProblemLoader.load_problem(problem_id)
-        return pdata.get("scale_facts", [])
+        return derive_scale_facts(pdata, session_params)
     except Exception:
         return []

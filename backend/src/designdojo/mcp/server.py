@@ -15,7 +15,7 @@ from mcp.server.mcpserver import MCPServer
 from designdojo.graph.checkpointer import checkpointer
 from designdojo.graph.workers.memory_compactor import refetch_tool_call
 from designdojo.loaders.problem_loader import ProblemLoader
-from designdojo.loaders.session_sampler import get_brief_belt_range
+from designdojo.loaders.session_sampler import derive_brief_labels, get_brief_belt_range
 from designdojo.models.state import TurnRequest
 from designdojo.services.interview_service import InterviewService
 
@@ -40,12 +40,13 @@ def list_problems() -> list[dict[str, Any]]:
     for pid in ProblemLoader.list_problems():
         pdata = ProblemLoader.load_problem(pid)
         floor_b, ceil_b = get_brief_belt_range(pdata)
+        default_belt, derived_difficulty = derive_brief_labels(floor_b, ceil_b)
         problems.append(
             {
                 "id": pid,
                 "title": pdata.get("title", pid),
-                "difficulty": pdata.get("difficulty", "beginner"),
-                "belt": pdata.get("belt", floor_b),
+                "difficulty": pdata.get("difficulty", derived_difficulty),
+                "belt": pdata.get("belt", default_belt),
                 "belt_range": {"floor": floor_b, "ceiling": ceil_b},
                 "prompt": pdata.get("prompt", ""),
             }

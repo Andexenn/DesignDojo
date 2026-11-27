@@ -2,13 +2,13 @@
 
 Belts attach to sessions (brief + parameter tuple), never arbitrarily to briefs.
 Each brief carries a structural [floor, ceiling] belt range, its canonical
-textbook architecture, and parameter presets that either allow the canonical
+textbook architecture, and parameter tuples that either allow the canonical
 architecture to survive or deliberately break it.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 from designdojo.constants.interview import (
@@ -17,16 +17,37 @@ from designdojo.constants.interview import (
     BELT_SCORE_THRESHOLDS,
     DEFAULT_DIFFICULTY_WEIGHTS,
 )
+from designdojo.loaders.bank_math import (
+    DifficultyReport,
+    clamp_belt_to_range,
+    compute_difficulty_score,
+    derive_brief_labels,
+    derive_scale_facts,
+    derive_scale_metrics,
+    extract_parameter_tuples,
+    get_brief_belt_range,
+    resolve_frozen_bank,
+)
 from designdojo.loaders.problem_loader import ProblemLoader
 
-
-@dataclass(frozen=True)
-class DifficultyReport:
-    score: float
-    belt: str
-    raw_belt: str
-    canonical_survives: bool
-    breakdown: dict[str, float] = field(default_factory=dict)
+__all__ = [
+    "BELT_ORDER",
+    "BELT_RANK",
+    "BELT_SCORE_THRESHOLDS",
+    "DEFAULT_DIFFICULTY_WEIGHTS",
+    "DifficultyReport",
+    "SampledSession",
+    "SessionSampler",
+    "clamp_belt_to_range",
+    "compute_difficulty_score",
+    "derive_brief_labels",
+    "derive_scale_facts",
+    "derive_scale_metrics",
+    "get_brief_belt_range",
+    "resolve_frozen_bank",
+    "session_sampler",
+    "verify_preset_calibration",
+]
 
 
 @dataclass(frozen=True)
@@ -38,89 +59,6 @@ class SampledSession:
     ceiling_belt: str
     difficulty_report: DifficultyReport
     params: dict[str, Any]
-
-
-def get_brief_belt_range(problem_data: dict[str, Any]) -> tuple[str, str]:
-    """Extracts structural (floor_belt, ceiling_belt) from brief metadata."""
-    belt_range = problem_data.get("belt_range") or {}
-    default_belt = str(problem_data.get("belt", "white")).lower()
-    if default_belt not in BELT_RANK:
-        default_belt = "white"
-
-    floor_belt = str(belt_range.get("floor", default_belt)).lower()
-    ceiling_belt = str(belt_range.get("ceiling", default_belt)).lower()
-    if floor_belt not in BELT_RANK:
-        floor_belt = default_belt
-    if ceiling_belt not in BELT_RANK:
-        ceiling_belt = "black"
-    if BELT_RANK[floor_belt] > BELT_RANK[ceiling_belt]:
-        floor_belt, ceiling_belt = ceiling_belt, floor_belt
-    return floor_belt, ceiling_belt
-
-
-def clamp_belt_to_range(belt: str, floor_belt: str, ceiling_belt: str) -> str:
-    """Clamps a belt cleanly into [floor_belt, ceiling_belt]."""
-    norm = belt.lower().strip()
-    if norm not in BELT_RANK:
-        norm = floor_belt
-    rank = BELT_RANK[norm]
-    rank = max(BELT_RANK[floor_belt], min(BELT_RANK[ceiling_belt], rank))
-    return BELT_ORDER[rank]
-
-
-def compute_difficulty_score(
-    params: dict[str, Any],
-    floor_belt: str = "white",
-    ceiling_belt: str = "black",
-    weights: dict[str, float] | None = None,
-) -> DifficultyReport:
-    """Layer-3 code-computed difficulty(session) function (zero LLM judgment).
-
-    Formula:
-        w1 * num_consistency_collisions
-      + w2 * num_completeness_categories
-      + w3 * num_assumed_basis_ticks_expected
-      + w4 * architectural_thresholds_crossed
-      + w5 * num_stakeholders
-      + w6 * (2 if realtime_and_eventual_both_required else 0)
-      + w7 * (0 if canonical_architecture_survives else 3)
-    """
-    w = weights or DEFAULT_DIFFICULTY_WEIGHTS
-
-    n_collisions = float(params.get("num_consistency_collisions", 0))
-    n_categories = float(params.get("num_completeness_categories", 2))
-    n_ticks = float(params.get("num_assumed_basis_ticks_expected", 0))
-    n_thresholds = float(params.get("architectural_thresholds_crossed", 0))
-    n_stakeholders = float(params.get("num_stakeholders", 1))
-    dual_consistency = 2.0 if params.get("realtime_and_eventual_both_required", False) else 0.0
-    canonical_survives = bool(params.get("canonical_architecture_survives", True))
-    canonical_penalty = 0.0 if canonical_survives else 3.0
-
-    contributions = {
-        "consistency_collisions": round(w["w1_collisions"] * n_collisions, 2),
-        "completeness_categories": round(w["w2_completeness"] * n_categories, 2),
-        "assumed_basis_ticks": round(w["w3_assumed_ticks"] * n_ticks, 2),
-        "architectural_thresholds": round(w["w4_arch_thresholds"] * n_thresholds, 2),
-        "stakeholders": round(w["w5_stakeholders"] * n_stakeholders, 2),
-        "dual_consistency": round(w["w6_dual_consistency"] * dual_consistency, 2),
-        "canonical_subversion": round(w["w7_canonical_broken"] * canonical_penalty, 2),
-    }
-    total = round(sum(contributions.values()), 2)
-
-    raw_belt = "white"
-    for belt_name, threshold in BELT_SCORE_THRESHOLDS:
-        if total >= threshold:
-            raw_belt = belt_name
-            break
-
-    bounded_belt = clamp_belt_to_range(raw_belt, floor_belt, ceiling_belt)
-    return DifficultyReport(
-        score=total,
-        belt=bounded_belt,
-        raw_belt=raw_belt,
-        canonical_survives=canonical_survives,
-        breakdown=contributions,
-    )
 
 
 class SessionSampler:
@@ -153,7 +91,6 @@ class SessionSampler:
         if norm_target and norm_target not in BELT_RANK:
             norm_target = None
 
-        # Step 1: Choose problem brief
         if problem_id:
             pdata = ProblemLoader.load_problem(problem_id)
             chosen_id = problem_id
@@ -171,7 +108,6 @@ class SessionSampler:
             fresh = [p for p in eligible if p not in recent]
             pool = fresh or eligible
 
-            # Bias toward problems whose ceiling sits closest to requested belt for progression
             target_rank = BELT_RANK[effective_belt]
 
             def _brief_rank_key(pid: str) -> tuple[int, int, str]:
@@ -186,44 +122,63 @@ class SessionSampler:
             floor_b, ceil_b = get_brief_belt_range(pdata)
             effective_belt = clamp_belt_to_range(effective_belt, floor_b, ceil_b)
 
-        # Step 2 & 3: Evaluate parameter candidates and prefer canonical-subversion tuples
-        struct_meta = pdata.get("structural_metadata", {})
-        presets: dict[str, dict[str, Any]] = struct_meta.get("parameter_presets", {})
-
+        raw_tuples = extract_parameter_tuples(pdata)
         candidates: list[tuple[str, dict[str, Any], DifficultyReport]] = []
-        for preset_name, raw_params in presets.items():
+        for idx, raw_params in enumerate(raw_tuples):
+            tuple_id = str(raw_params.get("tuple_id") or f"{chosen_id}-tuple-{idx}")
             report = compute_difficulty_score(raw_params, floor_b, ceil_b)
-            candidates.append((preset_name, raw_params, report))
+            candidates.append((tuple_id, raw_params, report))
 
         if candidates:
-            # Prefer presets whose computed belt matches effective_belt
             exact = [c for c in candidates if c[2].belt == effective_belt]
             if not exact:
-                # Fall back to named preset or closest difficulty score to target rank
-                named = [c for c in candidates if c[0] == effective_belt]
-                pool_c = named or candidates
+                target_rank = BELT_RANK[effective_belt]
+                candidates.sort(key=lambda item: abs(BELT_RANK[item[2].belt] - target_rank))
+                pool_c = [candidates[0]]
             else:
                 pool_c = exact
 
-            # Step 3: Prefer tuples that subvert canonical textbook architecture when available
             pool_c.sort(
                 key=lambda item: (
                     0 if not item[2].canonical_survives else 1,
                     -item[2].score,
                 )
             )
-            preset_name, chosen_params, report = pool_c[0]
-            final_params = {**chosen_params, "preset": preset_name}
+            tuple_id, chosen_params, report = pool_c[0]
+            resolved_bank, resolved_seed = resolve_frozen_bank(pdata, chosen_params)
+            derived_metrics = (
+                derive_scale_metrics(chosen_params["scale_input"])
+                if chosen_params.get("scale_input")
+                else {}
+            )
+            derived_facts = derive_scale_facts(pdata, chosen_params)
+            final_params = {
+                **chosen_params,
+                "preset": tuple_id,
+                "tuple_id": tuple_id,
+                "computed_belt": report.belt,
+                "derived_scale_metrics": derived_metrics,
+                "derived_scale_facts": derived_facts,
+                "resolved_clarification_bank": resolved_bank,
+                "resolved_seed_requirements": resolved_seed,
+            }
         else:
-            # Minimal fallback if a custom problem lacks structural_metadata
             final_params = {
                 "preset": effective_belt,
+                "tuple_id": effective_belt,
+                "computed_belt": effective_belt,
                 "canonical_architecture_survives": True,
                 "num_stakeholders": 1,
                 "num_completeness_categories": len(pdata.get("common_pitfalls", [])) or 3,
                 "architectural_thresholds_crossed": max(0, BELT_RANK[effective_belt]),
+                "consistency_collisions": [],
                 "clarification_overrides": {},
             }
+            resolved_bank, resolved_seed = resolve_frozen_bank(pdata, final_params)
+            final_params["resolved_clarification_bank"] = resolved_bank
+            final_params["resolved_seed_requirements"] = resolved_seed
+            final_params["derived_scale_metrics"] = {}
+            final_params["derived_scale_facts"] = []
             report = compute_difficulty_score(final_params, floor_b, ceil_b)
 
         return SampledSession(
@@ -238,20 +193,22 @@ class SessionSampler:
 
 
 def verify_preset_calibration() -> dict[str, Any]:
-    """Checks that every brief preset's computed belt matches its labeled preset tier."""
+    """Checks every parameter tuple's computed belt matches calibrated expectation."""
     mismatches: list[dict[str, Any]] = []
     checked = 0
     for pid in ProblemLoader.list_problems():
         pdata = ProblemLoader.load_problem(pid)
         floor_b, ceil_b = get_brief_belt_range(pdata)
-        presets = pdata.get("structural_metadata", {}).get("parameter_presets", {})
-        for expected_belt, params in presets.items():
+        for idx, raw_params in enumerate(extract_parameter_tuples(pdata)):
             checked += 1
-            report = compute_difficulty_score(params, floor_b, ceil_b)
-            if report.belt != expected_belt:
+            tuple_id = str(raw_params.get("tuple_id") or f"{pid}-tuple-{idx}")
+            expected_belt = raw_params.get("calibrated_belt")
+            report = compute_difficulty_score(raw_params, floor_b, ceil_b)
+            if expected_belt and report.belt != expected_belt:
                 mismatches.append(
                     {
                         "problem": pid,
+                        "tuple_id": tuple_id,
                         "expected_belt": expected_belt,
                         "computed_belt": report.belt,
                         "score": report.score,
