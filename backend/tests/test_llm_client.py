@@ -44,3 +44,66 @@ def test_universal_llm_client_ollama_zero_key():
     assert client.provider == "ollama"
     assert "11434" in client.base_url
     assert client.api_key == "ollama"
+
+
+def test_anthropic_prompt_caching_emits_ephemeral_cache_control(monkeypatch):
+    """Anthropic calls wrap the static system prompt with ephemeral cache_control."""
+    from designdojo import config as config_mod
+
+    captured: dict = {}
+
+    class _FakeResp:
+        def raise_for_status(self) -> None:
+            pass
+
+        def json(self) -> dict:
+            return {
+                "content": [{"text": "What read/write ratio do you expect?"}],
+                "model": "claude-3-5-sonnet-20241022",
+                "usage": {"input_tokens": 120, "output_tokens": 12},
+            }
+
+    class _FakeHttpxClient:
+        def __init__(self, *args, **kwargs) -> None:
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args) -> None:
+            pass
+
+        def post(self, endpoint, headers=None, json=None):
+            captured["endpoint"] = endpoint
+            captured["payload"] = json
+            return _FakeResp()
+
+    monkeypatch.setattr("designdojo.llm.client.httpx.Client", _FakeHttpxClient)
+    monkeypatch.setattr(config_mod.settings, "llm_enable_prompt_caching", True)
+
+    client = UniversalLLMClient(provider="anthropic", api_key="sk-ant-test")
+    resp = client.generate(
+        messages=[{"role": "user", "content": "Hello"}],
+        system_prompt="STATIC SYSTEM PREFIX",
+    )
+    assert resp.provider == "anthropic"
+    assert captured["payload"]["system"] == [
+        {
+            "type": "text",
+            "text": "STATIC SYSTEM PREFIX",
+            "cache_control": {"type": "ephemeral"},
+        }
+    ]
+
+
+def test_mock_response_unwraps_candidate_message_from_volatile_turn_tail():
+    """Mock client inspects only the candidate message, ignoring whiteboard keywords in tail."""
+    client = UniversalLLMClient(provider="mock")
+    wrapped = (
+        "### CURRENT TURN STATE\n"
+        "- Whiteboard Snapshot: Load Balancer -> Redis -> Postgres\n\n"
+        "### CANDIDATE MESSAGE\n"
+        "We have requirements locked down. Ready for high-level architecture."
+    )
+    resp = client.generate([{"role": "user", "content": wrapped}])
+    assert "established" in resp.content.lower() or "high-level" in resp.content.lower()

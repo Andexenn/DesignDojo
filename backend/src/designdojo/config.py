@@ -158,6 +158,7 @@ class Settings(BaseSettings):
     llm_timeout_seconds: float = 30.0
     llm_default_temperature: float = 0.4
     llm_default_max_tokens: int = 500
+    llm_enable_prompt_caching: bool = True
 
     moderator_model: str = "claude-3-5-haiku-20241022"
     moderator_temperature: float = 0.0

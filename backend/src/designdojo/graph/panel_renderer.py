@@ -48,46 +48,86 @@ class PanelRenderer:
         speaker: AgentId,
         state: InterviewState,
         problem_data: dict[str, Any],
-        intent_draft: str,
+        intent_draft: str = "",
         active_skill: str | None = None,
         extra_vars: dict[str, str] | None = None,
     ) -> str:
-        """Assembles prefix-cache-ordered prompt from `prompts/<speaker>.md`."""
+        """Assembles the 100% session-static system prompt from `prompts/<speaker>.md`.
+
+        Volatile turn state, active skills, and code-decided intent anchors are placed in
+        `build_turn_message(...)` at the tail of `messages` for KV prefix-cache stability.
+        """
+        _ = (intent_draft, active_skill, extra_vars)
         title = problem_data.get("title", "System Design Challenge")
         prompt = problem_data.get("prompt", "")
-        banked_scale = ", ".join(state.requirements.scaleEstimates) or "None yet"
-        components = ", ".join(state.componentsMentioned) or "None yet"
-        whiteboard = state.whiteboard.strip() or "Empty"
 
-        variables: dict[str, Any] = {
-            "problem_title": title,
-            "problem_prompt": prompt,
-            "stage": state.stage,
-            "banked_scale": banked_scale,
-            "components_mentioned": components,
-            "whiteboard": whiteboard,
-            **(extra_vars or {}),
-        }
-        if speaker == "skeptic":
-            variables.setdefault("active_scenario", state.activeScenario or "none")
-
-        system_prompt = prompt_registry.render(speaker, **variables)
+        system_prompt = prompt_registry.render(
+            speaker,
+            problem_title=title,
+            problem_prompt=prompt,
+        )
 
         if state.memory.summary:
             system_prompt += f"\n\n### COMPACTED PRIOR CONTEXT\n{state.memory.summary}\n"
 
+        return system_prompt
+
+    def build_turn_message(
+        self,
+        *,
+        speaker: AgentId,
+        state: InterviewState,
+        user_message: str,
+        intent_draft: str,
+        active_skill: str | None = None,
+        extra_vars: dict[str, str] | None = None,
+    ) -> str:
+        """Assembles the volatile per-turn context tail sent as the final user turn."""
+        extras = extra_vars or {}
+        sections: list[str] = []
+
+        if speaker == "moderator":
+            mod_skill = extras.get("moderator_skill", active_skill or "none")
+            sections.append(
+                "### CURRENT TURN INTENT (DECIDED BY CODE)\n"
+                f"- **Current Stage:** {extras.get('stage', state.stage)}\n"
+                f"- **Next Speaker:** {extras.get('next_speaker', state.lastSpeaker)}\n"
+                f"- **Active Moderator Skill:** {mod_skill}\n"
+                f"- **Code Routing Rationale:** {extras.get('routing_reason', '')}"
+            )
+        else:
+            banked_scale = ", ".join(state.requirements.scaleEstimates) or "None yet"
+            components = ", ".join(state.componentsMentioned) or "None yet"
+            whiteboard = state.whiteboard.strip() or "Empty"
+            state_lines = [
+                "### CURRENT TURN STATE",
+                f"- **Stage:** {state.stage}",
+            ]
+            if speaker == "skeptic":
+                scenario = extras.get("active_scenario", state.activeScenario or "none")
+                state_lines.append(f"- **Active Failure Scenario:** {scenario}")
+            state_lines.extend(
+                [
+                    f"- **Banked Scale Estimates:** {banked_scale}",
+                    f"- **Components Mentioned:** {components}",
+                    f"- **Whiteboard Snapshot:** {whiteboard}",
+                ]
+            )
+            sections.append("\n".join(state_lines))
+
         if active_skill:
             skill_obj = skill_registry.get_skill(speaker, active_skill)
             if skill_obj:
-                system_prompt += f"\n\n### ACTIVE SKILL DIRECTIVE\n{skill_obj.to_directive()}\n"
+                sections.append(f"### ACTIVE SKILL DIRECTIVE\n{skill_obj.to_directive().strip()}")
 
-        system_prompt += (
-            "\n\n### CODE-DECIDED INTENT ANCHOR\n"
+        sections.append(
+            "### CODE-DECIDED INTENT ANCHOR\n"
             "Preserve the exact engineering facts, numbers, stance, key framing phrases, "
             "and single-question count (strictly <= 1 '?') of this code intent:\n"
-            f"{intent_draft}\n"
+            f"{intent_draft}"
         )
-        return system_prompt
+        sections.append(f"### CANDIDATE MESSAGE\n{user_message or '(whiteboard)'}")
+        return "\n\n".join(sections)
 
     def render_speaker(
         self,
@@ -106,6 +146,11 @@ class PanelRenderer:
             speaker=speaker,
             state=state,
             problem_data=problem_data,
+        )
+        turn_user_message = self.build_turn_message(
+            speaker=speaker,
+            state=state,
+            user_message=user_message,
             intent_draft=intent_draft,
             active_skill=active_skill,
             extra_vars=extra_vars,
@@ -120,7 +165,7 @@ class PanelRenderer:
         if client.provider != "mock":
             try:
                 _, history = memory_worker.build_prompt_memory(state, exclude_last=True)
-                messages = [*history, {"role": "user", "content": user_message or "(whiteboard)"}]
+                messages = [*history, {"role": "user", "content": turn_user_message}]
                 resp = client.generate(
                     messages=messages,
                     system_prompt=system_prompt,
@@ -153,6 +198,7 @@ class PanelRenderer:
             "provider": provider_name,
             "usage": usage,
             "system_prompt": system_prompt,
+            "turn_context": turn_user_message,
             "active_skill": active_skill,
             "output_guard": {
                 "passed": guard_res.passed,

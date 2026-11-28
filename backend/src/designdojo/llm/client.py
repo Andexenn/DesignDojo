@@ -189,7 +189,16 @@ class UniversalLLMClient:
             "temperature": temperature,
         }
         if system_msg:
-            payload["system"] = system_msg
+            if settings.llm_enable_prompt_caching:
+                payload["system"] = [
+                    {
+                        "type": "text",
+                        "text": system_msg,
+                        "cache_control": {"type": "ephemeral"},
+                    }
+                ]
+            else:
+                payload["system"] = system_msg
         payload = sanitize_unicode(payload)
 
         with httpx.Client(timeout=self.timeout) as client:
@@ -261,6 +270,10 @@ class UniversalLLMClient:
             if m["role"] == "user":
                 last_user_msg = m["content"]
                 break
+
+        marker = "### CANDIDATE MESSAGE\n"
+        if marker in last_user_msg:
+            last_user_msg = last_user_msg.split(marker, 1)[1].strip()
 
         content = self._generate_canned_analyst_response(last_user_msg)
         return LLMResponse(

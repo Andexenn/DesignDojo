@@ -84,19 +84,20 @@ class RequirementsAnalystNode:
         # 1. Extract requirements & scale metrics from user message into state
         self._extract_metrics_into_state(user_message, updated_state)
 
-        # 2. Build system prompt from problem canon, current state, and JIT bank disclosure
-        system_prompt = self._build_system_prompt(
-            problem_data,
-            updated_state,
-            active_skill_directive,
+        # 2. Build static system prompt (prefix-cacheable) + volatile turn tail
+        system_prompt = self._build_system_prompt(problem_data, updated_state)
+        turn_user_message = self._build_turn_user_message(
+            user_message=user_message,
+            state=updated_state,
+            active_skill_directive=active_skill_directive,
             bank_data=bank_data,
         )
 
-        # 3. Assemble chat messages (append-only from memory_worker for prefix-cache stability)
+        # 3. Assemble chat messages (append-only history + volatile turn tail at the end)
         messages: list[dict[str, str]] = []
         if history:
             messages.extend(history)
-        messages.append({"role": "user", "content": user_message})
+        messages.append({"role": "user", "content": turn_user_message})
 
         lower = user_message.lower().strip()
 
@@ -566,6 +567,7 @@ class RequirementsAnalystNode:
             "provider": response.provider,
             "usage": response.usage,
             "system_prompt": system_prompt,
+            "turn_context": turn_user_message,
             "active_skill": active_skill,
             "provenance": guard_res.provenance,
             "output_guard": {
@@ -604,10 +606,38 @@ class RequirementsAnalystNode:
         active_skill_directive: str | None = None,
         bank_data: dict[str, Any] | None = None,
     ) -> str:
+        """Builds the 100% session-static Analyst system prompt (prefix-cache friendly).
+
+        Volatile per-turn state, JIT bank disclosures, and active skill directives live in
+        `_build_turn_user_message(...)` at the tail of `messages` so the system + history
+        token prefix stays byte-identical across turns until episodic compaction runs.
+        """
+        _ = (active_skill_directive, bank_data)
         title = problem_data.get("title", "System Design Challenge")
         prompt = problem_data.get("prompt", "")
         available_topics = _list_available_topics(problem_data)
 
+        base_prompt = prompt_registry.render(
+            "analyst",
+            problem_title=title,
+            problem_prompt=prompt,
+            available_topics=available_topics,
+        )
+
+        if state and state.memory.summary:
+            base_prompt += f"\n\n### COMPACTED PRIOR CONTEXT\n{state.memory.summary}\n"
+
+        return base_prompt
+
+    def _build_turn_user_message(
+        self,
+        *,
+        user_message: str,
+        state: InterviewState | None = None,
+        active_skill_directive: str | None = None,
+        bank_data: dict[str, Any] | None = None,
+    ) -> str:
+        """Assembles the volatile per-turn context tail placed on the final user message."""
         stage = state.stage if state else "CLARIFYING"
         banked_scale = (
             ", ".join(state.requirements.scaleEstimates)
@@ -626,35 +656,32 @@ class RequirementsAnalystNode:
         )
         whiteboard = state.whiteboard if (state and state.whiteboard) else "Empty"
 
-        base_prompt = prompt_registry.render(
-            "analyst",
-            problem_title=title,
-            problem_prompt=prompt,
-            available_topics=available_topics,
-            stage=stage,
-            banked_scale=banked_scale,
-            banked_functional=banked_functional,
-            banked_non_functional=banked_non_functional,
-            whiteboard=whiteboard,
-        )
-
-        if state and state.memory.summary:
-            base_prompt += f"\n\n### COMPACTED PRIOR CONTEXT\n{state.memory.summary}\n"
+        sections = [
+            (
+                "### CURRENT TURN STATE\n"
+                f"- **Stage:** {stage}\n"
+                f"- **Banked Scale Estimates:** {banked_scale}\n"
+                f"- **Banked Functional Requirements:** {banked_functional}\n"
+                f"- **Banked Non-Functional Requirements:** {banked_non_functional}\n"
+                f"- **Whiteboard Snapshot:** {whiteboard}"
+            )
+        ]
 
         if bank_data and bank_data.get("answer"):
             prov = bank_data.get("provenance", "bank_verbatim")
             field = bank_data.get("field", "requirement")
-            base_prompt += (
-                "\n\n### JUST-IN-TIME BANK DISCLOSURE\n"
+            sections.append(
+                "### JUST-IN-TIME BANK DISCLOSURE\n"
                 f"- Field: {field}\n"
                 f"- Provenance: {prov}\n"
-                f"- Verbatim Answer (quote exact figures): {bank_data['answer']}\n"
+                f"- Verbatim Answer (quote exact figures): {bank_data['answer']}"
             )
 
         if active_skill_directive:
-            base_prompt += f"\n\n### ACTIVE SKILL DIRECTIVE\n{active_skill_directive}\n"
+            sections.append(f"### ACTIVE SKILL DIRECTIVE\n{active_skill_directive.strip()}")
 
-        return base_prompt
+        sections.append(f"### CANDIDATE MESSAGE\n{user_message}")
+        return "\n\n".join(sections)
 
     def _extract_metrics_into_state(self, message: str, state: InterviewState) -> None:
         """Parses concrete scale metrics and requirements mentioned by the candidate."""
