@@ -171,6 +171,10 @@ class Settings(BaseSettings):
     memory_compactor_temperature: float = 0.0
     memory_compactor_max_tokens: int = 260
 
+    extractor_llm_enabled: bool = True
+    extractor_temperature: float = 0.0
+    extractor_max_tokens: int = 220
+
     # ------------------------------------------------------------------
     # Observability & Decision Layer (Optional)
     # ------------------------------------------------------------------

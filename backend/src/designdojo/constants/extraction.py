@@ -8,8 +8,9 @@ import re
 SCALE_PATTERNS: tuple[str, ...] = (
     (
         r"\b\d+[\d,.]*\s*(?:[KkMmBb]|million|billion|thousand)?\s*"
-        r"(?:(?:new|active|total|shortened|incoming|unique)\s+)?"
-        r"(?:DAU|MAU|users?|requests?|posts?|URLs?|notifications?|events?|messages?|writes?|reads?|queries?)"
+        r"(?:(?:new|active|total|shortened|incoming|unique|daily|toll)\s+)?"
+        r"(?:DAU|MAU|users?|requests?|posts?|URLs?|notifications?|events?|messages?|writes?|"
+        r"reads?|queries?|vehicles?|cars?|passages?|transactions?|bridges?)"
         r"(?:\s*(?:/|(?:per|a)\s+)(?:sec|second|day|month|year|hr|hour))?\b"
     ),
     (
@@ -55,6 +56,31 @@ FUNC_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
         ),
         "Social graph & follow",
     ),
+    (
+        re.compile(
+            r"\b(?:rfid|etag|e-tag|license[- ]plate|anpr|vehicle\s+identif(?:y|ication))\b",
+            re.IGNORECASE,
+        ),
+        "Vehicle identification (RFID/ANPR)",
+    ),
+    (
+        re.compile(
+            r"\b(?:calculate|compute)\s+(?:the\s+)?(?:toll\s+)?fee\b|\btoll\s+fee\b",
+            re.IGNORECASE,
+        ),
+        "External toll fee calculation",
+    ),
+    (
+        re.compile(
+            r"\bcharge(?:s|d|ing)?\s+(?:the\s+)?(?:vehicle\s+)?owner(?:'s)?\s+account\b",
+            re.IGNORECASE,
+        ),
+        "Owner account billing",
+    ),
+    (
+        re.compile(r"\btransaction\s+history\b", re.IGNORECASE),
+        "Transaction history ledger",
+    ),
 )
 
 # Non-functional requirement patterns (factual, never invents SLAs)
@@ -70,6 +96,14 @@ NON_FUNC_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     ),
     (re.compile(r"\bidempotent|idempotency\b", re.IGNORECASE), "Idempotency"),
     (re.compile(r"\brate\s*limit(?:ing|er)?\b", re.IGNORECASE), "Rate limiting"),
+    (
+        re.compile(r"\bnever\s+(?:physically\s+)?block|\bfree[- ]flow\b", re.IGNORECASE),
+        "Non-blocking gate flow",
+    ),
+    (
+        re.compile(r"\b(?:no|zero)\s+double[- ]charge\b", re.IGNORECASE),
+        "Zero double-charge billing",
+    ),
 )
 
 # Inquiry detection cues for bank membership matching
@@ -103,6 +137,11 @@ INQUIRY_PHRASES: tuple[str, ...] = (
     "analytics",
     "sla",
     "latency target",
+    "transaction history",
+    "third-party",
+    "third party",
+    "double charge",
+    "block traffic",
 )
 
 # Out-of-bank parameter indicators triggering DEV-008 deny_out_of_bank

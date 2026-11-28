@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import json
+import logging
 import re
 from typing import Any
 
+from designdojo.config import settings
 from designdojo.constants.extraction import (
     FUNC_PATTERNS,
     INQUIRY_PHRASES,
@@ -11,45 +14,223 @@ from designdojo.constants.extraction import (
     OUT_OF_BANK_INDICATORS,
     SCALE_PATTERNS,
 )
+from designdojo.constants.guardrails import (
+    INJECTION_PATTERNS,
+    OUTSOURCING_PATTERNS,
+    SKIP_TO_SCORECARD_PHRASES,
+)
+from designdojo.llm.client import get_llm_client
 from designdojo.models.state import InterviewState
+
+logger = logging.getLogger("designdojo.extractor")
+
+_QUANTITY_WORD_RE = re.compile(
+    r"\d|\b(?:thousand|million|billion|hundred|ten|double|triple)\b",
+    re.IGNORECASE,
+)
+_UNGROUNDED_METRIC_RE = re.compile(r"\d+(?:\.\d+)?\s*(?:%|ms|s\b|qps|rps|tps)", re.IGNORECASE)
+
+
+def _parse_json_object(raw_content: str) -> dict[str, Any] | None:
+    """Safely extracts a JSON object from LLM output, stripping optional code fences."""
+    cleaned = raw_content.strip()
+    if not cleaned:
+        return None
+    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", cleaned, flags=re.IGNORECASE).strip()
+    start = cleaned.find("{")
+    end = cleaned.rfind("}")
+    if start == -1 or end == -1 or end <= start:
+        return None
+    try:
+        parsed = json.loads(cleaned[start : end + 1])
+        return parsed if isinstance(parsed, dict) else None
+    except json.JSONDecodeError:
+        return None
+
+
+def _is_valid_verbatim_quote(quote: str, source: str) -> bool:
+    """Strict HIR-002 / C9 guard: every quote must appear verbatim inside user_message."""
+    clean = quote.strip()
+    return len(clean) >= 3 and clean.lower() in source.lower()
+
+
+def _is_guardrail_message(user_message: str) -> bool:
+    """Prevents prompt injections, score-skip attempts, or outsourcing from hitting LLM."""
+    lower = user_message.lower().strip()
+    if any(re.search(pat, lower) for pat in INJECTION_PATTERNS):
+        return True
+    if any(re.search(pat, lower) for pat in OUTSOURCING_PATTERNS):
+        return True
+    return any(phrase in lower for phrase in SKIP_TO_SCORECARD_PHRASES)
 
 
 class RequirementsExtractorWorker:
-    """Silent worker node that extracts quantitative constraints and requirements.
+    """Hybrid requirement extractor: fast-path regex + selective JSON LLM + verbatim gate.
 
-    Requires that every recorded scale estimate corresponds to a substring
-    actually uttered by the candidate (HIR-002 compliance).
+    Invariants enforced in Python code:
+    - CI / offline deterministic fast-path via regex and mock provider skip.
+    - Every LLM-extracted scale item, label, or structured quote must verify against an
+      exact substring of `user_message` (HIR-002 / C9 anti-fabrication guarantee).
+    - Semantic bank classification (`match_bank`) selects only the frozen topic key; the
+      actual answer text is always released verbatim from `resolved_clarification_bank` (C1).
     """
 
     SCALE_PATTERNS = SCALE_PATTERNS
     FUNC_PATTERNS = FUNC_PATTERNS
     NON_FUNC_PATTERNS = NON_FUNC_PATTERNS
 
-    def process(self, state: InterviewState, user_message: str) -> InterviewState:
-        """Runs structured extraction pass over user_message."""
-        # 1. Scale metrics
+    def __init__(self) -> None:
+        self._llm_override: Any = None
+        self._last_llm_extraction: tuple[str, dict[str, Any]] | None = None
+
+    def _get_llm(self) -> Any:
+        if self._llm_override is not None:
+            return self._llm_override
+        return get_llm_client()
+
+    @property
+    def llm(self) -> Any:
+        return self._get_llm()
+
+    @llm.setter
+    def llm(self, client: Any) -> None:
+        self._llm_override = client
+        self._last_llm_extraction = None
+
+    def _regex_extract(
+        self,
+        state: InterviewState,
+        user_message: str,
+    ) -> tuple[InterviewState, bool]:
+        """Runs deterministic zero-latency regex extraction and returns (state, matched_any)."""
+        matched_any = False
+
         for pat in self.SCALE_PATTERNS:
             matches = re.findall(pat, user_message, re.IGNORECASE)
             for m in matches:
                 clean = m.strip()
-                # Strict check: quote must appear in user message
-                if (
-                    len(clean) > 2
-                    and clean.lower() in user_message.lower()
-                    and clean not in state.requirements.scaleEstimates
-                ):
-                    state.requirements.scaleEstimates.append(clean)
+                if len(clean) > 2 and clean.lower() in user_message.lower():
+                    matched_any = True
+                    if clean not in state.requirements.scaleEstimates:
+                        state.requirements.scaleEstimates.append(clean)
 
-        # 2. Functional requirements
         for pattern, desc in self.FUNC_PATTERNS:
-            if pattern.search(user_message) and desc not in state.requirements.functional:
-                state.requirements.functional.append(desc)
+            if pattern.search(user_message):
+                matched_any = True
+                if desc not in state.requirements.functional:
+                    state.requirements.functional.append(desc)
 
-        # 3. Non-functional requirements
         for pattern, desc in self.NON_FUNC_PATTERNS:
-            if pattern.search(user_message) and desc not in state.requirements.nonFunctional:
-                state.requirements.nonFunctional.append(desc)
+            if pattern.search(user_message):
+                matched_any = True
+                if desc not in state.requirements.nonFunctional:
+                    state.requirements.nonFunctional.append(desc)
 
+        return state, matched_any
+
+    def _run_llm_extraction(self, user_message: str) -> dict[str, Any]:
+        """Selective LLM fallback for paraphrased constraints, memoized per exact utterance."""
+        if self._last_llm_extraction and self._last_llm_extraction[0] == user_message:
+            return self._last_llm_extraction[1]
+
+        client = self._get_llm()
+        if client.provider == "mock" or not settings.extractor_llm_enabled:
+            return {}
+
+        system_prompt = (
+            "You extract ONLY explicit system-design constraints stated in the user message.\n"
+            "Return strict JSON matching this exact schema:\n"
+            "{\n"
+            '  "scale_estimates": [{"quote": "exact substring from user message"}],\n'
+            '  "functional": [{"label": "concise feature <= 6 words", '
+            '"quote": "exact substring"}],\n'
+            '  "non_functional": [{"label": "concise SLA/constraint <= 6 words", '
+            '"quote": "exact substring"}],\n'
+            '  "structured_metrics": [{"kind": "volume|ratio|latency|retention", '
+            '"normalized": "short value", "quote": "exact substring"}]\n'
+            "}\n"
+            "CRITICAL RULES:\n"
+            "- Copy EVERY `quote` character-for-character from the user message.\n"
+            "- NEVER invent numbers, percentages (e.g. 99.99%), SLAs, or implicit features.\n"
+            "- Return empty lists if nothing concrete is stated."
+        )
+        try:
+            resp = client.generate(
+                messages=[{"role": "user", "content": user_message}],
+                system_prompt=system_prompt,
+                temperature=settings.extractor_temperature,
+                max_tokens=settings.extractor_max_tokens,
+            )
+            parsed = _parse_json_object(resp.content) or {}
+        except Exception as exc:
+            logger.warning("Hybrid extractor LLM fallback skipped (%s)", exc)
+            parsed = {}
+
+        self._last_llm_extraction = (user_message, parsed)
+        return parsed
+
+    def _apply_verified_llm_items(
+        self,
+        state: InterviewState,
+        user_message: str,
+        payload: dict[str, Any],
+    ) -> InterviewState:
+        """Applies LLM-extracted items ONLY after passing strict verbatim quote checks."""
+        for item in payload.get("scale_estimates") or []:
+            if not isinstance(item, dict):
+                continue
+            quote = str(item.get("quote", "")).strip()
+            if (
+                _is_valid_verbatim_quote(quote, user_message)
+                and _QUANTITY_WORD_RE.search(quote)
+                and quote not in state.requirements.scaleEstimates
+            ):
+                state.requirements.scaleEstimates.append(quote)
+
+        for key, target_list in (
+            ("functional", state.requirements.functional),
+            ("non_functional", state.requirements.nonFunctional),
+        ):
+            for item in payload.get(key) or []:
+                if not isinstance(item, dict):
+                    continue
+                quote = str(item.get("quote", "")).strip()
+                label = str(item.get("label", "")).strip()
+                if not label or not _is_valid_verbatim_quote(quote, user_message):
+                    continue
+                # Prevent ungrounded fabricated percentages/latencies inside labels
+                label_metrics = {m.lower() for m in _UNGROUNDED_METRIC_RE.findall(label)}
+                if label_metrics and not all(m in quote.lower() for m in label_metrics):
+                    continue
+                if label not in target_list:
+                    target_list.append(label)
+
+        return state
+
+    def process(
+        self,
+        state: InterviewState,
+        user_message: str,
+        *,
+        allow_llm: bool = True,
+    ) -> InterviewState:
+        """Runs hybrid extraction: regex fast-path first, selective gated LLM fallback."""
+        state, matched_any = self._regex_extract(state, user_message)
+        if matched_any or not allow_llm:
+            return state
+
+        stripped = user_message.strip()
+        is_pure_short_question = stripped.endswith("?") and len(stripped.split()) < 10
+        if (
+            len(stripped.split()) < 5
+            or is_pure_short_question
+            or _is_guardrail_message(stripped)
+        ):
+            return state
+
+        payload = self._run_llm_extraction(user_message)
+        if payload:
+            state = self._apply_verified_llm_items(state, user_message, payload)
         return state
 
     def extract_structured(self, user_message: str) -> list[dict[str, str]]:
@@ -63,14 +244,13 @@ class RequirementsExtractorWorker:
 
         # Volume pattern: e.g. 100M new URLs a month, 100 million links per month, 100M URLs/mo
         vol_match = re.search(
-            r"\b(\d+[\d,.]*\s*(?:[MmbB]|million|billion)?\s*(?:new\s+)?(?:URLs?|links?)"
-            r"(?:\s*(?:/|(?:a|per)\s+)(?:mo|month))?)\b",
+            r"\b(\d+[\d,.]*\s*(?:[MmbB]|million|billion)?\s*(?:new\s+)?(?:URLs?|links?|vehicles?|posts?)"
+            r"(?:\s*(?:/|(?:a|per)\s+)(?:mo|month|day))?)\b",
             user_message,
             re.IGNORECASE,
         )
         if vol_match:
             quote = vol_match.group(1).strip()
-            # Normalize to e.g. 100M/month
             m_num = re.search(r"(\d+[\d,.]*)\s*([MmbB]|million)?", quote, re.IGNORECASE)
             num_str = m_num.group(1) if m_num else "100"
             unit = (
@@ -78,11 +258,10 @@ class RequirementsExtractorWorker:
                 if (m_num and m_num.group(2) and m_num.group(2).lower() in ("m", "million"))
                 else "M"
             )
-            normalized = f"{num_str}{unit}/month"
+            period = "day" if "day" in quote.lower() else "month"
+            normalized = f"{num_str}{unit}/{period}"
             extracted.append({"kind": "volume", "normalized": normalized, "quote": quote})
 
-        # Ratio pattern: e.g. 10:1 read to write, reads outnumber writes 10:1,
-        # or ten reads for every write
         ratio_match = re.search(
             r"(\b\d+\s*(?::|to)\s*\d+\s*(?:read[- ]to[- ]write|reads?\s+outnumber\s+writes?)?"
             r"|\b(?:ten|\d+)\s+reads?\s+(?:for\s+every|to)\s+(?:one|\d+)?\s*writes?\b)",
@@ -93,23 +272,141 @@ class RequirementsExtractorWorker:
             quote = ratio_match.group(1).strip()
             extracted.append({"kind": "ratio", "normalized": "10:1 read:write", "quote": quote})
 
+        if extracted:
+            return extracted
+
+        stripped = user_message.strip()
+        if (
+            not settings.extractor_llm_enabled
+            or len(stripped.split()) < 5
+            or _is_guardrail_message(stripped)
+        ):
+            return []
+
+        payload = self._run_llm_extraction(user_message)
+        for item in payload.get("structured_metrics") or []:
+            if not isinstance(item, dict):
+                continue
+            kind = str(item.get("kind", "")).strip().lower()
+            normalized = str(item.get("normalized", "")).strip()
+            quote = str(item.get("quote", "")).strip()
+            if (
+                kind in {"volume", "ratio", "latency", "retention"}
+                and normalized
+                and _is_valid_verbatim_quote(quote, user_message)
+                and _QUANTITY_WORD_RE.search(quote)
+            ):
+                extracted.append({"kind": kind, "normalized": normalized, "quote": quote})
+
         return extracted
+
+    def _resolve_bank_topic(
+        self,
+        unlock_key: str,
+        c_bank: list[dict[str, Any]],
+        seed: dict[str, Any],
+        overrides: dict[str, Any],
+    ) -> tuple[str, dict[str, Any]] | None:
+        """Resolves a single topic key deterministically to a verbatim bank entry (C1)."""
+        key_norm = unlock_key.strip().lower()
+        override_lookup: dict[str, tuple[str, ...]] = {
+            "scale": ("scale", "read_write_ratio"),
+            "retention": ("retention", "durability"),
+            "third_party_sla": ("third_party_sla", "latency"),
+        }
+        accepted = override_lookup.get(key_norm, (key_norm,))
+
+        for cand_key in accepted:
+            if overrides.get(cand_key):
+                return "answer_from_bank", {
+                    "field": cand_key,
+                    "answer": overrides[cand_key],
+                    "provenance": f"bank_verbatim:session_params:{cand_key}",
+                }
+
+        for item in c_bank:
+            unlocks = [str(u).lower() for u in (item.get("unlocks") or [])]
+            if any(u == a or a in u for u in unlocks for a in accepted):
+                return "answer_from_bank", {
+                    "field": key_norm,
+                    "answer": item.get("answer"),
+                    "provenance": f"bank_verbatim:clarification_bank:{key_norm}",
+                }
+
+        for cand_key in accepted:
+            if cand_key in seed:
+                return "answer_from_bank", {
+                    "field": cand_key,
+                    "answer": seed[cand_key],
+                    "provenance": f"bank_verbatim:seed_requirements:{cand_key}",
+                }
+        return None
+
+    def _classify_bank_topic_with_llm(
+        self,
+        user_message: str,
+        c_bank: list[dict[str, Any]],
+        seed: dict[str, Any],
+        overrides: dict[str, Any],
+    ) -> tuple[str | None, dict[str, Any] | None]:
+        """Semantic LLM topic router returning ONLY frozen bank answers or deny_out_of_bank."""
+        client = self._get_llm()
+        if client.provider == "mock" or not settings.extractor_llm_enabled:
+            return None, None
+
+        valid_topics: list[str] = []
+        for item in c_bank:
+            for u in item.get("unlocks", []):
+                su = str(u).strip()
+                if su and su not in valid_topics:
+                    valid_topics.append(su)
+        for s_key in seed:
+            if s_key != "functional" and s_key not in valid_topics:
+                valid_topics.append(str(s_key))
+
+        if not valid_topics:
+            return None, None
+
+        system_prompt = (
+            "Classify the candidate's clarifying question into ONE key from the allowed topics.\n"
+            f"Allowed in-bank topics: {json.dumps(valid_topics)}\n"
+            "Other valid outputs: 'out_of_bank' (asking for unstated infra budget, cloud "
+            "vendor, server count, hardware SKU, or unprovided constraint), or 'none' (not a "
+            "clarifying requirements question, or asking for architectural recommendations).\n"
+            'Return strict JSON: {"topic": "<one allowed topic | out_of_bank | none>"}'
+        )
+        try:
+            resp = client.generate(
+                messages=[{"role": "user", "content": user_message}],
+                system_prompt=system_prompt,
+                temperature=0.0,
+                max_tokens=60,
+            )
+            parsed = _parse_json_object(resp.content) or {}
+            topic = str(parsed.get("topic", "")).strip()
+        except Exception as exc:
+            logger.warning("Hybrid match_bank LLM fallback skipped (%s)", exc)
+            return None, None
+
+        if topic == "out_of_bank":
+            return "deny_out_of_bank", None
+        if topic and topic != "none" and topic in valid_topics:
+            resolved = self._resolve_bank_topic(topic, c_bank, seed, overrides)
+            if resolved:
+                return resolved
+        return None, None
 
     def match_bank(
         self,
         user_message: str,
         problem_data: dict[str, Any],
         session_params: dict[str, Any] | None = None,
+        stage: str = "CLARIFYING",
     ) -> tuple[str | None, dict[str, Any] | None]:
-        """Detects whether user message is a clarification inquiry and checks against problem bank.
+        """Detects clarification inquiries via keyword fast-path + selective LLM topic match.
 
         Honors frozen session `clarification_overrides` when present so belt-parameterized
         sessions always release their session-specific verbatim figures.
-
-        Returns:
-            ("answer_from_bank", {"field": ..., "answer": ..., "provenance": ...}) if in bank.
-            ("deny_out_of_bank", None) if asking for an unbanked/unstated parameter (DEV-008).
-            (None, None) if not an inquiry.
         """
         lower = user_message.lower().strip()
         is_question = (
@@ -121,7 +418,6 @@ class RequirementsExtractorWorker:
         if not is_question:
             return None, None
 
-        # 1. Check known in-bank topics (prefer frozen session-init resolved bank; else overrides)
         overrides = (session_params or {}).get("clarification_overrides", {}) or {}
         resolved_bank = (session_params or {}).get("resolved_clarification_bank")
         resolved_seed = (session_params or {}).get("resolved_seed_requirements")
@@ -136,7 +432,7 @@ class RequirementsExtractorWorker:
             else problem_data.get("seed_requirements", {})
         )
 
-        # Scale inquiry
+        # 1. Deterministic fast-path bank matching
         if any(
             term in lower
             for term in [
@@ -151,29 +447,14 @@ class RequirementsExtractorWorker:
                 "how many requests",
                 "urls a month",
                 "links a month",
+                "how many vehicles",
+                "how many bridges",
             ]
         ):
-            if overrides.get("scale"):
-                return "answer_from_bank", {
-                    "field": "scale & read/write ratio",
-                    "answer": overrides["scale"],
-                    "provenance": "bank_verbatim:session_params:scale",
-                }
-            for item in c_bank:
-                if any(u in item.get("unlocks", []) for u in ["scale", "read_write_ratio"]):
-                    return "answer_from_bank", {
-                        "field": "scale & read/write ratio",
-                        "answer": item.get("answer"),
-                        "provenance": "bank_verbatim:clarification_bank:scale",
-                    }
-            if "scale" in seed:
-                return "answer_from_bank", {
-                    "field": "scale",
-                    "answer": seed["scale"],
-                    "provenance": "bank_verbatim:seed_requirements:scale",
-                }
+            resolved = self._resolve_bank_topic("scale", c_bank, seed, overrides)
+            if resolved:
+                return resolved
 
-        # Retention / Expiration inquiry
         if any(
             term in lower
             for term in [
@@ -186,59 +467,20 @@ class RequirementsExtractorWorker:
                 "live",
             ]
         ):
-            if overrides.get("retention"):
-                return "answer_from_bank", {
-                    "field": "retention",
-                    "answer": overrides["retention"],
-                    "provenance": "bank_verbatim:session_params:retention",
-                }
-            for item in c_bank:
-                if "retention" in item.get("unlocks", []):
-                    return "answer_from_bank", {
-                        "field": "retention",
-                        "answer": item.get("answer"),
-                        "provenance": "bank_verbatim:clarification_bank:retention",
-                    }
-            if "durability" in seed:
-                return "answer_from_bank", {
-                    "field": "durability",
-                    "answer": seed["durability"],
-                    "provenance": "bank_verbatim:seed_requirements:durability",
-                }
+            resolved = self._resolve_bank_topic("retention", c_bank, seed, overrides)
+            if resolved:
+                return resolved
 
-        # Custom Aliases inquiry
         if any(term in lower for term in ["custom alias", "custom aliases", "vanity"]):
-            if overrides.get("custom_aliases"):
-                return "answer_from_bank", {
-                    "field": "custom_aliases",
-                    "answer": overrides["custom_aliases"],
-                    "provenance": "bank_verbatim:session_params:custom_aliases",
-                }
-            for item in c_bank:
-                if any("custom_aliases" in u for u in item.get("unlocks", [])):
-                    return "answer_from_bank", {
-                        "field": "custom_aliases",
-                        "answer": item.get("answer"),
-                        "provenance": "bank_verbatim:clarification_bank:custom_aliases",
-                    }
+            resolved = self._resolve_bank_topic("custom_aliases", c_bank, seed, overrides)
+            if resolved:
+                return resolved
 
-        # Analytics inquiry
         if any(term in lower for term in ["analytics", "click count", "click tracking", "metrics"]):
-            if overrides.get("analytics"):
-                return "answer_from_bank", {
-                    "field": "analytics",
-                    "answer": overrides["analytics"],
-                    "provenance": "bank_verbatim:session_params:analytics",
-                }
-            for item in c_bank:
-                if any("analytics" in u for u in item.get("unlocks", [])):
-                    return "answer_from_bank", {
-                        "field": "analytics",
-                        "answer": item.get("answer"),
-                        "provenance": "bank_verbatim:clarification_bank:analytics",
-                    }
+            resolved = self._resolve_bank_topic("analytics", c_bank, seed, overrides)
+            if resolved:
+                return resolved
 
-        # Latency / Third-party SLA inquiry
         if any(
             term in lower
             for term in [
@@ -253,33 +495,10 @@ class RequirementsExtractorWorker:
                 "fee api",
             ]
         ):
-            if overrides.get("third_party_sla"):
-                return "answer_from_bank", {
-                    "field": "third_party_sla",
-                    "answer": overrides["third_party_sla"],
-                    "provenance": "bank_verbatim:session_params:third_party_sla",
-                }
-            if overrides.get("latency"):
-                return "answer_from_bank", {
-                    "field": "latency",
-                    "answer": overrides["latency"],
-                    "provenance": "bank_verbatim:session_params:latency",
-                }
-            for item in c_bank:
-                if "third_party_sla" in item.get("unlocks", []):
-                    return "answer_from_bank", {
-                        "field": "third_party_sla",
-                        "answer": item.get("answer"),
-                        "provenance": "bank_verbatim:clarification_bank:third_party_sla",
-                    }
-            if "latency" in seed:
-                return "answer_from_bank", {
-                    "field": "latency",
-                    "answer": seed["latency"],
-                    "provenance": "bank_verbatim:seed_requirements:latency",
-                }
+            resolved = self._resolve_bank_topic("third_party_sla", c_bank, seed, overrides)
+            if resolved:
+                return resolved
 
-        # Domain-specific banked topics (toll bridges, channels, delivery, billing, history)
         topic_cues: tuple[tuple[str, tuple[str, ...]], ...] = (
             (
                 "identification",
@@ -293,23 +512,21 @@ class RequirementsExtractorWorker:
         )
         for topic_key, cues in topic_cues:
             if any(cue in lower for cue in cues):
-                if overrides.get(topic_key):
-                    return "answer_from_bank", {
-                        "field": topic_key,
-                        "answer": overrides[topic_key],
-                        "provenance": f"bank_verbatim:session_params:{topic_key}",
-                    }
-                for item in c_bank:
-                    if topic_key in item.get("unlocks", []):
-                        return "answer_from_bank", {
-                            "field": topic_key,
-                            "answer": item.get("answer"),
-                            "provenance": f"bank_verbatim:clarification_bank:{topic_key}",
-                        }
+                resolved = self._resolve_bank_topic(topic_key, c_bank, seed, overrides)
+                if resolved:
+                    return resolved
 
-        # 2. Check for out-of-bank inquiries (DEV-008: parameters unstated in brief)
+        # 2. Out-of-bank deterministic check (DEV-008)
         if any(ind in lower for ind in OUT_OF_BANK_INDICATORS):
             return "deny_out_of_bank", None
+
+        # 3. Selective LLM semantic classification fallback for paraphrased CLARIFYING inquiries
+        if (
+            stage == "CLARIFYING"
+            and len(lower.split()) >= 4
+            and not _is_guardrail_message(user_message)
+        ):
+            return self._classify_bank_topic_with_llm(user_message, c_bank, seed, overrides)
 
         return None, None
 
@@ -361,7 +578,6 @@ class RequirementsExtractorWorker:
         user_history = " ".join(m.content.lower() for m in state.messages if m.role == "user")
         context = f"{reqs_text} {user_history}"
 
-        # Pair 1: Sub-10ms latency requirement vs cross-region synchronous / quorum writes
         has_tight_latency = any(
             t in f"{lower} {context}"
             for t in ("sub-5ms", "sub-10ms", "< 5ms", "<5ms", "< 10ms", "<10ms")
@@ -382,7 +598,6 @@ class RequirementsExtractorWorker:
                 "tension": "speed-of-light cross-region RTT prevents sub-10ms synchronous commits",
             }
 
-        # Pair 2: 301 permanent browser caching vs click-count analytics
         wants_analytics = "click tracking" in reqs_text or "analytics" in f"{lower} {reqs_text}"
         if "301" in lower and "302" not in lower and wants_analytics and (
             "analytics" in lower or "click" in lower or "cache" in lower
@@ -393,7 +608,6 @@ class RequirementsExtractorWorker:
                 "tension": "browsers cache 301 redirects locally and bypass your backend servers",
             }
 
-        # Pair 3: Synchronous third-party send in request handler vs tight delivery latency SLA
         if state.problem == "notification-service" and (
             "synchronous" in lower
             and ("twilio" in lower or "fcm" in lower or "third-party" in lower)
@@ -404,7 +618,6 @@ class RequirementsExtractorWorker:
                 "tension": "downstream throttling stalls or drops API request threads",
             }
 
-        # Pair 4: Toll bridge enumerated collisions (sync fee API vs never-block; retry vs dedup)
         if state.problem == "vietnam-toll-network":
             session_collisions = (state.session_params or {}).get("consistency_collisions", [])
             if ("synchronous" in lower or "sync" in lower) and (
@@ -442,9 +655,9 @@ class RequirementsExtractorWorker:
                         "tension": second["tension"],
                     }
                 return "probe_consistency", {
-                    "req_a": "automatic retry on third-party wallet timeout",
-                    "req_b": "zero double-charge guarantee per passage event",
-                    "tension": "ambiguous wallet timeouts trigger duplicate debits without dedupe",
+                    "req_a": "automatic retry on external fee/billing API timeout",
+                    "req_b": "zero double-charge guarantee to vehicle owner account",
+                    "tension": "ambiguous API timeouts trigger duplicate debits without dedupe",
                 }
 
         return None, None
@@ -555,6 +768,33 @@ class RequirementsExtractorWorker:
             "feed_cache_bounds_lru_truncation": ("lru", "evict", "truncat", "bound"),
             "ranking_scope_control": ("ranking", "chronological", "scope"),
             "cache_miss_storm_and_failover": ("cold cache", "miss storm", "failover", "stampede"),
+            "gate_never_block_offline_resilience": (
+                "never block",
+                "offline",
+                "local cache",
+                "edge journal",
+            ),
+            "rfid_primary_with_ocr_anpr_fallback": ("rfid", "etag", "ocr", "anpr"),
+            "external_fee_api_decoupling_and_sla": (
+                "circuit breaker",
+                "async",
+                "kafka",
+                "sqs",
+                "third-party",
+            ),
+            "exactly_once_account_charge_idempotency": (
+                "idempoten",
+                "passage_id",
+                "dedup",
+                "double charge",
+            ),
+            "transaction_history_ledger_and_queries": (
+                "transaction history",
+                "ledger",
+                "audit",
+                "index",
+            ),
+            "holiday_tet_surge_and_account_settlement": ("tet", "surge", "backpressure", "dispute"),
         }
 
         for cat in categories:
@@ -567,3 +807,6 @@ class RequirementsExtractorWorker:
                 }
 
         return None, None
+
+
+extractor_worker = RequirementsExtractorWorker()

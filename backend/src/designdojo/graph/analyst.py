@@ -4,12 +4,12 @@ from typing import Any
 
 from designdojo.config import settings
 from designdojo.graph.output_guard import output_guard
-from designdojo.graph.workers.extractor import RequirementsExtractorWorker
+from designdojo.graph.workers.extractor import extractor_worker
 from designdojo.llm.client import get_llm_client
 from designdojo.models.state import InterviewState
 from designdojo.prompts import prompt_registry
 
-_metric_extractor = RequirementsExtractorWorker()
+_metric_extractor = extractor_worker
 
 
 def _list_available_topics(problem_data: dict[str, Any]) -> str:

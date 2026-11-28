@@ -61,7 +61,7 @@ def pre_turn_workers_node(gstate: InterviewGraphState) -> InterviewGraphState:
     st = extractor_worker.process(st, msg)
 
     bank_skill, bank_data = extractor_worker.match_bank(
-        msg, prob, session_params=st.session_params
+        msg, prob, session_params=st.session_params, stage=st.stage
     )
     if bank_skill:
         detected_skills["extractor_bank"] = {"skill": bank_skill, "data": bank_data}
