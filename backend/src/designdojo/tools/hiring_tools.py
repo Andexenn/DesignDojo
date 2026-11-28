@@ -172,7 +172,13 @@ def _score_dimensions_from_evidence(
         and state.activeScenario is None
         and active_unresolved == 0
     ):
-        scal_score = 5 if len(state.whiteboardGraph.edges) >= 3 else 4
+        covered_topics = sum(1 for c in state.coverage.values() if c.covered)
+        has_deep_scalability = (
+            len(state.whiteboardGraph.edges) >= 3
+            or (dim_counts["scalability_reasoning"] >= 2 and len(mentioned) >= 3)
+            or (len(mentioned) >= 4 and covered_topics >= 2)
+        )
+        scal_score = 5 if has_deep_scalability else 4
     elif dim_counts["scalability_reasoning"] >= 1 or has_cache_or_queue:
         scal_score = 4 if state.activeScenario is None else 3
     else:

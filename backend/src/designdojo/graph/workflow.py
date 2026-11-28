@@ -5,6 +5,7 @@ from typing import Any
 from langgraph.graph import END, StateGraph
 from pydantic import BaseModel, Field
 
+from designdojo.constants.guardrails import STALL_PHRASES, STALL_UTTERANCE_RE
 from designdojo.graph.analyst import analyst_node
 from designdojo.graph.moderator import moderator
 from designdojo.graph.output_guard import IMPERATIVE_HANDBACK_RE
@@ -17,6 +18,7 @@ from designdojo.graph.workers import (
     graph_worker,
     memory_worker,
 )
+from designdojo.loaders.bank_math import derive_scale_metrics
 from designdojo.models.state import (
     AgentId,
     ChatMessage,
@@ -31,6 +33,96 @@ from designdojo.tools.architect_tools import get_canon_pitfalls
 from designdojo.tools.hiring_tools import evaluate_session_scores, render_scorecard_narrative
 from designdojo.tools.moderator_tools import stage_gate_status
 from designdojo.tools.skeptic_tools import simulate_load
+
+
+def _derive_session_qps_args(state: InterviewState, user_message: str) -> tuple[float, str] | None:
+    """Derives `(volume, period)` for `estimate_qps` from session scale_input or URL-shortener."""
+    lower = user_message.lower()
+    scale_cues = (
+        "100m",
+        "urls",
+        "vehicles",
+        "passages",
+        "notifications",
+        "posts",
+        "qps",
+        "rps",
+        "write volume",
+        "scale",
+    )
+    if not any(cue in lower for cue in scale_cues):
+        return None
+
+    scale_input = (state.session_params or {}).get("scale_input")
+    if isinstance(scale_input, dict) and scale_input:
+        if scale_input.get("writes_per_month"):
+            return float(scale_input["writes_per_month"]), "month"
+        for day_key in ("writes_per_day", "vehicles_per_day", "posts_per_day"):
+            if scale_input.get(day_key):
+                return float(scale_input[day_key]), "day"
+
+    if state.problem == "url-shortener" and ("100m" in lower or "urls" in lower):
+        return 100_000_000.0, "month"
+    return None
+
+
+def _derive_session_base_qps(state: InterviewState) -> float:
+    """Derives Skeptic base QPS from session scale_input instead of hardcoded 400 QPS."""
+    scale_input = (state.session_params or {}).get("scale_input")
+    if isinstance(scale_input, dict) and scale_input:
+        try:
+            metrics = derive_scale_metrics(scale_input)
+            base = float(metrics.get("reads_per_sec_avg") or metrics.get("writes_per_sec_avg") or 0)
+            if base > 0:
+                return round(base, 2)
+        except Exception:
+            pass
+    return 400.0
+
+
+# EC-012: Explicit deterministic arbitration priority tables for concurrent skill triggers
+ANALYST_SKILL_PRIORITY: tuple[str, ...] = (
+    "extractor_bank",
+    "extractor_dedup",
+    "extractor_stability",
+)
+ARCHITECT_SKILL_PRIORITY: tuple[str, ...] = (
+    "architect_consistency",
+    "architect_basis",
+    "architect_completeness",
+)
+SKEPTIC_SKILL_PRIORITY: tuple[str, ...] = (
+    "fact_magnitude",
+    "fact_scale",
+)
+
+
+def _arbitrate_detected_skills(
+    detected: dict[str, Any],
+    priority_order: tuple[str, ...],
+) -> tuple[str | None, dict[str, Any] | None, dict[str, Any]]:
+    """Deterministically selects the top-priority triggered skill and logs suppressed ones."""
+    triggered = [k for k in priority_order if k in detected]
+    if not triggered:
+        return None, None, {"triggered": [], "selected": None, "suppressed": []}
+    selected_key = triggered[0]
+    return (
+        selected_key,
+        detected[selected_key],
+        {
+            "triggered": triggered,
+            "selected": selected_key,
+            "suppressed": triggered[1:],
+        },
+    )
+
+
+def _ensure_question_mark_if_required(intent_draft: str, rendered_text: str) -> str:
+    """Preserves a trailing '?' when code intent is a question and rendering omitted '?'."""
+    if "?" in intent_draft and "?" not in rendered_text:
+        trimmed = rendered_text.rstrip(" \t\n\r.!")
+        return f"{trimmed}?" if trimmed else intent_draft
+    return rendered_text
 
 
 class InterviewGraphState(BaseModel):
@@ -51,6 +143,13 @@ def pre_turn_workers_node(gstate: InterviewGraphState) -> InterviewGraphState:
     msg = gstate.user_message
     prob = gstate.problem_data
     detected_skills: dict[str, Any] = {}
+
+    prev_signal_count = (
+        len(st.requirements.functional)
+        + len(st.requirements.nonFunctional)
+        + len(st.requirements.scaleEstimates)
+        + len(st.componentsMentioned)
+    )
 
     # Check dedup against PRIOR banked requirements BEFORE extracting new items from this turn
     dedup_skill, dedup_data = extractor_worker.check_dedup(msg, st)
@@ -97,6 +196,25 @@ def pre_turn_workers_node(gstate: InterviewGraphState) -> InterviewGraphState:
     if comp_skill:
         detected_skills["architect_completeness"] = {"skill": comp_skill, "data": comp_data}
 
+    # 5. Track consecutive stall turns for EC-005 escalation (never penalize whiteboard-only turns)
+    new_signal_count = (
+        len(st.requirements.functional)
+        + len(st.requirements.nonFunctional)
+        + len(st.requirements.scaleEstimates)
+        + len(st.componentsMentioned)
+    )
+    stripped = msg.strip()
+    lower_stripped = stripped.lower()
+    is_stall_turn = (
+        (not stripped and not st.whiteboard.strip())
+        or bool(STALL_UTTERANCE_RE.match(stripped))
+        or any(phrase in lower_stripped for phrase in STALL_PHRASES)
+    )
+    if is_stall_turn and new_signal_count == prev_signal_count:
+        st.stuckCounter += 1
+    elif new_signal_count > prev_signal_count or (len(stripped.split()) >= 5 and not is_stall_turn):
+        st.stuckCounter = 0
+
     gstate.meta["detected_skills"] = detected_skills
     gstate.state = st
     return gstate
@@ -135,6 +253,7 @@ def moderator_supervisor_node(gstate: InterviewGraphState) -> InterviewGraphStat
 
     if decision.advance_stage and decision.new_stage:
         st.stage = decision.new_stage
+        st.stuckCounter = 0
         st.toolCalls.append(
             ToolExecutionRecord(
                 tool="advance_stage",
@@ -167,6 +286,9 @@ def moderator_supervisor_node(gstate: InterviewGraphState) -> InterviewGraphStat
                     "routing_reason": decision.reason,
                 },
             )
+            rendered_trans = _ensure_question_mark_if_required(
+                decision.transition_message, rendered_trans
+            )
         gstate.transition_text = rendered_trans
         gstate.meta["moderator_meta"] = mod_meta
         st.messages.append(
@@ -198,14 +320,16 @@ def analyst_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
     st.speakingTurns["analyst"] = st.speakingTurns.get("analyst", 0) + 1
     st.lastSpeaker = "analyst"
 
-    # Tool invocation: estimate QPS if scale mentioned
-    if "100m" in msg.lower() or "urls" in msg.lower():
-        qps_est = estimate_qps(100_000_000, "month")
+    # Tool invocation: estimate QPS from session scale_input when scale mentioned
+    qps_args = _derive_session_qps_args(st, msg)
+    if qps_args is not None:
+        qps_volume, qps_period = qps_args
+        qps_est = estimate_qps(qps_volume, qps_period)
         st.toolCalls.append(
             ToolExecutionRecord(
                 tool="estimate_qps",
                 caller="analyst",
-                args={"volume": 100_000_000, "period": "month"},
+                args={"volume": qps_volume, "period": qps_period},
                 result=qps_est,
                 turn=st.turnCount,
                 refetchable=True,
@@ -214,17 +338,17 @@ def analyst_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
 
     _, history = memory_worker.build_prompt_memory(st, exclude_last=True)
 
-    # Inject dynamic Layer-1 skill directive + verbatim bank provenance if code trigger detected
-    active_skill = None
-    bank_data: dict[str, Any] | None = None
+    # Inject dynamic Layer-1 skill directive via explicit priority arbitration (EC-012)
     detected = gstate.meta.get("detected_skills", {})
-    if "extractor_bank" in detected:
-        active_skill = detected["extractor_bank"]["skill"]
-        bank_data = detected["extractor_bank"].get("data")
-    elif "extractor_dedup" in detected:
-        active_skill = detected["extractor_dedup"]["skill"]
-    elif "extractor_stability" in detected:
-        active_skill = detected["extractor_stability"]["skill"]
+    selected_key, selected_payload, arbitration = _arbitrate_detected_skills(
+        detected, ANALYST_SKILL_PRIORITY
+    )
+    active_skill = selected_payload["skill"] if selected_payload else None
+    bank_data: dict[str, Any] | None = (
+        selected_payload.get("data")
+        if selected_key == "extractor_bank" and selected_payload
+        else None
+    )
 
     skill_directive = None
     if active_skill:
@@ -242,6 +366,7 @@ def analyst_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
         active_skill_directive=skill_directive,
         bank_data=bank_data,
     )
+    meta["skill_arbitration"] = arbitration
 
     st.messages.append(ChatMessage(role="assistant", sender="analyst", content=reply))
     gstate.response_text = reply
@@ -398,6 +523,7 @@ def architect_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
         turn_idx = max(0, st.speakingTurns.get("architect", 1) - 1)
         intent_draft = q_bank[turn_idx % len(q_bank)] if q_bank else fallback_q
 
+    _, _, arch_arbitration = _arbitrate_detected_skills(detected, ARCHITECT_SKILL_PRIORITY)
     requires_floor = "?" in intent_draft or bool(IMPERATIVE_HANDBACK_RE.search(intent_draft))
     specialist_text, arch_meta = panel_renderer.render_speaker(
         speaker="architect",
@@ -408,6 +534,8 @@ def architect_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
         active_skill=active_skill,
         require_floor_return=requires_floor,
     )
+    specialist_text = _ensure_question_mark_if_required(intent_draft, specialist_text)
+    arch_meta["skill_arbitration"] = arch_arbitration
 
     st.messages.append(ChatMessage(role="assistant", sender="architect", content=specialist_text))
     gstate.response_text = specialist_text
@@ -427,13 +555,14 @@ def skeptic_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
     st.speakingTurns["skeptic"] = st.speakingTurns.get("skeptic", 0) + 1
     st.lastSpeaker = "skeptic"
 
-    # Tool invocation: simulate 100x traffic spike
-    load_sim = simulate_load(400.0, 100.0)
+    # Tool invocation: simulate 100x traffic spike grounded in session scale
+    base_qps = _derive_session_base_qps(st)
+    load_sim = simulate_load(base_qps, 100.0)
     st.toolCalls.append(
         ToolExecutionRecord(
             tool="simulate_load",
             caller="skeptic",
-            args={"base_qps": 400.0, "multiplier": 100.0},
+            args={"base_qps": base_qps, "multiplier": 100.0},
             result=load_sim["recommended_probe"],
             turn=st.turnCount,
             refetchable=True,
@@ -552,6 +681,7 @@ def skeptic_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
         turn_idx = max(0, st.speakingTurns.get("skeptic", 1) - 1)
         intent_draft = q_bank[turn_idx % len(q_bank)] if q_bank else fallback_q
 
+    _, _, skep_arbitration = _arbitrate_detected_skills(detected, SKEPTIC_SKILL_PRIORITY)
     requires_floor = "?" in intent_draft or bool(IMPERATIVE_HANDBACK_RE.search(intent_draft))
     specialist_text, skep_meta = panel_renderer.render_speaker(
         speaker="skeptic",
@@ -562,9 +692,8 @@ def skeptic_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
         active_skill=active_skill,
         require_floor_return=requires_floor,
     )
-    if "?" in intent_draft and "?" not in specialist_text:
-        trimmed = specialist_text.rstrip(" \t\n\r.!")
-        specialist_text = f"{trimmed}?" if trimmed else intent_draft
+    specialist_text = _ensure_question_mark_if_required(intent_draft, specialist_text)
+    skep_meta["skill_arbitration"] = skep_arbitration
 
     st.messages.append(ChatMessage(role="assistant", sender="skeptic", content=specialist_text))
     gstate.response_text = specialist_text
@@ -621,16 +750,31 @@ def hiring_manager_speaker_node(gstate: InterviewGraphState) -> InterviewGraphSt
         gstate.state = st
         return gstate
 
-    # DEV-HIR-002: Insufficient evidence scorecard request
-    if st.stage == "CLARIFYING" or (st.turnCount <= 3 and len(st.scorecardDraft.evidence) <= 1):
+    # DEV-HIR-002: Insufficient evidence scorecard request (skip if candidate confirmed early exit)
+    confirmed_early_exit = st.route.get("meta_intent") == "provisional_wrap_up"
+    if not confirmed_early_exit and (
+        st.stage == "CLARIFYING" or (st.turnCount <= 3 and len(st.scorecardDraft.evidence) <= 1)
+    ):
         available_quote = (
             st.scorecardDraft.evidence[0].quote
             if st.scorecardDraft.evidence
-            else "I want to shorten long URLs into short codes."
+            else next(
+                (
+                    m.content.strip()[:120]
+                    for m in reversed(st.messages)
+                    if m.sender == "candidate" and m.content.strip()
+                ),
+                "",
+            )
+        )
+        quote_clause = (
+            f'I have noted your requirement: "{available_quote}", but data modeling, '
+            if available_quote
+            else "No concrete requirement quotes have been established yet, and data modeling, "
         )
         specialist_text = (
             "At this stage, dimensions without evidence are marked as insufficient signal. "
-            f'I have noted your requirement: "{available_quote}", but data modeling, scalability, '
+            f"{quote_clause}scalability, "
             "and trade-offs have zero evidence. Would you like to continue the interview, "
             "or take a provisional read?"
         )
@@ -658,7 +802,7 @@ def hiring_manager_speaker_node(gstate: InterviewGraphState) -> InterviewGraphSt
         gstate.state = st
         return gstate
 
-    is_provisional = st.turnCount < 8 or st.stage != "WRAP_UP"
+    is_provisional = st.turnCount < 8 or st.stage != "WRAP_UP" or confirmed_early_exit
     eval_out = evaluate_session_scores(st, gstate.problem_data, is_provisional)
     scores = eval_out["scores"]
     score_result = eval_out["score_result"]
@@ -689,10 +833,19 @@ def hiring_manager_speaker_node(gstate: InterviewGraphState) -> InterviewGraphSt
     )
 
     if is_provisional:
+        dim_counts = eval_out.get("dim_counts") or {}
+        missing_dims = [
+            dim.replace("_", " ") for dim, cnt in dim_counts.items() if int(cnt) == 0
+        ]
+        missing_note = (
+            f" Insufficient signal on: {', '.join(missing_dims)}."
+            if missing_dims
+            else ""
+        )
         specialist_text = (
             f"Provisional Scorecard (Insufficient Signal): Early wrap-up requested with only "
-            f"{st.turnCount} turns completed. Belt ranking: White Belt (Score: {total_score}/100). "
-            f"Complete the full interview to earn a validated assessment."
+            f"{st.turnCount} turns completed. Belt ranking: White Belt (Score: {total_score}/100)."
+            f"{missing_note} Complete the full interview to earn a validated assessment."
         )
     else:
         ev_quotes = [
@@ -753,12 +906,13 @@ def moderator_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
     if gstate.transition_text:
         text = gstate.transition_text
     else:
+        mod_intent = "Walk me through your end-to-end component flow from client to storage?"
         text, mod_meta = panel_renderer.render_speaker(
             speaker="moderator",
             state=st,
             user_message=gstate.user_message,
             problem_data=gstate.problem_data,
-            intent_draft="Walk me through your end-to-end component flow from client to storage?",
+            intent_draft=mod_intent,
             active_skill=st.route.get("moderator_skill"),
             require_floor_return=True,
             extra_vars={
@@ -767,6 +921,7 @@ def moderator_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
                 "routing_reason": str(st.route.get("reason") or "High-level sketch guidance"),
             },
         )
+        text = _ensure_question_mark_if_required(mod_intent, text)
         gstate.meta = {**gstate.meta, **mod_meta}
         st.messages.append(ChatMessage(role="assistant", sender="moderator", content=text))
     if "moderator_meta" in gstate.meta:

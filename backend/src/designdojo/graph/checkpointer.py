@@ -11,6 +11,10 @@ from designdojo.config import settings
 from designdojo.models.state import InterviewState
 
 
+class SessionConcurrencyError(RuntimeError):
+    """Raised when a concurrent turn write conflicts with the latest saved turn_count."""
+
+
 class InterviewCheckpointer:
     def __init__(self, db_path: str | None = None):
         self.db_path = Path(db_path or settings.checkpoint_db_path)
@@ -18,8 +22,9 @@ class InterviewCheckpointer:
 
     @contextmanager
     def _connect(self):
-        conn = sqlite3.connect(self.db_path)
+        conn = sqlite3.connect(self.db_path, timeout=15.0)
         try:
+            conn.execute("PRAGMA busy_timeout = 15000")
             yield conn
         finally:
             conn.close()
@@ -27,6 +32,7 @@ class InterviewCheckpointer:
     def _init_db(self) -> None:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as conn:
+            conn.execute("PRAGMA journal_mode = WAL")
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS interview_checkpoints (
@@ -50,14 +56,45 @@ class InterviewCheckpointer:
                 )
                 """
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS interview_idempotency (
+                    session_id TEXT NOT NULL,
+                    client_turn_id TEXT NOT NULL,
+                    turn_count INTEGER NOT NULL,
+                    speaker TEXT NOT NULL,
+                    response_text TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    PRIMARY KEY (session_id, client_turn_id)
+                )
+                """
+            )
             conn.commit()
 
-    def save_state(self, session_id: str, state: InterviewState) -> None:
+    def save_state(
+        self,
+        session_id: str,
+        state: InterviewState,
+        *,
+        expected_turn: int | None = None,
+    ) -> None:
         now = datetime.now(UTC).isoformat()
         state_dict = state.model_dump()
         state_json = json.dumps(state_dict)
 
         with self._connect() as conn:
+            if expected_turn is not None:
+                conn.execute("BEGIN IMMEDIATE")
+                row = conn.execute(
+                    "SELECT current_turn FROM interview_active_sessions WHERE session_id = ?",
+                    (session_id,),
+                ).fetchone()
+                if row is not None and int(row[0]) != expected_turn:
+                    conn.rollback()
+                    raise SessionConcurrencyError(
+                        f"Concurrent write on session '{session_id}': "
+                        f"expected turn {expected_turn}, found {row[0]}."
+                    )
             conn.execute(
                 """
                 INSERT OR REPLACE INTO interview_checkpoints
@@ -73,6 +110,62 @@ class InterviewCheckpointer:
                 VALUES (?, ?, ?, ?, ?)
                 """,
                 (session_id, state.problem, state.turnCount, state.stage, now),
+            )
+            conn.commit()
+
+    def get_state_at_turn(self, session_id: str, turn_count: int) -> InterviewState | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT state_json FROM interview_checkpoints
+                WHERE session_id = ? AND turn_count = ?
+                LIMIT 1
+                """,
+                (session_id, turn_count),
+            ).fetchone()
+            if not row:
+                return None
+            return InterviewState.model_validate(json.loads(row[0]))
+
+    def get_idempotent_turn(
+        self,
+        session_id: str,
+        client_turn_id: str,
+    ) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT turn_count, speaker, response_text FROM interview_idempotency
+                WHERE session_id = ? AND client_turn_id = ?
+                LIMIT 1
+                """,
+                (session_id, client_turn_id),
+            ).fetchone()
+            if not row:
+                return None
+            return {
+                "turn_count": int(row[0]),
+                "speaker": str(row[1]),
+                "response_text": str(row[2]),
+            }
+
+    def save_idempotent_turn(
+        self,
+        session_id: str,
+        client_turn_id: str,
+        turn_count: int,
+        speaker: str,
+        response_text: str,
+    ) -> None:
+        now = datetime.now(UTC).isoformat()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO interview_idempotency
+                (session_id, client_turn_id, turn_count, speaker, response_text, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (session_id, client_turn_id, turn_count, speaker, response_text, now),
             )
             conn.commit()
 

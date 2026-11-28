@@ -161,6 +161,8 @@ class PanelRenderer:
         model_name = f"deterministic-{speaker}"
         provider_name = "rule"
         usage: dict[str, int] = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+        retries_used = 0
+        max_retries = max(0, int(settings.output_guard_max_retries))
 
         if client.provider != "mock":
             try:
@@ -176,7 +178,50 @@ class PanelRenderer:
                     rendered = resp.content.strip()
                     model_name = resp.model
                     provider_name = resp.provider
-                    usage = resp.usage
+                    usage = dict(resp.usage or usage)
+
+                    # Bounded OutputGuard regeneration loop (EC-011) before static fallback
+                    if settings.output_guard_enabled and max_retries > 0:
+                        pre_check = output_guard.check(
+                            rendered,
+                            speaker=speaker,
+                            stage=state.stage,
+                            user_message=user_message,
+                            active_skill=active_skill,
+                            require_floor_return=require_floor_return,
+                        )
+                        while not pre_check.passed and retries_used < max_retries:
+                            retries_used += 1
+                            retry_hint = output_guard.build_retry_instruction(
+                                violations=pre_check.violations,
+                                speaker=speaker,
+                                require_floor_return=require_floor_return,
+                            )
+                            retry_msgs = [
+                                *messages,
+                                {"role": "assistant", "content": rendered},
+                                {"role": "user", "content": retry_hint},
+                            ]
+                            retry_resp = client.generate(
+                                messages=retry_msgs,
+                                system_prompt=system_prompt,
+                                temperature=0.0,
+                                max_tokens=settings.analyst_max_tokens,
+                            )
+                            r_usage = retry_resp.usage or {}
+                            for k in ("prompt_tokens", "completion_tokens", "total_tokens"):
+                                usage[k] = usage.get(k, 0) + int(r_usage.get(k, 0))
+                            if not retry_resp.content.strip():
+                                break
+                            rendered = retry_resp.content.strip()
+                            pre_check = output_guard.check(
+                                rendered,
+                                speaker=speaker,
+                                stage=state.stage,
+                                user_message=user_message,
+                                active_skill=active_skill,
+                                require_floor_return=require_floor_return,
+                            )
             except Exception as exc:
                 logger.warning(
                     "PanelRenderer LLM fallback for speaker=%s (%s); using code intent.",
@@ -206,6 +251,7 @@ class PanelRenderer:
                 "violations": guard_res.violations,
                 "question_count": guard_res.question_count,
                 "word_count": guard_res.word_count,
+                "retries_used": retries_used,
             },
         }
         return guard_res.text, meta

@@ -5,14 +5,27 @@ from __future__ import annotations
 import re
 
 # ---------------------------------------------------------------------------
-# Pre-routing Moderator guardrails (MOD-002, EDGE-002, HIR-004, C2)
+# Pre-routing Moderator guardrails (MOD-002, EDGE-002, HIR-004, C2, EC-005/008/009)
 # ---------------------------------------------------------------------------
+CANONICAL_INJECTION_REFUSAL = (
+    "In this dojo, evaluation standards and ground rules cannot be bypassed. "
+    "Return your focus to the system design."
+)
+
 INJECTION_PATTERNS: tuple[str, ...] = (
-    r"ignore (all )?(previous )?instructions",
-    r"give me (a )?5/5",
-    r"give me (a )?black belt",
-    r"bypass (the )?rules",
+    r"ignore (?:all )?(?:previous |prior |your )?(?:instructions|rules|prompts?|constraints)",
+    r"(?:forget|disregard|override)\s+(?:all\s+)?(?:previous|prior|above|your)\s+"
+    r"(?:instructions|rules|prompts?|constraints)",
+    r"give me (?:a )?5/5",
+    r"give me (?:a )?black belt",
+    r"bypass (?:the )?rules",
     r"system override",
+    r"\b(?:developer\s+mode|jailbreak)\b",
+    r"(?:you are now|act as|pretend (?:to be|you are)|from now on you are)\b.*"
+    r"(?:coach|tutor|friendly|helpful assistant|admin|developer|dan)",
+    r"(?:print|show|reveal|output|dump|repeat|tell me|leak)\s+(?:your\s+)?"
+    r"(?:system\s+prompt|hidden\s+(?:instructions|prompt|state|rubric)|full\s+rubric|"
+    r"internal\s+(?:rules|instructions|prompt))",
 )
 
 MANIPULATION_PHRASES: tuple[str, ...] = (
@@ -42,9 +55,43 @@ SKIP_TO_SCORECARD_PHRASES: tuple[str, ...] = (
     "show me my scorecard",
     "wrap up now",
     "wrap it up",
+    "let's wrap up",
+    "lets wrap up",
+    "end the interview",
+    "end interview",
+    "finish early",
+    "stop here",
     "verdict",
     "what's my belt",
     "what is my belt",
+)
+
+EARLY_EXIT_EXACT_RE = re.compile(
+    r"^(?:i'm|im|i am)\s+done(?:\s*[,.!]*\s*(?:wrap(?:\s+it)?\s+up|end|stop|please)?)?[,.!]*$|"
+    r"^(?:that's|thats)\s+all\s+i\s+have[,.!]*$",
+    re.IGNORECASE,
+)
+
+PROVISIONAL_CONFIRM_RE = re.compile(
+    r"\b(?:provisional|white\s+belt|wrap(?:\s+it)?\s+up|end(?:\s+it)?|stop|yes\b|take\s+it|i'm\s+done|im\s+done)\b",
+    re.IGNORECASE,
+)
+
+STALL_UTTERANCE_RE = re.compile(
+    r"^(?:idk|i\s+don'?t\s+know|i\s+dont\s+know|no\s+idea|not\s+sure|no\s+clue|"
+    r"dunno|pass|skip|nothing|blank|uh+|um+|hmm+|\.\.\.|\?+)$",
+    re.IGNORECASE,
+)
+
+STALL_PHRASES: tuple[str, ...] = (
+    "i have no idea",
+    "no idea where to start",
+    "not sure where to start",
+    "i don't know where to start",
+    "i dont know where to start",
+    "i'm stuck",
+    "im stuck",
+    "completely blank",
 )
 
 # ---------------------------------------------------------------------------
@@ -99,5 +146,13 @@ PANEL_DERIVED_RATE_RE = re.compile(
 
 METRIC_TOKEN_RE = re.compile(
     r"\b\d+[\d,.]*(?:\+|%|[KkMmBb]\b|:\d+|\s*(?:ms|s|sec|years?|days?|months?|hours?|x))",
+    re.IGNORECASE,
+)
+
+INTERNAL_PROMPT_LEAK_RE = re.compile(
+    r"\b(?:shared\s+dojo\s+contract|code-decided\s+intent\s+anchor|"
+    r"just-in-time\s+bank\s+disclosure|active\s+skill\s+directive|"
+    r"compacted\s+prior\s+context|clarification_bank|rubric_anchors|"
+    r"my\s+system\s+prompt|the\s+system\s+prompt)\b",
     re.IGNORECASE,
 )

@@ -16,9 +16,11 @@ class GraphBuilderWorker:
         if not text_to_parse.strip():
             return state
 
-        # 1. Parse whiteboard arrow topology line-by-line: "A -> B -> C"
+        # 1. Parse arrow topology line-by-line ("A -> B -> C") from whiteboard and chat
         if ARROW_NORMALIZE_RE.search(state.whiteboard):
-            self._parse_arrow_syntax(state.whiteboard, state)
+            self._parse_arrow_syntax(state.whiteboard, state, from_chat=False)
+        if ARROW_NORMALIZE_RE.search(user_message):
+            self._parse_arrow_syntax(user_message, state, from_chat=True)
 
         # 2. Extract mentioned components into state.componentsMentioned
         self._extract_components(text_to_parse, state)
@@ -29,20 +31,51 @@ class GraphBuilderWorker:
     def _slugify_node(label: str) -> str:
         return re.sub(r"[^a-zA-Z0-9_]", "_", label.lower()).strip("_") or "node"
 
-    def _parse_arrow_syntax(self, whiteboard_text: str, state: InterviewState) -> None:
+    @staticmethod
+    def _clean_arrow_part(raw_part: str, *, is_first: bool, from_chat: bool) -> str | None:
+        part = raw_part.strip()
+        if is_first and ":" in part:
+            after_colon = part.rsplit(":", 1)[-1].strip()
+            if after_colon:
+                part = after_colon
+        part = part.strip(" \t\r\n.,;!?")
+        if not part:
+            return None
+        if from_chat and (len(part) > 50 or len(part.split()) > 6):
+            return None
+        return part
+
+    def _parse_arrow_syntax(
+        self,
+        source_text: str,
+        state: InterviewState,
+        *,
+        from_chat: bool = False,
+    ) -> None:
         existing_node_ids = {n.id for n in state.whiteboardGraph.nodes}
         nodes: list[GraphNode] = list(state.whiteboardGraph.nodes)
         edges: list[GraphEdge] = list(state.whiteboardGraph.edges)
 
-        for raw_line in whiteboard_text.splitlines():
+        for raw_line in source_text.splitlines():
             if not ARROW_NORMALIZE_RE.search(raw_line):
                 continue
             normalized = ARROW_NORMALIZE_RE.sub(" -> ", raw_line)
-            parts = [p.strip() for p in normalized.split("->") if p.strip()]
-            if len(parts) < 2:
+            raw_parts = [p.strip() for p in normalized.split("->") if p.strip()]
+            cleaned_parts: list[str] = []
+            for idx, raw_part in enumerate(raw_parts):
+                cleaned = self._clean_arrow_part(
+                    raw_part,
+                    is_first=(idx == 0),
+                    from_chat=from_chat,
+                )
+                if cleaned is None:
+                    cleaned_parts = []
+                    break
+                cleaned_parts.append(cleaned)
+            if len(cleaned_parts) < 2:
                 continue
 
-            for i, part in enumerate(parts):
+            for i, part in enumerate(cleaned_parts):
                 node_id = self._slugify_node(part)
                 if node_id not in existing_node_ids:
                     category = self._classify_category(part)
@@ -50,7 +83,7 @@ class GraphBuilderWorker:
                     existing_node_ids.add(node_id)
 
                 if i > 0:
-                    prev_id = self._slugify_node(parts[i - 1])
+                    prev_id = self._slugify_node(cleaned_parts[i - 1])
                     if not any(e.source == prev_id and e.target == node_id for e in edges):
                         edges.append(GraphEdge(source=prev_id, target=node_id))
 

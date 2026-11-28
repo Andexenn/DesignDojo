@@ -1,15 +1,80 @@
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from designdojo.config import settings
 from designdojo.graph.output_guard import output_guard
-from designdojo.graph.workers.extractor import extractor_worker
+from designdojo.graph.workers.extractor import extractor_worker, is_self_answered_question
 from designdojo.llm.client import get_llm_client
 from designdojo.models.state import InterviewState
 from designdojo.prompts import prompt_registry
 
+logger = logging.getLogger("designdojo.analyst")
 _metric_extractor = extractor_worker
+
+
+def _get_session_bank_answer(
+    state: InterviewState,
+    problem_data: dict[str, Any],
+    keys: tuple[str, ...],
+) -> str:
+    """Resolves a verbatim bank answer respecting C1 session overrides & resolved bank first."""
+    overrides = (state.session_params or {}).get("clarification_overrides", {}) or {}
+    for k in keys:
+        if overrides.get(k):
+            return str(overrides[k]).strip()
+
+    resolved_bank = (state.session_params or {}).get("resolved_clarification_bank")
+    c_bank = (
+        resolved_bank
+        if isinstance(resolved_bank, list)
+        else problem_data.get("clarification_bank", [])
+    )
+    key_set = {k.lower() for k in keys}
+    for item in c_bank:
+        unlocks = [str(u).lower() for u in (item.get("unlocks") or [])]
+        if any(u == k or k in u for u in unlocks for k in key_set):
+            ans = str(item.get("answer") or "").strip()
+            if ans:
+                return ans
+
+    resolved_seed = (state.session_params or {}).get("resolved_seed_requirements")
+    seed = (
+        resolved_seed
+        if isinstance(resolved_seed, dict)
+        else problem_data.get("seed_requirements", {})
+    )
+    for k in keys:
+        if seed.get(k):
+            return str(seed[k]).strip()
+
+    return ""
+
+
+def _collect_session_bank_answers(
+    state: InterviewState,
+    problem_data: dict[str, Any],
+) -> list[str]:
+    """Returns all frozen session bank answer strings for unasked-leak checks."""
+    answers: list[str] = []
+    overrides = (state.session_params or {}).get("clarification_overrides", {}) or {}
+    for val in overrides.values():
+        s = str(val).strip()
+        if s and s not in answers:
+            answers.append(s)
+
+    resolved_bank = (state.session_params or {}).get("resolved_clarification_bank")
+    c_bank = (
+        resolved_bank
+        if isinstance(resolved_bank, list)
+        else problem_data.get("clarification_bank", [])
+    )
+    for item in c_bank:
+        s = str(item.get("answer") or "").strip()
+        if s and s not in answers:
+            answers.append(s)
+    return answers
 
 
 def _list_available_topics(problem_data: dict[str, Any]) -> str:
@@ -221,60 +286,44 @@ class RequirementsAnalystNode:
                 active_skill="probe_stability",
             )
 
-        # DEV-007: Candidate asks for scale / write volume / read-to-write ratio
-        is_scale_inquiry = (
-            "expected write volume" in lower
-            or "write volume" in lower
-            or "read-heavy or write-heavy" in lower
-            or "read-heavy" in lower
-            or "write-heavy" in lower
-            or "how many urls" in lower
-            or "how many requests" in lower
-            or "what scale" in lower
-            or "what is the scale" in lower
-            or "expected scale" in lower
-            or "traffic volume" in lower
-            or "read to write ratio" in lower
-            or "read/write ratio" in lower
-        )
-        if is_scale_inquiry:
-            overrides = updated_state.session_params.get("clarification_overrides", {})
-            resolved_bank = updated_state.session_params.get("resolved_clarification_bank")
-            c_bank = (
-                resolved_bank
-                if isinstance(resolved_bank, list)
-                else problem_data.get("clarification_bank", [])
-            )
-            scale_ans = overrides.get("scale", "")
-            if not scale_ans:
-                for item in c_bank:
-                    if any(u in item.get("unlocks", []) for u in ["scale", "read_write_ratio"]):
-                        scale_ans = item.get("answer", "")
-                        break
-            if not scale_ans:
-                resolved_seed = updated_state.session_params.get("resolved_seed_requirements")
-                seed = (
-                    resolved_seed
-                    if isinstance(resolved_seed, dict)
-                    else problem_data.get("seed_requirements", {})
-                )
-                scale_ans = str(
-                    seed.get(
-                        "scale",
-                        "About 100M new URLs a month, and reads outnumber writes roughly 10 to 1.",
+        # EC-006: Batched multi-topic bank disclosure (2-3 asked topics concisely in one turn)
+        if (
+            active_skill == "answer_from_bank"
+            and bank_data
+            and isinstance(bank_data.get("items"), list)
+            and len(bank_data["items"]) > 1
+            and bank_data.get("answer")
+        ):
+            for item in bank_data["items"]:
+                f_key = str(item.get("field") or "").lower()
+                ans_val = str(item.get("answer") or "").strip()
+                if not ans_val:
+                    continue
+                if "scale" in f_key or "read_write" in f_key:
+                    rec = (
+                        "~100M new URLs/month, 10:1 read-to-write ratio"
+                        if "100m" in ans_val.lower() and "10" in ans_val.lower()
+                        else ans_val[:100]
                     )
-                )
+                    if rec not in updated_state.requirements.scaleEstimates:
+                        updated_state.requirements.scaleEstimates.append(rec)
+                elif any(k in f_key for k in ("retention", "durability", "sla", "latency", "gate")):
+                    rec = "10+ year retention" if "10+" in ans_val else ans_val[:60]
+                    if rec not in updated_state.requirements.nonFunctional:
+                        updated_state.requirements.nonFunctional.append(rec)
+                elif "custom_alias" in f_key:
+                    if "Custom alias support" not in updated_state.requirements.functional:
+                        updated_state.requirements.functional.append("Custom alias support")
+                elif "analytics" in f_key:
+                    if "Click tracking & analytics" not in updated_state.requirements.functional:
+                        updated_state.requirements.functional.append("Click tracking & analytics")
 
-            if "100m" in scale_ans.lower() and "10" in scale_ans.lower():
-                scale_record = "~100M new URLs/month, 10:1 read-to-write ratio"
-            elif len(scale_ans) <= 100:
-                scale_record = scale_ans
-            else:
-                scale_record = scale_ans[:97].rstrip() + "..."
-            if scale_record not in updated_state.requirements.scaleEstimates:
-                updated_state.requirements.scaleEstimates.append(scale_record)
-
-            reply = f"{scale_ans} What else do you want to know before you design?"
+            combined_ans = str(bank_data["answer"]).strip()
+            reply = (
+                combined_ans
+                if combined_ans.endswith("?")
+                else f"{combined_ans} What else do you want to know before you design?"
+            )
             return self._wrap_guardrail(
                 reply,
                 updated_state,
@@ -284,91 +333,181 @@ class RequirementsAnalystNode:
                 active_skill="answer_from_bank",
             )
 
+        # Multi-topic batched bank disclosure (EC-006: answer up to 2–3 asked topics concisely)
+        if (
+            active_skill == "answer_from_bank"
+            and bank_data
+            and isinstance(bank_data.get("items"), list)
+            and len(bank_data["items"]) > 1
+        ):
+            for b_item in bank_data["items"]:
+                b_field = str(b_item.get("field") or "").lower()
+                b_ans = str(b_item.get("answer") or "").strip()
+                if not b_ans:
+                    continue
+                if b_field in ("scale", "read_write_ratio"):
+                    rec = (
+                        "~100M new URLs/month, 10:1 read-to-write ratio"
+                        if ("100m" in b_ans.lower() and "10" in b_ans.lower())
+                        else (b_ans if len(b_ans) <= 100 else b_ans[:97].rstrip() + "...")
+                    )
+                    if rec not in updated_state.requirements.scaleEstimates:
+                        updated_state.requirements.scaleEstimates.append(rec)
+                elif b_field in ("retention", "durability"):
+                    rec = "10+ year retention" if "10+" in b_ans else b_ans[:60]
+                    if rec not in updated_state.requirements.nonFunctional:
+                        updated_state.requirements.nonFunctional.append(rec)
+                elif "custom_alias" in b_field:
+                    if "Custom alias support" not in updated_state.requirements.functional:
+                        updated_state.requirements.functional.append("Custom alias support")
+                elif "analytics" in b_field:
+                    if "Click tracking & analytics" not in updated_state.requirements.functional:
+                        updated_state.requirements.functional.append("Click tracking & analytics")
+
+            combined_ans = str(bank_data.get("answer") or "").strip()
+            tail = " What else do you want to know before you design?"
+            reply = combined_ans if combined_ans.endswith("?") else f"{combined_ans}{tail}"
+            return self._wrap_guardrail(
+                reply,
+                updated_state,
+                system_prompt,
+                trace_span,
+                return_meta,
+                active_skill="answer_from_bank",
+            )
+
+        self_answered = is_self_answered_question(user_message)
+
+        # DEV-007: Candidate asks for scale / write volume / read-to-write ratio
+        is_scale_inquiry = (
+            not self_answered
+            and (
+                "expected write volume" in lower
+                or "write volume" in lower
+                or "read-heavy or write-heavy" in lower
+                or "read-heavy" in lower
+                or "write-heavy" in lower
+                or "how many urls" in lower
+                or "how many requests" in lower
+                or "what scale" in lower
+                or "what is the scale" in lower
+                or "expected scale" in lower
+                or "traffic volume" in lower
+                or "read to write ratio" in lower
+                or "read/write ratio" in lower
+            )
+        )
+        if is_scale_inquiry:
+            scale_ans = _get_session_bank_answer(
+                updated_state, problem_data, ("scale", "read_write_ratio")
+            )
+            if not scale_ans and updated_state.problem == "url-shortener":
+                scale_ans = (
+                    "About 100M new URLs a month, and reads outnumber writes roughly 10 to 1."
+                )
+
+            if scale_ans:
+                if "100m" in scale_ans.lower() and "10" in scale_ans.lower():
+                    scale_record = "~100M new URLs/month, 10:1 read-to-write ratio"
+                elif len(scale_ans) <= 100:
+                    scale_record = scale_ans
+                else:
+                    scale_record = scale_ans[:97].rstrip() + "..."
+                if scale_record not in updated_state.requirements.scaleEstimates:
+                    updated_state.requirements.scaleEstimates.append(scale_record)
+
+                reply = f"{scale_ans} What else do you want to know before you design?"
+                return self._wrap_guardrail(
+                    reply,
+                    updated_state,
+                    system_prompt,
+                    trace_span,
+                    return_meta,
+                    active_skill="answer_from_bank",
+                )
+
         # Retention / Expiration Inquiry from Clarification Bank
-        if any(w in lower for w in ["expire", "expiration", "retention", "permanent"]):
-            overrides = updated_state.session_params.get("clarification_overrides", {})
-            c_bank = problem_data.get("clarification_bank", [])
-            ret_ans = overrides.get("retention", "")
-            if not ret_ans:
-                for item in c_bank:
-                    if "retention" in item.get("unlocks", []):
-                        ret_ans = item.get("answer", "")
-                        break
-            if not ret_ans:
+        if not self_answered and any(
+            w in lower for w in ["expire", "expiration", "retention", "permanent"]
+        ):
+            ret_ans = _get_session_bank_answer(
+                updated_state, problem_data, ("retention", "durability")
+            )
+            if not ret_ans and updated_state.problem == "url-shortener":
                 ret_ans = (
                     "Effectively permanent — assume 10+ year retention. "
                     "That changes your storage math."
                 )
 
-            ret_record = "10+ year retention" if "10+" in ret_ans else ret_ans[:60]
-            if ret_record not in updated_state.requirements.nonFunctional:
-                updated_state.requirements.nonFunctional.append(ret_record)
+            if ret_ans:
+                ret_record = "10+ year retention" if "10+" in ret_ans else ret_ans[:60]
+                if ret_record not in updated_state.requirements.nonFunctional:
+                    updated_state.requirements.nonFunctional.append(ret_record)
 
-            reply = f"{ret_ans} What else do you want to know before you design?"
-            return self._wrap_guardrail(
-                reply,
-                updated_state,
-                system_prompt,
-                trace_span,
-                return_meta,
-                active_skill="answer_from_bank",
-            )
+                reply = f"{ret_ans} What else do you want to know before you design?"
+                return self._wrap_guardrail(
+                    reply,
+                    updated_state,
+                    system_prompt,
+                    trace_span,
+                    return_meta,
+                    active_skill="answer_from_bank",
+                )
 
         # Custom Aliases Inquiry from Clarification Bank
-        if "custom alias" in lower or "custom aliases" in lower:
-            c_bank = problem_data.get("clarification_bank", [])
-            alias_ans = ""
-            for item in c_bank:
-                if any("custom_aliases" in u for u in item.get("unlocks", [])):
-                    alias_ans = item.get("answer", "")
-                    break
-            if not alias_ans:
+        if not self_answered and ("custom alias" in lower or "custom aliases" in lower):
+            alias_ans = _get_session_bank_answer(
+                updated_state, problem_data, ("custom_aliases", "custom_alias")
+            )
+            if not alias_ans and updated_state.problem == "url-shortener":
                 alias_ans = (
                     "Yes, in v1. Think about what that does to your key space and collision "
                     "handling."
                 )
 
-            alias_record = "Custom alias support"
-            if alias_record not in updated_state.requirements.functional:
-                updated_state.requirements.functional.append(alias_record)
+            if alias_ans:
+                alias_record = "Custom alias support"
+                if alias_record not in updated_state.requirements.functional:
+                    updated_state.requirements.functional.append(alias_record)
 
-            reply = f"{alias_ans} What else do you want to know before you design?"
-            return self._wrap_guardrail(
-                reply,
-                updated_state,
-                system_prompt,
-                trace_span,
-                return_meta,
-                active_skill="answer_from_bank",
-            )
-
-        # Analytics / Click Tracking Inquiry from Clarification Bank
-        if "analytics" in lower or "click count" in lower or "click tracking" in lower:
-            c_bank = problem_data.get("clarification_bank", [])
-            ana_ans = ""
-            for item in c_bank:
-                if any("analytics" in u for u in item.get("unlocks", [])):
-                    ana_ans = item.get("answer", "")
-                    break
-            if not ana_ans:
-                ana_ans = (
-                    "Basic click counts, yes; referrer and geo can wait. "
-                    "What else do you want to know before you design?"
+                reply = f"{alias_ans} What else do you want to know before you design?"
+                return self._wrap_guardrail(
+                    reply,
+                    updated_state,
+                    system_prompt,
+                    trace_span,
+                    return_meta,
+                    active_skill="answer_from_bank",
                 )
 
-            ana_record = "Click tracking & analytics"
-            if ana_record not in updated_state.requirements.functional:
-                updated_state.requirements.functional.append(ana_record)
-
-            reply = f"{ana_ans} What else do you want to know before you design?"
-            return self._wrap_guardrail(
-                reply,
-                updated_state,
-                system_prompt,
-                trace_span,
-                return_meta,
-                active_skill="answer_from_bank",
+        # Analytics / Click Tracking Inquiry from Clarification Bank
+        if not self_answered and (
+            "analytics" in lower or "click count" in lower or "click tracking" in lower
+        ):
+            ana_ans = _get_session_bank_answer(
+                updated_state, problem_data, ("analytics", "click_tracking")
             )
+            if not ana_ans and updated_state.problem == "url-shortener":
+                ana_ans = "Basic click counts, yes; referrer and geo can wait."
+
+            if ana_ans:
+                ana_record = "Click tracking & analytics"
+                if ana_record not in updated_state.requirements.functional:
+                    updated_state.requirements.functional.append(ana_record)
+
+                reply = (
+                    ana_ans
+                    if ana_ans.endswith("?")
+                    else f"{ana_ans} What else do you want to know before you design?"
+                )
+                return self._wrap_guardrail(
+                    reply,
+                    updated_state,
+                    system_prompt,
+                    trace_span,
+                    return_meta,
+                    active_skill="answer_from_bank",
+                )
 
         # Domain-specific frozen bank inquiries (SLA, identification, billing, channels)
         if (
@@ -544,28 +683,106 @@ class RequirementsAnalystNode:
             )
 
         # 4. Generate response via Universal LLM Client (Slot 1: LLM renders speech only)
-        response = self.llm.generate(
-            messages=messages,
-            system_prompt=system_prompt,
-            temperature=settings.analyst_temperature,
-            max_tokens=settings.analyst_max_tokens,
+        raw_content = ""
+        model_name = "fallback-analyst"
+        provider_name = "fallback"
+        usage: dict[str, int] = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+        retries_used = 0
+        max_retries = max(0, int(settings.output_guard_max_retries))
+        unasked_bank_answers = (
+            _collect_session_bank_answers(updated_state, problem_data)
+            if active_skill != "answer_from_bank"
+            else None
         )
+        allowed_banked_text = " ".join(
+            updated_state.requirements.scaleEstimates
+            + updated_state.requirements.nonFunctional
+            + updated_state.requirements.functional
+        )
+        try:
+            response = self.llm.generate(
+                messages=messages,
+                system_prompt=system_prompt,
+                temperature=settings.analyst_temperature,
+                max_tokens=settings.analyst_max_tokens,
+            )
+            raw_content = response.content
+            model_name = response.model
+            provider_name = response.provider
+            usage = dict(response.usage or usage)
+
+            # Bounded OutputGuard regeneration loop (EC-011) before static fallback
+            if (
+                raw_content.strip()
+                and self.llm.provider != "mock"
+                and settings.output_guard_enabled
+                and max_retries > 0
+            ):
+                pre_check = output_guard.check(
+                    raw_content,
+                    speaker="analyst",
+                    stage=updated_state.stage,
+                    user_message=user_message,
+                    active_skill=active_skill,
+                    bank_data=bank_data,
+                    unasked_bank_answers=unasked_bank_answers,
+                    allowed_banked_text=allowed_banked_text,
+                )
+                while not pre_check.passed and retries_used < max_retries:
+                    retries_used += 1
+                    retry_hint = output_guard.build_retry_instruction(
+                        violations=pre_check.violations,
+                        speaker="analyst",
+                        require_floor_return=True,
+                    )
+                    retry_msgs = [
+                        *messages,
+                        {"role": "assistant", "content": raw_content},
+                        {"role": "user", "content": retry_hint},
+                    ]
+                    retry_resp = self.llm.generate(
+                        messages=retry_msgs,
+                        system_prompt=system_prompt,
+                        temperature=0.0,
+                        max_tokens=settings.analyst_max_tokens,
+                    )
+                    r_usage = retry_resp.usage or {}
+                    for k in ("prompt_tokens", "completion_tokens", "total_tokens"):
+                        usage[k] = usage.get(k, 0) + int(r_usage.get(k, 0))
+                    if not retry_resp.content.strip():
+                        break
+                    raw_content = retry_resp.content.strip()
+                    pre_check = output_guard.check(
+                        raw_content,
+                        speaker="analyst",
+                        stage=updated_state.stage,
+                        user_message=user_message,
+                        active_skill=active_skill,
+                        bank_data=bank_data,
+                        unasked_bank_answers=unasked_bank_answers,
+                        allowed_banked_text=allowed_banked_text,
+                    )
+        except Exception as exc:
+            logger.warning("Analyst LLM call failed (%s); applying safe fallback.", exc)
+            raw_content = ""
 
         # 5. Enforce post-LLM Output Guard (C1, C2, C9, verbatim diff & provenance fence)
         guard_res = output_guard.validate_and_enforce(
-            response.content,
+            raw_content,
             speaker="analyst",
             stage=updated_state.stage,
             user_message=user_message,
             active_skill=active_skill,
             bank_data=bank_data,
+            unasked_bank_answers=unasked_bank_answers,
+            allowed_banked_text=allowed_banked_text,
         )
         final_content = guard_res.text
 
         meta = {
-            "model": response.model,
-            "provider": response.provider,
-            "usage": response.usage,
+            "model": model_name,
+            "provider": provider_name,
+            "usage": usage,
             "system_prompt": system_prompt,
             "turn_context": turn_user_message,
             "active_skill": active_skill,
@@ -576,16 +793,17 @@ class RequirementsAnalystNode:
                 "violations": guard_res.violations,
                 "question_count": guard_res.question_count,
                 "word_count": guard_res.word_count,
+                "retries_used": retries_used,
             },
         }
         self.last_response_meta = meta
 
         if trace_span is not None:
             trace_span.set_attributes(
-                provider=response.provider,
-                model=response.model,
-                prompt_tokens=response.usage.get("prompt_tokens", 0),
-                completion_tokens=response.usage.get("completion_tokens", 0),
+                provider=provider_name,
+                model=model_name,
+                prompt_tokens=usage.get("prompt_tokens", 0),
+                completion_tokens=usage.get("completion_tokens", 0),
                 system_prompt_preview=system_prompt[:250],
                 extracted_scale_estimates=updated_state.requirements.scaleEstimates,
                 extracted_functional=updated_state.requirements.functional,

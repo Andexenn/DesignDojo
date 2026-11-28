@@ -140,6 +140,7 @@ class TurnRequest(BaseModel):
     session_id: str
     user_message: str
     whiteboard: str | None = None
+    client_turn_id: str | None = None
 
 
 class TurnResponse(BaseModel):

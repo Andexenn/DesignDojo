@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from designdojo.config import settings
 from designdojo.core.sanitizer import sanitize_str
 from designdojo.graph.workflow import InterviewGraphState, interview_workflow
 from designdojo.loaders.problem_loader import ProblemLoader
@@ -23,11 +24,21 @@ def process_turn(
     (CoverageTracker, EvidenceRecorder) while recording local traces.
     """
     user_message = sanitize_str(user_message)
+    input_truncated = False
+    max_msg_chars = max(200, int(settings.max_user_message_chars))
+    if len(user_message) > max_msg_chars:
+        user_message = user_message[:max_msg_chars].rstrip()
+        input_truncated = True
+
     updated_state = state.model_copy(deep=True)
     updated_state.turnCount += 1
 
     if whiteboard is not None:
-        updated_state.whiteboard = whiteboard
+        max_wb_chars = max(500, int(settings.max_whiteboard_chars))
+        clean_wb = sanitize_str(whiteboard)
+        updated_state.whiteboard = (
+            clean_wb[:max_wb_chars] if len(clean_wb) > max_wb_chars else clean_wb
+        )
 
     # Append candidate user message to conversation transcript
     updated_state.messages.append(
@@ -73,6 +84,8 @@ def process_turn(
                 tool_calls_count=len(final_state.toolCalls),
                 coverage_count=len(final_state.coverage),
                 stage=final_state.stage,
+                input_truncated=input_truncated,
+                skill_arbitration=meta.get("skill_arbitration"),
             )
 
         # 2. Specialist execution span

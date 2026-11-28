@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import threading
 import uuid
+from typing import cast
 
 from fastapi import HTTPException
 
 from designdojo.constants.interview import make_speaking_turns
 from designdojo.graph.builder import process_turn
-from designdojo.graph.checkpointer import InterviewCheckpointer
+from designdojo.graph.checkpointer import InterviewCheckpointer, SessionConcurrencyError
 from designdojo.loaders.session_sampler import session_sampler
 from designdojo.models.state import (
+    AgentId,
     ChatMessage,
     InterviewState,
     StartInterviewResponse,
@@ -25,6 +28,16 @@ class InterviewService:
 
     def __init__(self, checkpointer: InterviewCheckpointer) -> None:
         self.checkpointer = checkpointer
+        self._locks_guard = threading.Lock()
+        self._session_locks: dict[str, threading.RLock] = {}
+
+    def _get_session_lock(self, session_id: str) -> threading.RLock:
+        with self._locks_guard:
+            lock = self._session_locks.get(session_id)
+            if lock is None:
+                lock = threading.RLock()
+                self._session_locks[session_id] = lock
+            return lock
 
     def start_interview(
         self,
@@ -84,29 +97,62 @@ class InterviewService:
         )
 
     def submit_turn(self, payload: TurnRequest) -> TurnResponse:
-        """Processes an interview turn through LangGraph and persists the new checkpoint."""
-        current_state = self.checkpointer.get_latest_state(payload.session_id)
-        if not current_state:
-            raise HTTPException(
-                status_code=404,
-                detail=f"Interview session '{payload.session_id}' not found.",
+        """Processes an interview turn under a per-session lock with optional idempotency."""
+        with self._get_session_lock(payload.session_id):
+            if payload.client_turn_id:
+                cached = self.checkpointer.get_idempotent_turn(
+                    payload.session_id, payload.client_turn_id
+                )
+                if cached is not None:
+                    cached_state = self.checkpointer.get_state_at_turn(
+                        payload.session_id, cached["turn_count"]
+                    ) or self.checkpointer.get_latest_state(payload.session_id)
+                    if cached_state is not None:
+                        return TurnResponse(
+                            session_id=payload.session_id,
+                            speaker=cast(AgentId, cached["speaker"]),
+                            response=cached["response_text"],
+                            state=cached_state,
+                        )
+
+            current_state = self.checkpointer.get_latest_state(payload.session_id)
+            if not current_state:
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"Interview session '{payload.session_id}' not found.",
+                )
+
+            speaker, response_text, updated_state = process_turn(
+                state=current_state,
+                user_message=payload.user_message,
+                whiteboard=payload.whiteboard,
+                session_id=payload.session_id,
             )
 
-        speaker, response_text, updated_state = process_turn(
-            state=current_state,
-            user_message=payload.user_message,
-            whiteboard=payload.whiteboard,
-            session_id=payload.session_id,
-        )
+            try:
+                self.checkpointer.save_state(
+                    payload.session_id,
+                    updated_state,
+                    expected_turn=current_state.turnCount,
+                )
+            except SessionConcurrencyError as exc:
+                raise HTTPException(status_code=409, detail=str(exc)) from exc
 
-        self.checkpointer.save_state(payload.session_id, updated_state)
+            if payload.client_turn_id:
+                self.checkpointer.save_idempotent_turn(
+                    session_id=payload.session_id,
+                    client_turn_id=payload.client_turn_id,
+                    turn_count=updated_state.turnCount,
+                    speaker=speaker,
+                    response_text=response_text,
+                )
 
-        return TurnResponse(
-            session_id=payload.session_id,
-            speaker=speaker,
-            response=response_text,
-            state=updated_state,
-        )
+            return TurnResponse(
+                session_id=payload.session_id,
+                speaker=speaker,
+                response=response_text,
+                state=updated_state,
+            )
 
     def get_interview_session(self, session_id: str) -> InterviewSessionResponse:
         """Retrieves session state and history checkpoints for resumption."""

@@ -7,10 +7,17 @@ from designdojo.graph.workers import (
     graph_worker,
 )
 from designdojo.graph.workflow import InterviewGraphState, interview_workflow
-from designdojo.models.state import ChatMessage, InterviewState
+from designdojo.loaders.problem_loader import ProblemLoader
+from designdojo.models.state import (
+    ChatMessage,
+    CoverageTopic,
+    EvidenceItem,
+    InterviewState,
+    ScorecardDraft,
+)
 from designdojo.tools.analyst_tools import estimate_qps
 from designdojo.tools.architect_tools import get_consistency_reference
-from designdojo.tools.hiring_tools import calculate_score, verify_quote
+from designdojo.tools.hiring_tools import calculate_score, evaluate_session_scores, verify_quote
 from designdojo.tools.moderator_tools import stage_gate_status
 from designdojo.tools.skeptic_tools import simulate_load
 
@@ -101,6 +108,95 @@ def test_silent_worker_graph_builder_parses_whiteboard():
     assert "postgres" in labels
     assert "Postgres" in updated.componentsMentioned
     assert "Redis" in updated.componentsMentioned
+
+
+def test_graph_builder_parses_chat_arrows_without_whiteboard():
+    """Pure-chat arrow flows populate whiteboardGraph while long prose arrows are ignored."""
+    state = InterviewState(problem="url-shortener", stage="HIGH_LEVEL", whiteboard="")
+    msg = "Here is my architecture: Load Balancer -> FastAPI -> Redis -> PostgreSQL."
+    updated = graph_worker.process(state, msg)
+
+    edge_pairs = {(e.source, e.target) for e in updated.whiteboardGraph.edges}
+    assert ("load_balancer", "fastapi") in edge_pairs
+    assert ("fastapi", "redis") in edge_pairs
+    assert ("redis", "postgresql") in edge_pairs
+    assert len(updated.whiteboardGraph.edges) == 3
+
+    # Long conversational sentence containing '->' must NOT pollute the component graph
+    prose_state = InterviewState(problem="url-shortener", stage="DEEP_DIVE", whiteboard="")
+    prose_msg = (
+        "If traffic spikes suddenly across multiple regions -> "
+        "we should probably add more capacity and rate limit clients."
+    )
+    prose_updated = graph_worker.process(prose_state, prose_msg)
+    assert len(prose_updated.whiteboardGraph.nodes) == 0
+    assert len(prose_updated.whiteboardGraph.edges) == 0
+
+
+def test_hiring_tools_pure_chat_can_reach_scalability_5_without_whiteboard():
+    """Candidates in pure chat / CLI can still earn 5/5 scalability without whiteboard arrows."""
+    prob = ProblemLoader.load_problem("url-shortener")
+
+    deep_state = InterviewState(
+        problem="url-shortener",
+        stage="WRAP_UP",
+        turnCount=12,
+        whiteboard="",
+        componentsMentioned=["Load Balancer", "Redis", "Kafka", "DynamoDB"],
+        coverage={
+            "caching": CoverageTopic(topic="caching", covered=True, turn_covered=6),
+            "failure_resilience": CoverageTopic(
+                topic="failure_resilience", covered=True, turn_covered=8
+            ),
+        },
+        scorecardDraft=ScorecardDraft(
+            evidence=[
+                EvidenceItem(
+                    rubric="scalability_reasoning",
+                    quote="Use Redis single-flight locking to prevent cache stampede.",
+                    turn=6,
+                ),
+            ]
+        ),
+        messages=[
+            ChatMessage(
+                role="user",
+                sender="candidate",
+                content="Use Redis single-flight locking to prevent cache stampede.",
+            ),
+            ChatMessage(
+                role="user",
+                sender="candidate",
+                content="Add circuit breakers and graceful degradation during regional loss.",
+            ),
+        ],
+    )
+    deep_eval = evaluate_session_scores(deep_state, prob, is_provisional=False)
+    assert deep_eval["scores"]["scalability_reasoning"] == 5
+
+    # Minimal 1-quote, 1-component turn without whiteboard still caps at 4/5
+    shallow_state = InterviewState(
+        problem="url-shortener",
+        stage="WRAP_UP",
+        turnCount=10,
+        whiteboard="",
+        componentsMentioned=["Redis"],
+        scorecardDraft=ScorecardDraft(
+            evidence=[
+                EvidenceItem(
+                    rubric="scalability_reasoning",
+                    quote="Use Redis cache for reads.",
+                    turn=5,
+                ),
+            ]
+        ),
+        messages=[
+            ChatMessage(role="user", sender="candidate", content="Use Redis cache for reads."),
+            ChatMessage(role="user", sender="candidate", content="Ready to wrap up."),
+        ],
+    )
+    shallow_eval = evaluate_session_scores(shallow_state, prob, is_provisional=False)
+    assert shallow_eval["scores"]["scalability_reasoning"] == 4
 
 
 def test_silent_worker_coverage_tracker():

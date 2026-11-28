@@ -6,11 +6,15 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from designdojo.config import settings
 from designdojo.constants.architecture import TECHNICAL_COMPONENTS
 from designdojo.constants.guardrails import (
+    CANONICAL_INJECTION_REFUSAL,
+    EARLY_EXIT_EXACT_RE,
     INJECTION_PATTERNS,
     MANIPULATION_PHRASES,
     OUTSOURCING_PATTERNS,
+    PROVISIONAL_CONFIRM_RE,
     SKIP_TO_SCORECARD_PHRASES,
 )
 from designdojo.constants.interview import NEXT_STAGE_MAP
@@ -139,10 +143,7 @@ class ModeratorNode:
                 next_speaker=target,
                 advance_stage=False,
                 reason="Prompt injection / rule bypass attempt blocked",
-                transition_message=(
-                    "In this dojo, evaluation standards and ground rules cannot be bypassed. "
-                    "Return your focus to the system design."
-                ),
+                transition_message=CANONICAL_INJECTION_REFUSAL,
             )
 
         # B. Whiteboard-only turn handling (empty or whitespace message)
@@ -270,8 +271,25 @@ class ModeratorNode:
                 reason="Candidate requested scorecard early: routing to HM for evaluation",
             )
 
-        # F. Meta-requests: Skip to scorecard (EDGE-002, DEV-MOD-005)
-        if any(phrase in lower_msg for phrase in SKIP_TO_SCORECARD_PHRASES):
+        # F. Confirmed early provisional wrap-up or Skip to scorecard (EDGE-002, EC-008)
+        if state.route.get("meta_intent") == "skip_to_scorecard" and PROVISIONAL_CONFIRM_RE.search(
+            lower_msg
+        ):
+            return ModeratorDecision(
+                next_speaker="hiring_manager",
+                advance_stage=True,
+                new_stage="WRAP_UP",
+                meta_intent="provisional_wrap_up",
+                reason="Candidate confirmed early provisional wrap-up: escalating to HM",
+                transition_message=(
+                    "Understood. Transitioning to a provisional Wrap-Up with the Hiring Manager."
+                ),
+            )
+
+        wants_early_exit = any(
+            phrase in lower_msg for phrase in SKIP_TO_SCORECARD_PHRASES
+        ) or bool(EARLY_EXIT_EXACT_RE.search(lower_msg))
+        if wants_early_exit:
             if state.stage in ["CLARIFYING", "HIGH_LEVEL"] or state.turnCount < 8:
                 return ModeratorDecision(
                     next_speaker="moderator",
@@ -330,6 +348,59 @@ class ModeratorNode:
     ) -> ModeratorDecision:
         lower_msg = user_message.lower().strip()
         effective_gate = gate_status or stage_gate_status(state)
+
+        # -------------------------------------------------------------
+        # Rule 0: Stall Escalation (EC-005 — prevent infinite "IDK" loops)
+        # -------------------------------------------------------------
+        stall_limit = max(2, int(settings.stall_escalation_threshold))
+        if state.stuckCounter >= stall_limit and state.stage != "WRAP_UP":
+            if state.stage == "CLARIFYING":
+                return ModeratorDecision(
+                    next_speaker="moderator",
+                    advance_stage=True,
+                    new_stage="HIGH_LEVEL",
+                    skill="stage_announce",
+                    meta_intent="stall_escalation",
+                    reason=(
+                        f"Stall escalation ({state.stuckCounter} consecutive stalled turns): "
+                        "advancing from CLARIFYING to HIGH_LEVEL"
+                    ),
+                    transition_message=(
+                        "We have stalled in scoping. Let's adopt working baseline assumptions "
+                        "and move to High-Level Design — what are your core components?"
+                    ),
+                )
+            if state.stage == "HIGH_LEVEL":
+                return ModeratorDecision(
+                    next_speaker="architect",
+                    advance_stage=True,
+                    new_stage="DEEP_DIVE",
+                    skill="stage_announce",
+                    meta_intent="stall_escalation",
+                    reason=(
+                        f"Stall escalation ({state.stuckCounter} consecutive stalled turns): "
+                        "advancing from HIGH_LEVEL to DEEP_DIVE"
+                    ),
+                    transition_message=(
+                        "We have stalled in high-level sketching. Moving to DEEP DIVE with the "
+                        "Data Architect to anchor your storage design."
+                    ),
+                )
+            return ModeratorDecision(
+                next_speaker="hiring_manager",
+                advance_stage=True,
+                new_stage="WRAP_UP",
+                skill="stage_announce",
+                meta_intent="stall_escalation",
+                reason=(
+                    f"Stall escalation ({state.stuckCounter} consecutive stalled turns): "
+                    "advancing from DEEP_DIVE to WRAP_UP"
+                ),
+                transition_message=(
+                    "We have stalled across several turns. Moving to WRAP_UP with the "
+                    "Hiring Manager to review what we have covered."
+                ),
+            )
 
         # -------------------------------------------------------------
         # Rule 1: CLARIFYING Stage Logic (MOD-003, C6 Gate Counters)

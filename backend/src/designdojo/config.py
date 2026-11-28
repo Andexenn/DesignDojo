@@ -218,6 +218,15 @@ class Settings(BaseSettings):
     output_guard_enabled: bool = True
     output_guard_specialist_max_words: int = 120
     output_guard_moderator_max_words: int = 60
+    output_guard_max_retries: int = 1
+
+    # ------------------------------------------------------------------
+    # Input Bounds, Stall Escalation & Clarification Batching
+    # ------------------------------------------------------------------
+    max_user_message_chars: int = 4000
+    max_whiteboard_chars: int = 8000
+    stall_escalation_threshold: int = 3
+    max_bank_topics_per_turn: int = 3
 
     # ------------------------------------------------------------------
     # Memory Compaction & Refetchable Tool-Output Clearing

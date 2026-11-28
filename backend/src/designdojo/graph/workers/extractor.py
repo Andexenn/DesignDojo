@@ -34,6 +34,29 @@ _TECH_CHOICE_RE = re.compile(
     r"\b(?:what|which)\s+(?:database|db)\s+(?:should\s+i|would\s+you)\b",
     re.IGNORECASE,
 )
+_SELF_ANSWER_AFTER_Q_RE = re.compile(
+    r"\b(?:i(?:'ll| will|'m| am)?\s+(?:assume|assuming|use|go with|start with|plan for|target)|"
+    r"let(?:'s| us)\s+(?:assume|use|go with|say)|"
+    r"we(?:'ll| will| can)?\s+(?:assume|use|go with|start with)|"
+    r"my assumption is|actually[, ]|never\s*mind|so\s+(?:i'll|we'll|let's))\b",
+    re.IGNORECASE,
+)
+_TRAILING_PROMPT_RE = re.compile(
+    r"\s*(?:what\s+else\s+do\s+you\s+want\s+to\s+know[^?]*\?|"
+    r"what\s+other\s+scope[^?]*\?)\s*$",
+    re.IGNORECASE,
+)
+
+
+def is_self_answered_question(user_message: str) -> bool:
+    """Detects turns where the candidate asks a question and immediately answers it themselves."""
+    if "?" not in user_message:
+        return False
+    after_last_q = user_message.rsplit("?", 1)[-1].strip()
+    if len(after_last_q.split()) < 3:
+        return False
+    return bool(_SELF_ANSWER_AFTER_Q_RE.search(after_last_q))
+
 
 # Deterministic offline fallback cues when running under LLM_PROVIDER=mock (CI)
 _BANK_TOPIC_CUES: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -120,6 +143,43 @@ def _is_guardrail_message(user_message: str) -> bool:
     if _TECH_CHOICE_RE.search(lower):
         return True
     return any(phrase in lower for phrase in SKIP_TO_SCORECARD_PHRASES)
+
+
+def _combine_bank_resolutions(resolved_items: list[dict[str, Any]]) -> dict[str, Any]:
+    """Combines 1..N bank answers concisely within OutputGuard word budget (EC-006)."""
+    if len(resolved_items) == 1:
+        return resolved_items[0]
+
+    max_words = max(40, settings.output_guard_specialist_max_words - 20)
+    kept: list[dict[str, Any]] = []
+    answer_parts: list[str] = []
+    running_words = 0
+
+    for item in resolved_items:
+        raw_ans = _TRAILING_PROMPT_RE.sub("", str(item.get("answer") or "").strip()).strip()
+        if not raw_ans:
+            continue
+        ans_clean = raw_ans.rstrip("?")
+        if not ans_clean.endswith((".", "!")):
+            ans_clean += "."
+        part_words = len(ans_clean.split())
+        if kept and running_words + part_words > max_words:
+            break
+        kept.append(item)
+        answer_parts.append(ans_clean)
+        running_words += part_words
+
+    if not kept:
+        return resolved_items[0]
+    if len(kept) == 1:
+        return kept[0]
+
+    return {
+        "field": " + ".join(str(it.get("field", "")) for it in kept),
+        "answer": " ".join(answer_parts),
+        "provenance": " + ".join(str(it.get("provenance", "")) for it in kept),
+        "items": kept,
+    }
 
 
 class RequirementsExtractorWorker:
@@ -319,12 +379,24 @@ class RequirementsExtractorWorker:
         seed: dict[str, Any],
         overrides: dict[str, Any],
     ) -> tuple[str | None, dict[str, Any] | None]:
-        """Offline/mock CI keyword bank matcher."""
+        """Offline/mock CI keyword bank matcher supporting up to N asked topics (EC-006)."""
+        max_topics = max(1, int(settings.max_bank_topics_per_turn))
+        resolved_items: list[dict[str, Any]] = []
+        seen_answers: set[str] = set()
+
         for topic_key, cues in _BANK_TOPIC_CUES:
             if any(cue in lower for cue in cues):
                 resolved = self._resolve_bank_topic(topic_key, c_bank, seed, overrides)
-                if resolved:
-                    return resolved
+                if resolved and resolved[1]:
+                    ans_sig = str(resolved[1].get("answer") or "").strip().lower()
+                    if ans_sig and ans_sig not in seen_answers:
+                        seen_answers.add(ans_sig)
+                        resolved_items.append(resolved[1])
+                        if len(resolved_items) >= max_topics:
+                            break
+
+        if resolved_items:
+            return "answer_from_bank", _combine_bank_resolutions(resolved_items)
 
         if any(ind in lower for ind in OUT_OF_BANK_INDICATORS):
             return "deny_out_of_bank", None
@@ -338,7 +410,7 @@ class RequirementsExtractorWorker:
         seed: dict[str, Any],
         overrides: dict[str, Any],
     ) -> tuple[bool, str | None, dict[str, Any] | None]:
-        """LLM-first semantic topic classifier resolving onto frozen bank answers (C1)."""
+        """LLM-first semantic topic classifier resolving 1..N frozen bank answers (C1, EC-006)."""
         client = self._get_llm()
         if client.provider == "mock" or not settings.extractor_llm_enabled:
             return False, None, None
@@ -365,22 +437,55 @@ class RequirementsExtractorWorker:
                 messages=[{"role": "user", "content": user_message}],
                 system_prompt=system_prompt,
                 temperature=settings.extractor_temperature,
-                max_tokens=60,
+                max_tokens=90,
             )
             parsed = _parse_json_object(resp.content)
             if parsed is None:
                 return False, None, None
-            topic = str(parsed.get("topic", "")).strip()
         except Exception as exc:
             logger.warning("Hybrid match_bank LLM call failed (%s); falling back offline.", exc)
             return False, None, None
 
-        if topic == "out_of_bank":
+        raw_topics: list[str] = []
+        if isinstance(parsed.get("topics"), list):
+            raw_topics = [str(t).strip() for t in parsed["topics"] if str(t).strip()]
+        elif parsed.get("topic"):
+            raw_topics = [str(parsed["topic"]).strip()]
+
+        max_topics = max(1, int(settings.max_bank_topics_per_turn))
+        resolved_items: list[dict[str, Any]] = []
+        seen_answers: set[str] = set()
+        saw_out_of_bank = False
+
+        for topic in raw_topics:
+            if topic == "out_of_bank":
+                saw_out_of_bank = True
+                continue
+            if not topic or topic == "none":
+                continue
+            matched_valid = next(
+                (
+                    vt
+                    for vt in valid_topics
+                    if vt.lower() == topic.lower()
+                    or vt.lower().endswith(f":{topic.lower()}")
+                ),
+                None,
+            )
+            if matched_valid:
+                resolved = self._resolve_bank_topic(matched_valid, c_bank, seed, overrides)
+                if resolved and resolved[1]:
+                    ans_sig = str(resolved[1].get("answer") or "").strip().lower()
+                    if ans_sig and ans_sig not in seen_answers:
+                        seen_answers.add(ans_sig)
+                        resolved_items.append(resolved[1])
+                        if len(resolved_items) >= max_topics:
+                            break
+
+        if resolved_items:
+            return True, "answer_from_bank", _combine_bank_resolutions(resolved_items)
+        if saw_out_of_bank:
             return True, "deny_out_of_bank", None
-        if topic and topic != "none" and topic in valid_topics:
-            resolved = self._resolve_bank_topic(topic, c_bank, seed, overrides)
-            if resolved:
-                return True, resolved[0], resolved[1]
         return True, None, None
 
     def match_bank(
@@ -397,7 +502,11 @@ class RequirementsExtractorWorker:
             or any(lower.startswith(q) for q in INQUIRY_STARTERS)
             or any(phrase in lower for phrase in INQUIRY_PHRASES)
         )
-        if not is_question or _is_guardrail_message(user_message):
+        if (
+            not is_question
+            or _is_guardrail_message(user_message)
+            or is_self_answered_question(user_message)
+        ):
             return None, None
 
         overrides = (session_params or {}).get("clarification_overrides", {}) or {}
