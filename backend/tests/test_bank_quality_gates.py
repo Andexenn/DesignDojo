@@ -103,7 +103,7 @@ def test_single_source_of_truth_resolution_and_derived_math() -> None:
 
 
 def test_vietnam_toll_network_kata_sampling_math_and_collisions() -> None:
-    """New VETC toll kata enforces RFID default, derived 10M/day math, and C-1/C-2 probes."""
+    """Toll-bridge kata matches prompt scope: bridges, RFID default, fee API SLA & ledger."""
     toll_blue = session_sampler.sample_session(
         problem_id="vietnam-toll-network", target_belt="blue"
     )
@@ -112,13 +112,17 @@ def test_vietnam_toll_network_kata_sampling_math_and_collisions() -> None:
     assert toll_blue.target_belt == "blue"
 
     m = toll_blue.params["derived_scale_metrics"]
+    assert m["bridges"] == 30
     assert 115.7 <= m["writes_per_sec_avg"] <= 115.8
     assert m["daily_storage_gb"] == 2.0
     assert m["annual_storage_gb"] == 730.0
     assert len(toll_blue.params["consistency_collisions"]) == 2
 
-    # In-session bank answers confirm mandatory RFID eTag default and frozen 2,000ms partner SLA
+    # In-session bank answers confirm RFID eTag default, frozen fee API SLA, and history retention
     prob = ProblemLoader.load_problem("vietnam-toll-network")
+    assert "several toll bridges in vietnam" in prob["prompt"].lower()
+    assert "transaction history" in prob["prompt"].lower()
+
     resolved_bank, resolved_seed = resolve_frozen_bank(prob, toll_blue.params)
     st = InterviewState(
         problem="vietnam-toll-network",
@@ -131,16 +135,24 @@ def test_vietnam_toll_network_kata_sampling_math_and_collisions() -> None:
         },
     )
     skill_id, data_id = extractor_worker.match_bank(
-        "How are vehicles identified — RFID tags or OCR cameras?",
+        "How are vehicles identified at a toll gate — RFID tags or OCR cameras?",
         prob,
         session_params=st.session_params,
     )
     assert skill_id == "answer_from_bank"
     assert "rfid" in data_id["answer"].lower()
 
+    skill_hist, data_hist = extractor_worker.match_bank(
+        "How long must transaction history be retained?",
+        prob,
+        session_params=st.session_params,
+    )
+    assert skill_hist == "answer_from_bank"
+    assert "7-10 years" in data_hist["answer"]
+
     reply_sla, _ = analyst_node.process(
         state=st,
-        user_message="What is the third-party wallet SLA?",
+        user_message="What is the external third-party fee API SLA?",
         problem_data=prob,
         active_skill="answer_from_bank",
         bank_data={
@@ -151,30 +163,31 @@ def test_vietnam_toll_network_kata_sampling_math_and_collisions() -> None:
     )
     assert "2,000ms" in reply_sla
 
-    # Enumerated collision C-1 and C-2 fire probe_consistency deterministically
+    # Enumerated collision C-1 (gate never block vs sync fee API) & C-2 (retry vs double-charge)
     st_dd = st.model_copy(update={"stage": "DEEP_DIVE"})
     c1_skill, c1_data = extractor_worker.check_consistency_collision(
-        "Each gantry runs a synchronous third-party wallet API check before raising the gate.",
+        "Each bridge gate runs a synchronous external third-party fee API call before passing.",
         st_dd,
         prob,
     )
     assert c1_skill == "probe_consistency"
-    assert c1_data is not None and "gantry" in c1_data["req_a"].lower()
+    assert c1_data is not None and "toll gate" in c1_data["req_a"].lower()
 
     c2_skill, c2_data = extractor_worker.check_consistency_collision(
-        "We automatically retry the wallet API on every timeout to prevent lost tolls.",
+        "We automatically retry the external fee API on timeout to prevent missed billing.",
         st_dd,
         prob,
     )
     assert c2_skill == "probe_consistency"
-    assert c2_data is not None and "double" in c2_data["req_b"].lower()
+    assert c2_data is not None and "double charge" in c2_data["req_b"].lower()
 
 
 def test_derive_scale_metrics_direct() -> None:
-    """Quick unit check on toll throughput math helper."""
+    """Quick unit check on toll-bridge throughput math helper."""
     m = derive_scale_metrics(
-        {"vehicles_per_day": 10_000_000, "plazas": 160, "record_bytes": 200, "peak_factor": 5.0}
+        {"vehicles_per_day": 10_000_000, "bridges": 30, "record_bytes": 200, "peak_factor": 5.0}
     )
     assert m["writes_per_sec_avg"] == 115.74
     assert m["daily_storage_gb"] == 2.0
     assert m["annual_storage_gb"] == 730.0
+    assert m["per_bridge_writes_per_sec_avg"] == 3.86
