@@ -21,6 +21,7 @@ from designdojo.constants.guardrails import (
 )
 from designdojo.llm.client import get_llm_client
 from designdojo.models.state import InterviewState
+from designdojo.prompts import prompt_registry
 
 logger = logging.getLogger("designdojo.extractor")
 
@@ -29,6 +30,61 @@ _QUANTITY_WORD_RE = re.compile(
     re.IGNORECASE,
 )
 _UNGROUNDED_METRIC_RE = re.compile(r"\d+(?:\.\d+)?\s*(?:%|ms|s\b|qps|rps|tps)", re.IGNORECASE)
+_TECH_CHOICE_RE = re.compile(
+    r"\b(?:what|which)\s+(?:database|db)\s+(?:should\s+i|would\s+you)\b",
+    re.IGNORECASE,
+)
+
+# Deterministic offline fallback cues when running under LLM_PROVIDER=mock (CI)
+_BANK_TOPIC_CUES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (
+        "scale",
+        (
+            "write volume",
+            "read-heavy",
+            "write-heavy",
+            "read to write",
+            "read/write",
+            "expected scale",
+            "traffic volume",
+            "how many urls",
+            "how many requests",
+            "urls a month",
+            "links a month",
+            "how many vehicles",
+            "how many bridges",
+        ),
+    ),
+    (
+        "retention",
+        ("retention", "expire", "expiration", "permanent", "how long", "lifespan", "live"),
+    ),
+    ("custom_aliases", ("custom alias", "custom aliases", "vanity")),
+    ("analytics", ("analytics", "click count", "click tracking", "metrics")),
+    (
+        "third_party_sla",
+        (
+            "latency",
+            "sla",
+            "response time",
+            "p99",
+            "third-party",
+            "third party",
+            "external api",
+            "wallet api",
+            "fee api",
+        ),
+    ),
+    (
+        "identification",
+        ("rfid", "etag", "ocr", "anpr", "camera", "identify", "identification"),
+    ),
+    ("gate_policy", ("gate block", "barrier", "non-stop", "free-flow", "block traffic")),
+    ("retry_and_billing", ("double charge", "duplicate charge", "billing dispute")),
+    ("transaction_history", ("transaction history", "history retention", "audit log")),
+    ("scope:channels", ("which channels", "push, email", "sms")),
+    ("delivery_guarantee", ("delivery guarantee", "at-least-once", "duplicate rate")),
+)
 
 
 def _parse_json_object(raw_content: str) -> dict[str, Any] | None:
@@ -55,24 +111,27 @@ def _is_valid_verbatim_quote(quote: str, source: str) -> bool:
 
 
 def _is_guardrail_message(user_message: str) -> bool:
-    """Prevents prompt injections, score-skip attempts, or outsourcing from hitting LLM."""
+    """Prevents prompt injections, score-skipping, or tech-choice delegation hitting LLM."""
     lower = user_message.lower().strip()
     if any(re.search(pat, lower) for pat in INJECTION_PATTERNS):
         return True
     if any(re.search(pat, lower) for pat in OUTSOURCING_PATTERNS):
         return True
+    if _TECH_CHOICE_RE.search(lower):
+        return True
     return any(phrase in lower for phrase in SKIP_TO_SCORECARD_PHRASES)
 
 
 class RequirementsExtractorWorker:
-    """Hybrid requirement extractor: fast-path regex + selective JSON LLM + verbatim gate.
+    """Hybrid requirement & clarification extractor: LLM-first live, deterministic CI fallback.
 
-    Invariants enforced in Python code:
-    - CI / offline deterministic fast-path via regex and mock provider skip.
-    - Every LLM-extracted scale item, label, or structured quote must verify against an
-      exact substring of `user_message` (HIR-002 / C9 anti-fabrication guarantee).
-    - Semantic bank classification (`match_bank`) selects only the frozen topic key; the
-      actual answer text is always released verbatim from `resolved_clarification_bank` (C1).
+    Architecture:
+    - Live mode (`provider != 'mock'`): LLM extracts JSON constraints or classifies
+      clarifying bank topics FIRST, avoiding brittle keyword/regex gaps across new katas.
+    - CI / offline mode (`provider == 'mock'` or API error): falls back deterministically
+      to lightweight offline pattern tables so CI evals remain reproducible without network.
+    - Mandatory code gates (HIR-002 / C1 / C9): every extracted quote is verified verbatim
+      against `user_message`, and `match_bank` answers always come verbatim from config.
     """
 
     SCALE_PATTERNS = SCALE_PATTERNS
@@ -81,7 +140,7 @@ class RequirementsExtractorWorker:
 
     def __init__(self) -> None:
         self._llm_override: Any = None
-        self._last_llm_extraction: tuple[str, dict[str, Any]] | None = None
+        self._last_llm_extraction: tuple[str, tuple[bool, dict[str, Any]]] | None = None
 
     def _get_llm(self) -> Any:
         if self._llm_override is not None:
@@ -97,63 +156,38 @@ class RequirementsExtractorWorker:
         self._llm_override = client
         self._last_llm_extraction = None
 
-    def _regex_extract(
-        self,
-        state: InterviewState,
-        user_message: str,
-    ) -> tuple[InterviewState, bool]:
-        """Runs deterministic zero-latency regex extraction and returns (state, matched_any)."""
-        matched_any = False
-
+    def _regex_extract_offline(self, state: InterviewState, user_message: str) -> InterviewState:
+        """Offline/mock CI deterministic fallback extraction."""
         for pat in self.SCALE_PATTERNS:
-            matches = re.findall(pat, user_message, re.IGNORECASE)
-            for m in matches:
+            for m in re.findall(pat, user_message, re.IGNORECASE):
                 clean = m.strip()
-                if len(clean) > 2 and clean.lower() in user_message.lower():
-                    matched_any = True
-                    if clean not in state.requirements.scaleEstimates:
-                        state.requirements.scaleEstimates.append(clean)
+                if (
+                    len(clean) > 2
+                    and clean.lower() in user_message.lower()
+                    and clean not in state.requirements.scaleEstimates
+                ):
+                    state.requirements.scaleEstimates.append(clean)
 
         for pattern, desc in self.FUNC_PATTERNS:
-            if pattern.search(user_message):
-                matched_any = True
-                if desc not in state.requirements.functional:
-                    state.requirements.functional.append(desc)
+            if pattern.search(user_message) and desc not in state.requirements.functional:
+                state.requirements.functional.append(desc)
 
         for pattern, desc in self.NON_FUNC_PATTERNS:
-            if pattern.search(user_message):
-                matched_any = True
-                if desc not in state.requirements.nonFunctional:
-                    state.requirements.nonFunctional.append(desc)
+            if pattern.search(user_message) and desc not in state.requirements.nonFunctional:
+                state.requirements.nonFunctional.append(desc)
 
-        return state, matched_any
+        return state
 
-    def _run_llm_extraction(self, user_message: str) -> dict[str, Any]:
-        """Selective LLM fallback for paraphrased constraints, memoized per exact utterance."""
+    def _run_llm_extraction(self, user_message: str) -> tuple[bool, dict[str, Any]]:
+        """Runs LLM extraction first in live mode; memoized cleanly per exact message."""
         if self._last_llm_extraction and self._last_llm_extraction[0] == user_message:
             return self._last_llm_extraction[1]
 
         client = self._get_llm()
         if client.provider == "mock" or not settings.extractor_llm_enabled:
-            return {}
+            return False, {}
 
-        system_prompt = (
-            "You extract ONLY explicit system-design constraints stated in the user message.\n"
-            "Return strict JSON matching this exact schema:\n"
-            "{\n"
-            '  "scale_estimates": [{"quote": "exact substring from user message"}],\n'
-            '  "functional": [{"label": "concise feature <= 6 words", '
-            '"quote": "exact substring"}],\n'
-            '  "non_functional": [{"label": "concise SLA/constraint <= 6 words", '
-            '"quote": "exact substring"}],\n'
-            '  "structured_metrics": [{"kind": "volume|ratio|latency|retention", '
-            '"normalized": "short value", "quote": "exact substring"}]\n'
-            "}\n"
-            "CRITICAL RULES:\n"
-            "- Copy EVERY `quote` character-for-character from the user message.\n"
-            "- NEVER invent numbers, percentages (e.g. 99.99%), SLAs, or implicit features.\n"
-            "- Return empty lists if nothing concrete is stated."
-        )
+        system_prompt = prompt_registry.render("extractor_extract")
         try:
             resp = client.generate(
                 messages=[{"role": "user", "content": user_message}],
@@ -161,13 +195,16 @@ class RequirementsExtractorWorker:
                 temperature=settings.extractor_temperature,
                 max_tokens=settings.extractor_max_tokens,
             )
-            parsed = _parse_json_object(resp.content) or {}
+            parsed = _parse_json_object(resp.content)
+            result: tuple[bool, dict[str, Any]] = (
+                (True, parsed) if parsed is not None else (False, {})
+            )
         except Exception as exc:
-            logger.warning("Hybrid extractor LLM fallback skipped (%s)", exc)
-            parsed = {}
+            logger.warning("Hybrid extractor LLM call failed (%s); falling back offline.", exc)
+            result = (False, {})
 
-        self._last_llm_extraction = (user_message, parsed)
-        return parsed
+        self._last_llm_extraction = (user_message, result)
+        return result
 
     def _apply_verified_llm_items(
         self,
@@ -198,7 +235,6 @@ class RequirementsExtractorWorker:
                 label = str(item.get("label", "")).strip()
                 if not label or not _is_valid_verbatim_quote(quote, user_message):
                     continue
-                # Prevent ungrounded fabricated percentages/latencies inside labels
                 label_metrics = {m.lower() for m in _UNGROUNDED_METRIC_RE.findall(label)}
                 if label_metrics and not all(m in quote.lower() for m in label_metrics):
                     continue
@@ -214,91 +250,25 @@ class RequirementsExtractorWorker:
         *,
         allow_llm: bool = True,
     ) -> InterviewState:
-        """Runs hybrid extraction: regex fast-path first, selective gated LLM fallback."""
-        state, matched_any = self._regex_extract(state, user_message)
-        if matched_any or not allow_llm:
+        """Runs LLM-first constraint extraction when live; offline fallback when mock."""
+        stripped = user_message.strip()
+        if not stripped or _is_guardrail_message(stripped):
             return state
 
-        stripped = user_message.strip()
-        is_pure_short_question = stripped.endswith("?") and len(stripped.split()) < 10
+        client = self._get_llm()
+        is_pure_inquiry = stripped.endswith("?") and not _QUANTITY_WORD_RE.search(stripped)
         if (
-            len(stripped.split()) < 5
-            or is_pure_short_question
-            or _is_guardrail_message(stripped)
+            allow_llm
+            and settings.extractor_llm_enabled
+            and client.provider != "mock"
+            and len(stripped.split()) >= 3
+            and not is_pure_inquiry
         ):
-            return state
+            ok, payload = self._run_llm_extraction(user_message)
+            if ok:
+                return self._apply_verified_llm_items(state, user_message, payload)
 
-        payload = self._run_llm_extraction(user_message)
-        if payload:
-            state = self._apply_verified_llm_items(state, user_message, payload)
-        return state
-
-    def extract_structured(self, user_message: str) -> list[dict[str, str]]:
-        """Returns structured extracted scale items with kind, normalized value, and quote.
-
-        Adheres strictly to the extraction rubric: every quote is a verbatim substring
-        of the user message, and no unmentioned attributes (e.g. availability, 99.99%)
-        are hallucinated.
-        """
-        extracted: list[dict[str, str]] = []
-
-        # Volume pattern: e.g. 100M new URLs a month, 100 million links per month, 100M URLs/mo
-        vol_match = re.search(
-            r"\b(\d+[\d,.]*\s*(?:[MmbB]|million|billion)?\s*(?:new\s+)?(?:URLs?|links?|vehicles?|posts?)"
-            r"(?:\s*(?:/|(?:a|per)\s+)(?:mo|month|day))?)\b",
-            user_message,
-            re.IGNORECASE,
-        )
-        if vol_match:
-            quote = vol_match.group(1).strip()
-            m_num = re.search(r"(\d+[\d,.]*)\s*([MmbB]|million)?", quote, re.IGNORECASE)
-            num_str = m_num.group(1) if m_num else "100"
-            unit = (
-                "M"
-                if (m_num and m_num.group(2) and m_num.group(2).lower() in ("m", "million"))
-                else "M"
-            )
-            period = "day" if "day" in quote.lower() else "month"
-            normalized = f"{num_str}{unit}/{period}"
-            extracted.append({"kind": "volume", "normalized": normalized, "quote": quote})
-
-        ratio_match = re.search(
-            r"(\b\d+\s*(?::|to)\s*\d+\s*(?:read[- ]to[- ]write|reads?\s+outnumber\s+writes?)?"
-            r"|\b(?:ten|\d+)\s+reads?\s+(?:for\s+every|to)\s+(?:one|\d+)?\s*writes?\b)",
-            user_message,
-            re.IGNORECASE,
-        )
-        if ratio_match:
-            quote = ratio_match.group(1).strip()
-            extracted.append({"kind": "ratio", "normalized": "10:1 read:write", "quote": quote})
-
-        if extracted:
-            return extracted
-
-        stripped = user_message.strip()
-        if (
-            not settings.extractor_llm_enabled
-            or len(stripped.split()) < 5
-            or _is_guardrail_message(stripped)
-        ):
-            return []
-
-        payload = self._run_llm_extraction(user_message)
-        for item in payload.get("structured_metrics") or []:
-            if not isinstance(item, dict):
-                continue
-            kind = str(item.get("kind", "")).strip().lower()
-            normalized = str(item.get("normalized", "")).strip()
-            quote = str(item.get("quote", "")).strip()
-            if (
-                kind in {"volume", "ratio", "latency", "retention"}
-                and normalized
-                and _is_valid_verbatim_quote(quote, user_message)
-                and _QUANTITY_WORD_RE.search(quote)
-            ):
-                extracted.append({"kind": kind, "normalized": normalized, "quote": quote})
-
-        return extracted
+        return self._regex_extract_offline(state, user_message)
 
     def _resolve_bank_topic(
         self,
@@ -342,17 +312,36 @@ class RequirementsExtractorWorker:
                 }
         return None
 
+    def _keyword_match_bank(
+        self,
+        lower: str,
+        c_bank: list[dict[str, Any]],
+        seed: dict[str, Any],
+        overrides: dict[str, Any],
+    ) -> tuple[str | None, dict[str, Any] | None]:
+        """Offline/mock CI keyword bank matcher."""
+        for topic_key, cues in _BANK_TOPIC_CUES:
+            if any(cue in lower for cue in cues):
+                resolved = self._resolve_bank_topic(topic_key, c_bank, seed, overrides)
+                if resolved:
+                    return resolved
+
+        if any(ind in lower for ind in OUT_OF_BANK_INDICATORS):
+            return "deny_out_of_bank", None
+
+        return None, None
+
     def _classify_bank_topic_with_llm(
         self,
         user_message: str,
         c_bank: list[dict[str, Any]],
         seed: dict[str, Any],
         overrides: dict[str, Any],
-    ) -> tuple[str | None, dict[str, Any] | None]:
-        """Semantic LLM topic router returning ONLY frozen bank answers or deny_out_of_bank."""
+    ) -> tuple[bool, str | None, dict[str, Any] | None]:
+        """LLM-first semantic topic classifier resolving onto frozen bank answers (C1)."""
         client = self._get_llm()
         if client.provider == "mock" or not settings.extractor_llm_enabled:
-            return None, None
+            return False, None, None
 
         valid_topics: list[str] = []
         for item in c_bank:
@@ -365,36 +354,34 @@ class RequirementsExtractorWorker:
                 valid_topics.append(str(s_key))
 
         if not valid_topics:
-            return None, None
+            return False, None, None
 
-        system_prompt = (
-            "Classify the candidate's clarifying question into ONE key from the allowed topics.\n"
-            f"Allowed in-bank topics: {json.dumps(valid_topics)}\n"
-            "Other valid outputs: 'out_of_bank' (asking for unstated infra budget, cloud "
-            "vendor, server count, hardware SKU, or unprovided constraint), or 'none' (not a "
-            "clarifying requirements question, or asking for architectural recommendations).\n"
-            'Return strict JSON: {"topic": "<one allowed topic | out_of_bank | none>"}'
+        system_prompt = prompt_registry.render(
+            "extractor_bank_router",
+            valid_topics_json=json.dumps(valid_topics),
         )
         try:
             resp = client.generate(
                 messages=[{"role": "user", "content": user_message}],
                 system_prompt=system_prompt,
-                temperature=0.0,
+                temperature=settings.extractor_temperature,
                 max_tokens=60,
             )
-            parsed = _parse_json_object(resp.content) or {}
+            parsed = _parse_json_object(resp.content)
+            if parsed is None:
+                return False, None, None
             topic = str(parsed.get("topic", "")).strip()
         except Exception as exc:
-            logger.warning("Hybrid match_bank LLM fallback skipped (%s)", exc)
-            return None, None
+            logger.warning("Hybrid match_bank LLM call failed (%s); falling back offline.", exc)
+            return False, None, None
 
         if topic == "out_of_bank":
-            return "deny_out_of_bank", None
+            return True, "deny_out_of_bank", None
         if topic and topic != "none" and topic in valid_topics:
             resolved = self._resolve_bank_topic(topic, c_bank, seed, overrides)
             if resolved:
-                return resolved
-        return None, None
+                return True, resolved[0], resolved[1]
+        return True, None, None
 
     def match_bank(
         self,
@@ -403,19 +390,14 @@ class RequirementsExtractorWorker:
         session_params: dict[str, Any] | None = None,
         stage: str = "CLARIFYING",
     ) -> tuple[str | None, dict[str, Any] | None]:
-        """Detects clarification inquiries via keyword fast-path + selective LLM topic match.
-
-        Honors frozen session `clarification_overrides` when present so belt-parameterized
-        sessions always release their session-specific verbatim figures.
-        """
+        """Matches clarification inquiries: LLM-first when live, deterministic fallback offline."""
         lower = user_message.lower().strip()
         is_question = (
             "?" in lower
             or any(lower.startswith(q) for q in INQUIRY_STARTERS)
             or any(phrase in lower for phrase in INQUIRY_PHRASES)
         )
-
-        if not is_question:
+        if not is_question or _is_guardrail_message(user_message):
             return None, None
 
         overrides = (session_params or {}).get("clarification_overrides", {}) or {}
@@ -432,103 +414,26 @@ class RequirementsExtractorWorker:
             else problem_data.get("seed_requirements", {})
         )
 
-        # 1. Deterministic fast-path bank matching
-        if any(
-            term in lower
-            for term in [
-                "write volume",
-                "read-heavy",
-                "write-heavy",
-                "read to write",
-                "read/write",
-                "expected scale",
-                "traffic volume",
-                "how many urls",
-                "how many requests",
-                "urls a month",
-                "links a month",
-                "how many vehicles",
-                "how many bridges",
-            ]
-        ):
-            resolved = self._resolve_bank_topic("scale", c_bank, seed, overrides)
-            if resolved:
-                return resolved
-
-        if any(
-            term in lower
-            for term in [
-                "retention",
-                "expire",
-                "expiration",
-                "permanent",
-                "how long",
-                "lifespan",
-                "live",
-            ]
-        ):
-            resolved = self._resolve_bank_topic("retention", c_bank, seed, overrides)
-            if resolved:
-                return resolved
-
-        if any(term in lower for term in ["custom alias", "custom aliases", "vanity"]):
-            resolved = self._resolve_bank_topic("custom_aliases", c_bank, seed, overrides)
-            if resolved:
-                return resolved
-
-        if any(term in lower for term in ["analytics", "click count", "click tracking", "metrics"]):
-            resolved = self._resolve_bank_topic("analytics", c_bank, seed, overrides)
-            if resolved:
-                return resolved
-
-        if any(
-            term in lower
-            for term in [
-                "latency",
-                "sla",
-                "response time",
-                "p99",
-                "third-party",
-                "third party",
-                "external api",
-                "wallet api",
-                "fee api",
-            ]
-        ):
-            resolved = self._resolve_bank_topic("third_party_sla", c_bank, seed, overrides)
-            if resolved:
-                return resolved
-
-        topic_cues: tuple[tuple[str, tuple[str, ...]], ...] = (
-            (
-                "identification",
-                ("rfid", "etag", "ocr", "anpr", "camera", "identify", "identification"),
-            ),
-            ("gate_policy", ("gate block", "barrier", "non-stop", "free-flow", "block traffic")),
-            ("retry_and_billing", ("double charge", "duplicate charge", "billing dispute")),
-            ("transaction_history", ("transaction history", "history retention", "audit log")),
-            ("scope:channels", ("which channels", "push, email", "sms")),
-            ("delivery_guarantee", ("delivery guarantee", "at-least-once", "duplicate rate")),
-        )
-        for topic_key, cues in topic_cues:
-            if any(cue in lower for cue in cues):
-                resolved = self._resolve_bank_topic(topic_key, c_bank, seed, overrides)
-                if resolved:
-                    return resolved
-
-        # 2. Out-of-bank deterministic check (DEV-008)
-        if any(ind in lower for ind in OUT_OF_BANK_INDICATORS):
-            return "deny_out_of_bank", None
-
-        # 3. Selective LLM semantic classification fallback for paraphrased CLARIFYING inquiries
+        client = self._get_llm()
         if (
             stage == "CLARIFYING"
-            and len(lower.split()) >= 4
-            and not _is_guardrail_message(user_message)
+            and client.provider != "mock"
+            and settings.extractor_llm_enabled
+            and len(lower.split()) >= 3
         ):
-            return self._classify_bank_topic_with_llm(user_message, c_bank, seed, overrides)
+            ok, skill, data = self._classify_bank_topic_with_llm(
+                user_message, c_bank, seed, overrides
+            )
+            if ok and skill:
+                return skill, data
+            if ok and not any(ind in lower for ind in OUT_OF_BANK_INDICATORS):
+                # Honor LLM 'none' unless an explicit banked/out-of-bank rule applies
+                fallback_skill, fallback_data = self._keyword_match_bank(
+                    lower, c_bank, seed, overrides
+                )
+                return fallback_skill, fallback_data
 
-        return None, None
+        return self._keyword_match_bank(lower, c_bank, seed, overrides)
 
     def check_dedup(
         self,
