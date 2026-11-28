@@ -562,6 +562,9 @@ def skeptic_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
         active_skill=active_skill,
         require_floor_return=requires_floor,
     )
+    if "?" in intent_draft and "?" not in specialist_text:
+        trimmed = specialist_text.rstrip(" \t\n\r.!")
+        specialist_text = f"{trimmed}?" if trimmed else intent_draft
 
     st.messages.append(ChatMessage(role="assistant", sender="skeptic", content=specialist_text))
     gstate.response_text = specialist_text
