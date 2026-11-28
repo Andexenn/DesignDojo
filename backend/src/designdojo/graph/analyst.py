@@ -379,6 +379,7 @@ class RequirementsAnalystNode:
                 "third_party_sla",
                 "gate_policy",
                 "retry_and_billing",
+                "transaction_history",
                 "scope:channels",
                 "delivery_guarantee",
             }

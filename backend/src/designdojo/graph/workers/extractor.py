@@ -241,7 +241,17 @@ class RequirementsExtractorWorker:
         # Latency / Third-party SLA inquiry
         if any(
             term in lower
-            for term in ["latency", "sla", "response time", "p99", "third-party", "wallet api"]
+            for term in [
+                "latency",
+                "sla",
+                "response time",
+                "p99",
+                "third-party",
+                "third party",
+                "external api",
+                "wallet api",
+                "fee api",
+            ]
         ):
             if overrides.get("third_party_sla"):
                 return "answer_from_bank", {
@@ -269,14 +279,15 @@ class RequirementsExtractorWorker:
                     "provenance": "bank_verbatim:seed_requirements:latency",
                 }
 
-        # Domain-specific banked topics (toll identification, channels, delivery, billing, gates)
+        # Domain-specific banked topics (toll bridges, channels, delivery, billing, history)
         topic_cues: tuple[tuple[str, tuple[str, ...]], ...] = (
             (
                 "identification",
                 ("rfid", "etag", "ocr", "anpr", "camera", "identify", "identification"),
             ),
-            ("gate_policy", ("gate block", "barrier", "non-stop", "free-flow")),
+            ("gate_policy", ("gate block", "barrier", "non-stop", "free-flow", "block traffic")),
             ("retry_and_billing", ("double charge", "duplicate charge", "billing dispute")),
+            ("transaction_history", ("transaction history", "history retention", "audit log")),
             ("scope:channels", ("which channels", "push, email", "sms")),
             ("delivery_guarantee", ("delivery guarantee", "at-least-once", "duplicate rate")),
         )
@@ -393,11 +404,16 @@ class RequirementsExtractorWorker:
                 "tension": "downstream throttling stalls or drops API request threads",
             }
 
-        # Pair 4: Toll network enumerated collisions (sync gate API vs never-block; retry vs dedup)
+        # Pair 4: Toll bridge enumerated collisions (sync fee API vs never-block; retry vs dedup)
         if state.problem == "vietnam-toll-network":
             session_collisions = (state.session_params or {}).get("consistency_collisions", [])
             if ("synchronous" in lower or "sync" in lower) and (
-                "gate" in lower or "plaza" in lower or "wallet" in lower or "api" in lower
+                "gate" in lower
+                or "bridge" in lower
+                or "plaza" in lower
+                or "fee" in lower
+                or "wallet" in lower
+                or "api" in lower
             ):
                 if session_collisions:
                     first = session_collisions[0]
@@ -407,12 +423,16 @@ class RequirementsExtractorWorker:
                         "tension": first["tension"],
                     }
                 return "probe_consistency", {
-                    "req_a": "non-stop gantry can never block traffic (<100ms edge decision)",
-                    "req_b": "synchronous third-party wallet deduction at the gate",
-                    "tension": "third-party wallet tail latency physically backs up lanes",
+                    "req_a": "toll gate can never block bridge traffic (<100ms local decision)",
+                    "req_b": "fee computed by synchronous third-party API call at the gate",
+                    "tension": "external fee API tail latency physically backs up bridge lanes",
                 }
             if "retry" in lower and (
-                "timeout" in lower or "double charge" in lower or "wallet" in lower
+                "timeout" in lower
+                or "double charge" in lower
+                or "external" in lower
+                or "api" in lower
+                or "account" in lower
             ):
                 if len(session_collisions) >= 2:
                     second = session_collisions[1]

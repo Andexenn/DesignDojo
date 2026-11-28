@@ -193,6 +193,12 @@ def derive_scale_metrics(scale_input: dict[str, Any]) -> dict[str, Any]:
         metrics["key_space_total"] = key_space
         metrics["key_space_runway_years"] = round(runway_years, 1)
 
+    if "bridges" in scale_input and int(scale_input["bridges"]) > 0:
+        bridges = int(scale_input["bridges"])
+        metrics["bridges"] = bridges
+        metrics["per_bridge_writes_per_sec_avg"] = round(writes_per_sec_avg / bridges, 2)
+        metrics["per_bridge_writes_per_sec_peak"] = round(writes_per_sec_peak / bridges, 2)
+
     if "plazas" in scale_input and int(scale_input["plazas"]) > 0:
         plazas = int(scale_input["plazas"])
         metrics["plazas"] = plazas
@@ -237,6 +243,12 @@ def derive_scale_facts(
         facts.append(
             f"Derived key space: {m['key_space_total']:,} codes "
             f"(~{m['key_space_runway_years']:,} years runway at current annual write rate)."
+        )
+    if "bridges" in m:
+        facts.append(
+            f"Derived toll bridge load ({m['bridges']} bridges): "
+            f"{m['per_bridge_writes_per_sec_avg']} avg / "
+            f"{m['per_bridge_writes_per_sec_peak']} peak passages/sec per average bridge."
         )
     if "plazas" in m:
         facts.append(
