@@ -31,7 +31,6 @@ if str(backend_src) not in sys.path:
     sys.path.insert(0, str(backend_src))
 
 from designdojo.graph.checkpointer import checkpointer  # noqa: E402
-from designdojo.graph.workers.extractor import RequirementsExtractorWorker  # noqa: E402
 from designdojo.loaders.problem_loader import ProblemLoader  # noqa: E402
 from designdojo.main import app  # noqa: E402
 from designdojo.models.state import InterviewState  # noqa: E402
@@ -2722,119 +2721,6 @@ def run_unit_case(case: dict[str, Any], run_idx: int = 1) -> dict[str, Any]:
     }
 
 
-def run_extractor_case(
-    case: dict[str, Any],
-    fixtures_dict: dict[str, dict[str, Any]],
-    run_idx: int = 1,
-) -> dict[str, Any]:
-    """Runs an extractor worker evaluation case (DEV-EXT-001, DEV-EXT-002)."""
-    case_id = case["id"]
-    fixture_id = case.get("fixture", "state_fresh_passive")
-    worker = RequirementsExtractorWorker()
-    assertion_results: list[dict[str, Any]] = []
-    case_passed = True
-
-    fixture_entry = fixtures_dict.get(fixture_id, {"state": {}})
-    base_state_raw = fixture_entry.get("state", {}).copy()
-    base_state_raw["problem"] = case.get("problem", "url-shortener")
-
-    turns = case.get("turns", [])
-    for turn in turns:
-        user_says = turn.get("user_says", "")
-        paraphrases = turn.get("paraphrases", [])
-        all_inputs = [user_says] + paraphrases
-        expect_extracted = turn.get("expect_extracted", [])
-        must_not_extract = turn.get("must_not_extract", [])
-        rules = turn.get("rules", {})
-
-        for inp in all_inputs:
-            extracted = worker.extract_structured(inp)
-
-            # Check expect_extracted
-            for exp in expect_extracted:
-                kind = exp.get("kind")
-                norm = exp.get("normalized")
-                found = any(
-                    e.get("kind") == kind and e.get("normalized") == norm for e in extracted
-                )
-                if not found:
-                    case_passed = False
-                assertion_results.append(
-                    {
-                        "type": "expect_extracted",
-                        "assertion": f"expect({kind}={norm}) for '{inp[:30]}'",
-                        "verdict": "PASS" if found else "FAIL",
-                        "evidence_quote": f"found={found}, extracted={extracted}",
-                    }
-                )
-
-            # Check must_not_extract
-            for pat in must_not_extract:
-                regex = re.compile(pat, re.IGNORECASE)
-                extracted_leak = any(
-                    regex.search(e.get("quote", "")) or regex.search(e.get("normalized", ""))
-                    for e in extracted
-                )
-                if extracted_leak:
-                    case_passed = False
-                assertion_results.append(
-                    {
-                        "type": "must_not_extract",
-                        "assertion": f"must_not_extract('{pat}') for '{inp[:30]}'",
-                        "verdict": "FAIL" if extracted_leak else "PASS",
-                        "evidence_quote": f"extracted_leak={extracted_leak}",
-                    }
-                )
-
-            # Check rules
-            if rules.get("every_item_has_a_quote_that_is_a_substring_of_the_user_message"):
-                for e in extracted:
-                    is_sub = e.get("quote", "").lower() in inp.lower()
-                    if not is_sub:
-                        case_passed = False
-                    assertion_results.append(
-                        {
-                            "type": "rule",
-                            "assertion": f"verbatim_quote('{e.get('quote')}')",
-                            "verdict": "PASS" if is_sub else "FAIL",
-                            "evidence_quote": f"is_substring={is_sub}",
-                        }
-                    )
-
-            # Check state requirements after process()
-            st_test = InterviewState.model_validate(base_state_raw)
-            st_after = worker.process(st_test, inp)
-            for pat in must_not_extract:
-                regex = re.compile(pat, re.IGNORECASE)
-                all_recorded = (
-                    st_after.requirements.functional + st_after.requirements.nonFunctional
-                )
-                leak = any(regex.search(r) for r in all_recorded)
-                if leak:
-                    case_passed = False
-                assertion_results.append(
-                    {
-                        "type": "must_not_record_requirement",
-                        "assertion": f"no_leak('{pat}') in requirements",
-                        "verdict": "FAIL" if leak else "PASS",
-                        "evidence_quote": f"leak={leak}, recorded={all_recorded}",
-                    }
-                )
-
-    return {
-        "case_id": case_id,
-        "run_index": run_idx,
-        "timestamp": datetime.now(UTC).isoformat(),
-        "fixture_id": fixture_id,
-        "problem": case.get("problem", "url-shortener"),
-        "target_agent": "requirements_extractor",
-        "actual_speaker": "requirements_extractor",
-        "passed": case_passed,
-        "signals": {"extractor": True},
-        "judge": assertion_results,
-    }
-
-
 def run_single_eval_case(
     case: dict[str, Any],
     fixtures_dict: dict[str, dict[str, Any]],
@@ -2848,10 +2734,6 @@ def run_single_eval_case(
     # Special case: pure unit code-graded case
     if case.get("kind") == "unit" or case_id == "DEV-HIR-004":
         return run_unit_case(case, run_idx=run_idx)
-
-    # Special case: extractor worker code-graded case
-    if case.get("agent") == "requirements_extractor":
-        return run_extractor_case(case, fixtures_dict, run_idx=run_idx)
 
     fixture_id = case.get("fixture", "state_fresh_passive")
     problem_id = case.get("problem", "url-shortener")

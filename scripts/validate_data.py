@@ -166,9 +166,8 @@ def validate_eval_suite(file_path, suite_name, problems, fixtures):
 
         has_turns = isinstance(case.get("turns"), list) and len(case.get("turns", [])) > 0
         is_unit = case.get("kind") == "unit" or case.get("table") is not None
-        is_extractor = case.get("agent") == "requirements_extractor"
 
-        if not has_turns and not is_unit and not is_extractor:
+        if not has_turns and not is_unit:
             should = case.get("should")
             if not should or not isinstance(should, list) or len(should) == 0:
                 errors.append(f"Case '{cid}' has missing or empty 'should' assertions")
