@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 from fastapi import APIRouter, Depends
 
 from designdojo.core.dependencies import get_config_service
@@ -22,7 +24,7 @@ async def get_config(
     service: ConfigService = Depends(get_config_service),
 ) -> ConfigResponse:
     """Returns the currently active LLM provider, OpenJev state, and masked key status."""
-    return service.get_config_status()
+    return await asyncio.to_thread(service.get_config_status)
 
 
 @router.post("", response_model=ConfigUpdateResponse)
@@ -31,7 +33,7 @@ async def update_config(
     service: ConfigService = Depends(get_config_service),
 ) -> ConfigUpdateResponse:
     """Updates runtime provider & OpenJev credentials and persists to ~/.designdojo/config.json."""
-    return service.update_config(payload)
+    return await asyncio.to_thread(service.update_config, payload)
 
 
 @router.post("/jev/health", response_model=JevHealthCheckResponse)
@@ -39,5 +41,5 @@ async def test_jev_connection(
     payload: JevHealthCheckRequest,
     service: ConfigService = Depends(get_config_service),
 ) -> JevHealthCheckResponse:
-    """Probes the configured or supplied OpenJev `/health` endpoint."""
-    return service.check_jev_health(payload)
+    """Asynchronously probes the configured or supplied OpenJev `/health` endpoint."""
+    return await service.acheck_jev_health(payload)

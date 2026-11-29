@@ -23,7 +23,7 @@ async def start_interview(
     service: InterviewService = Depends(get_interview_service),
 ) -> StartInterviewResponse:
     """Initializes a new interview session and checkpoints the opening state."""
-    return service.start_interview(payload.problem, target_belt=payload.target_belt)
+    return await service.astart_interview(payload.problem, target_belt=payload.target_belt)
 
 
 @router.post("/turn", response_model=TurnResponse)
@@ -31,8 +31,8 @@ async def submit_turn(
     payload: TurnRequest,
     service: InterviewService = Depends(get_interview_service),
 ) -> TurnResponse:
-    """Processes a user turn, updates InterviewState, and saves the new checkpoint."""
-    return service.submit_turn(payload)
+    """Processes a user turn off the event loop and saves the new checkpoint."""
+    return await service.asubmit_turn(payload)
 
 
 @router.get("/{session_id}", response_model=InterviewSessionResponse)
@@ -41,7 +41,7 @@ async def get_interview_state(
     service: InterviewService = Depends(get_interview_service),
 ) -> InterviewSessionResponse:
     """Retrieves the latest checkpoint for session resumption."""
-    return service.get_interview_session(session_id)
+    return await service.aget_interview_session(session_id)
 
 
 @router.post("/{session_id}/compact")
@@ -51,7 +51,7 @@ async def compact_interview_memory(
     service: InterviewService = Depends(get_interview_service),
 ) -> dict[str, object]:
     """Clears stale refetchable tool outputs and compacts older dialogue into rolling memory."""
-    return service.compact_session_memory(
+    return await service.acompact_session_memory(
         session_id=session_id,
         prune_checkpoints=prune_checkpoints,
     )
@@ -63,4 +63,4 @@ async def delete_interview_session(
     service: InterviewService = Depends(get_interview_service),
 ) -> dict[str, object]:
     """Permanently purges local checkpoints and observability traces for a session (EC-020)."""
-    return service.delete_session(session_id)
+    return await service.adelete_session(session_id)

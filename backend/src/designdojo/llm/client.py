@@ -8,8 +8,10 @@ from pydantic import BaseModel, Field
 
 from designdojo.config import settings
 from designdojo.core.sanitizer import sanitize_unicode
+from designdojo.llm.http_pool import get_async_http_client, get_sync_http_client
 
 logger = logging.getLogger("designdojo.llm")
+_ORIG_HTTPX_CLIENT = httpx.Client
 
 
 def _normalize_usage(data_usage: dict[str, Any]) -> dict[str, int]:
@@ -126,12 +128,12 @@ class UniversalLLMClient:
         else:
             return self._mock_response(messages, system_prompt)
 
-    def _call_openai_compatible(
+    def _build_openai_request(
         self,
         messages: list[dict[str, str]],
         temperature: float,
         max_tokens: int,
-    ) -> LLMResponse:
+    ) -> tuple[str, dict[str, str], dict[str, Any]]:
         endpoint = f"{self.base_url.rstrip('/')}/chat/completions"
         headers = {
             "Authorization": f"Bearer {self.api_key}",
@@ -147,26 +149,48 @@ class UniversalLLMClient:
                 "max_tokens": max_tokens,
             }
         )
+        return endpoint, headers, payload
 
-        with httpx.Client(timeout=self.timeout) as client:
-            resp = client.post(endpoint, headers=headers, json=payload)
-            resp.raise_for_status()
-            data = resp.json()
-            choice = data["choices"][0]
-            content = (choice.get("message", {}).get("content") or "").strip()
-            return LLMResponse(
-                content=content,
-                model=data.get("model", self.model),
-                provider=self.provider,
-                usage=_normalize_usage(data.get("usage", {})),
-            )
+    def _parse_openai_response(self, data: dict[str, Any]) -> LLMResponse:
+        choice = data["choices"][0]
+        content = (choice.get("message", {}).get("content") or "").strip()
+        return LLMResponse(
+            content=content,
+            model=data.get("model", self.model),
+            provider=self.provider,
+            usage=_normalize_usage(data.get("usage", {})),
+        )
 
-    def _call_anthropic(
+    def _post_sync(
+        self,
+        endpoint: str,
+        headers: dict[str, str],
+        payload: dict[str, Any],
+    ) -> Any:
+        # Respect unit tests that monkeypatch httpx.Client without poisoning the shared pool.
+        if httpx.Client is not _ORIG_HTTPX_CLIENT:
+            with httpx.Client(timeout=self.timeout) as client:
+                return client.post(endpoint, headers=headers, json=payload)
+        client = get_sync_http_client()
+        return client.post(endpoint, headers=headers, json=payload, timeout=self.timeout)
+
+    def _call_openai_compatible(
         self,
         messages: list[dict[str, str]],
         temperature: float,
         max_tokens: int,
     ) -> LLMResponse:
+        endpoint, headers, payload = self._build_openai_request(messages, temperature, max_tokens)
+        resp = self._post_sync(endpoint, headers, payload)
+        resp.raise_for_status()
+        return self._parse_openai_response(resp.json())
+
+    def _build_anthropic_request(
+        self,
+        messages: list[dict[str, str]],
+        temperature: float,
+        max_tokens: int,
+    ) -> tuple[str, dict[str, str], dict[str, Any]]:
         endpoint = f"{self.base_url.rstrip('/')}/messages"
         headers = {
             "x-api-key": self.api_key,
@@ -199,26 +223,36 @@ class UniversalLLMClient:
                 ]
             else:
                 payload["system"] = system_msg
-        payload = sanitize_unicode(payload)
+        return endpoint, headers, sanitize_unicode(payload)
 
-        with httpx.Client(timeout=self.timeout) as client:
-            resp = client.post(endpoint, headers=headers, json=payload)
-            resp.raise_for_status()
-            data = resp.json()
-            content = "".join(block.get("text", "") for block in data.get("content", [])).strip()
-            return LLMResponse(
-                content=content,
-                model=data.get("model", self.model),
-                provider="anthropic",
-                usage=_normalize_usage(data.get("usage", {})),
-            )
+    def _parse_anthropic_response(self, data: dict[str, Any]) -> LLMResponse:
+        content = "".join(block.get("text", "") for block in data.get("content", [])).strip()
+        return LLMResponse(
+            content=content,
+            model=data.get("model", self.model),
+            provider="anthropic",
+            usage=_normalize_usage(data.get("usage", {})),
+        )
 
-    def _call_gemini(
+    def _call_anthropic(
         self,
         messages: list[dict[str, str]],
         temperature: float,
         max_tokens: int,
     ) -> LLMResponse:
+        endpoint, headers, payload = self._build_anthropic_request(
+            messages, temperature, max_tokens
+        )
+        resp = self._post_sync(endpoint, headers, payload)
+        resp.raise_for_status()
+        return self._parse_anthropic_response(resp.json())
+
+    def _build_gemini_request(
+        self,
+        messages: list[dict[str, str]],
+        temperature: float,
+        max_tokens: int,
+    ) -> tuple[str, dict[str, str], dict[str, Any]]:
         endpoint = (
             f"{self.base_url.rstrip('/')}/models/{self.model}:generateContent?key={self.api_key}"
         )
@@ -238,28 +272,89 @@ class UniversalLLMClient:
                 },
             }
         )
+        return endpoint, headers, payload
 
-        with httpx.Client(timeout=self.timeout) as client:
-            resp = client.post(endpoint, headers=headers, json=payload)
-            resp.raise_for_status()
-            data = resp.json()
-            candidates = data.get("candidates", [])
-            if not candidates:
-                raise RuntimeError(f"Gemini API returned no candidates: {data}")
-            parts = candidates[0].get("content", {}).get("parts", [])
-            content = "".join(p.get("text", "") for p in parts).strip()
-            usage_meta = data.get("usageMetadata", {})
-            raw_usage = {
-                "prompt_tokens": usage_meta.get("promptTokenCount", 0),
-                "completion_tokens": usage_meta.get("candidatesTokenCount", 0),
-                "total_tokens": usage_meta.get("totalTokenCount", 0),
-            }
-            return LLMResponse(
-                content=content,
-                model=self.model,
-                provider="gemini",
-                usage=_normalize_usage(raw_usage),
+    def _parse_gemini_response(self, data: dict[str, Any]) -> LLMResponse:
+        candidates = data.get("candidates", [])
+        if not candidates:
+            raise RuntimeError(f"Gemini API returned no candidates: {data}")
+        parts = candidates[0].get("content", {}).get("parts", [])
+        content = "".join(p.get("text", "") for p in parts).strip()
+        usage_meta = data.get("usageMetadata", {})
+        raw_usage = {
+            "prompt_tokens": usage_meta.get("promptTokenCount", 0),
+            "completion_tokens": usage_meta.get("candidatesTokenCount", 0),
+            "total_tokens": usage_meta.get("totalTokenCount", 0),
+        }
+        return LLMResponse(
+            content=content,
+            model=self.model,
+            provider="gemini",
+            usage=_normalize_usage(raw_usage),
+        )
+
+    def _call_gemini(
+        self,
+        messages: list[dict[str, str]],
+        temperature: float,
+        max_tokens: int,
+    ) -> LLMResponse:
+        endpoint, headers, payload = self._build_gemini_request(messages, temperature, max_tokens)
+        resp = self._post_sync(endpoint, headers, payload)
+        resp.raise_for_status()
+        return self._parse_gemini_response(resp.json())
+
+    async def agenerate(
+        self,
+        messages: list[dict[str, str]],
+        system_prompt: str | None = None,
+        temperature: float | None = None,
+        max_tokens: int | None = None,
+        *,
+        http_client: httpx.AsyncClient | None = None,
+    ) -> LLMResponse:
+        """Asynchronously calls the configured LLM provider without blocking the event loop."""
+        if self.provider == "mock":
+            return self._mock_response(messages, system_prompt)
+
+        if not self.api_key and self.provider != "ollama":
+            raise ValueError(
+                f"API key missing for provider '{self.provider}'. "
+                f"Please set your key or configure llm_provider='mock'."
             )
+
+        eff_temp = settings.llm_default_temperature if temperature is None else temperature
+        eff_max_tokens = settings.llm_default_max_tokens if max_tokens is None else max_tokens
+
+        formatted_msgs: list[dict[str, str]] = []
+        if system_prompt:
+            formatted_msgs.append({"role": "system", "content": system_prompt})
+        formatted_msgs.extend(messages)
+        formatted_msgs = sanitize_unicode(formatted_msgs)
+
+        client = http_client or get_async_http_client()
+        if self.provider in ("openrouter", "openai", "groq", "ollama"):
+            endpoint, headers, payload = self._build_openai_request(
+                formatted_msgs, eff_temp, eff_max_tokens
+            )
+            resp = await client.post(endpoint, headers=headers, json=payload, timeout=self.timeout)
+            resp.raise_for_status()
+            return self._parse_openai_response(resp.json())
+        if self.provider == "anthropic":
+            endpoint, headers, payload = self._build_anthropic_request(
+                formatted_msgs, eff_temp, eff_max_tokens
+            )
+            resp = await client.post(endpoint, headers=headers, json=payload, timeout=self.timeout)
+            resp.raise_for_status()
+            return self._parse_anthropic_response(resp.json())
+        if self.provider == "gemini":
+            endpoint, headers, payload = self._build_gemini_request(
+                formatted_msgs, eff_temp, eff_max_tokens
+            )
+            resp = await client.post(endpoint, headers=headers, json=payload, timeout=self.timeout)
+            resp.raise_for_status()
+            return self._parse_gemini_response(resp.json())
+        return self._mock_response(messages, system_prompt)
 
     def _mock_response(
         self, messages: list[dict[str, str]], system_prompt: str | None

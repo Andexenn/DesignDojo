@@ -115,7 +115,20 @@ export default function DesignDojoApp() {
   const [configError, setConfigError] = useState<string | null>(null);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const lastTurnPayloadRef = useRef<{ text: string; action: TurnAction } | null>(null);
+  const lastTurnPayloadRef = useRef<{
+    text: string;
+    action: TurnAction;
+    clientTurnId: string;
+  } | null>(null);
+  const activeAbortRef = useRef<AbortController | null>(null);
+  const selectedTraceIdRef = useRef<string | null>(null);
+
+  // Abort any in-flight request cleanly on unmount
+  useEffect(() => {
+    return () => {
+      activeAbortRef.current?.abort();
+    };
+  }, []);
 
   // Smooth elapsed-time ticker while awaiting LLM / selective OpenJev response
   useEffect(() => {
@@ -126,16 +139,17 @@ export default function DesignDojoApp() {
     const started = Date.now();
     const timer = window.setInterval(() => {
       setElapsedSeconds(Math.floor((Date.now() - started) / 1000));
-    }, 500);
+    }, 1000);
     return () => window.clearInterval(timer);
   }, [isLoading]);
 
   // Smooth auto-scroll on new messages
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, isLoading]);
+  }, [messages.length, isLoading]);
 
   const fetchTraceDetail = useCallback(async (traceId: string) => {
+    selectedTraceIdRef.current = traceId;
     setSelectedTraceId(traceId);
     setIsTraceLoading(true);
     try {
@@ -150,25 +164,30 @@ export default function DesignDojoApp() {
     }
   }, []);
 
-  const fetchTraces = useCallback(async () => {
-    try {
-      const res = await fetch(apiUrl("/api/traces?limit=30"));
-      if (res.ok) {
-        const data = await res.json();
-        const list: TraceSummary[] = data.traces || [];
-        setTraces(list);
-        if (list.length > 0 && !selectedTraceId) {
-          fetchTraceDetail(list[0].trace_id);
+  const fetchTraces = useCallback(
+    async (loadFirstDetail: boolean = false) => {
+      try {
+        const [res, statsRes] = await Promise.all([
+          fetch(apiUrl("/api/traces?limit=30")),
+          fetch(apiUrl("/api/traces/stats")),
+        ]);
+        if (res.ok) {
+          const data = await res.json();
+          const list: TraceSummary[] = data.traces || [];
+          setTraces(list);
+          if (loadFirstDetail && list.length > 0 && !selectedTraceIdRef.current) {
+            fetchTraceDetail(list[0].trace_id);
+          }
         }
+        if (statsRes.ok) {
+          setTraceStats(await statsRes.json());
+        }
+      } catch {
+        // Non-fatal
       }
-      const statsRes = await fetch(apiUrl("/api/traces/stats"));
-      if (statsRes.ok) {
-        setTraceStats(await statsRes.json());
-      }
-    } catch {
-      // Non-fatal
-    }
-  }, [fetchTraceDetail, selectedTraceId]);
+    },
+    [fetchTraceDetail]
+  );
 
   const fetchProblems = useCallback(async () => {
     try {
@@ -213,11 +232,13 @@ export default function DesignDojoApp() {
     }
   }, []);
 
+  // Run initial hydration strictly once on mount (prevents refetch storm)
   useEffect(() => {
-    fetchProblems();
-    fetchConfig();
-    fetchTraces();
-  }, [fetchProblems, fetchConfig, fetchTraces]);
+    void fetchProblems();
+    void fetchConfig();
+    void fetchTraces(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const syncFromState = useCallback(
     (st: InterviewStatePayload, prevStage: StageKey) => {
@@ -289,8 +310,11 @@ export default function DesignDojoApp() {
     setIsWorkspaceOpen(false);
     setIsScorecardOpen(false);
 
+    activeAbortRef.current?.abort();
+    const controller = new AbortController();
+    activeAbortRef.current = controller;
+
     try {
-      const controller = new AbortController();
       const timeout = window.setTimeout(() => controller.abort(), 90_000);
       const res = await fetch(apiUrl("/interview/start"), {
         method: "POST",
@@ -325,8 +349,11 @@ export default function DesignDojoApp() {
         },
       ]);
       setView("arena");
-      fetchTraces();
+      void fetchTraces(false);
     } catch (err) {
+      if (controller.signal.aborted && activeAbortRef.current !== controller) {
+        return;
+      }
       const msg = err instanceof Error ? err.message : "Failed to connect to backend.";
       setTurnError(msg);
       if (view === "lobby") {
@@ -334,19 +361,26 @@ export default function DesignDojoApp() {
         setView("arena");
       }
     } finally {
-      setIsLoading(false);
+      if (activeAbortRef.current === controller) {
+        setIsLoading(false);
+      }
     }
   };
 
-  const sendTurn = async (customMessage?: string, action: TurnAction = "chat") => {
+  const sendTurn = async (
+    customMessage?: string,
+    action: TurnAction = "chat",
+    retryClientTurnId?: string
+  ) => {
     const textToSend = (customMessage ?? inputMessage).trim();
     if (action === "chat" && !textToSend) return;
     if (isLoading || !sessionId) return;
 
+    const clientTurnId = retryClientTurnId || `web-${Date.now()}`;
     setTurnError(null);
-    lastTurnPayloadRef.current = { text: textToSend, action };
+    lastTurnPayloadRef.current = { text: textToSend, action, clientTurnId };
 
-    if (textToSend) {
+    if (textToSend && !retryClientTurnId) {
       setMessages((prev) => [
         ...prev,
         {
@@ -359,9 +393,12 @@ export default function DesignDojoApp() {
       if (!customMessage) setInputMessage("");
     }
 
+    activeAbortRef.current?.abort();
+    const controller = new AbortController();
+    activeAbortRef.current = controller;
+
     setIsLoading(true);
     try {
-      const controller = new AbortController();
       // 90s ceiling accommodates selective OpenJev verification on ARM CPU
       const timeout = window.setTimeout(() => controller.abort(), 90_000);
       const res = await fetch(apiUrl("/interview/turn"), {
@@ -372,7 +409,7 @@ export default function DesignDojoApp() {
           session_id: sessionId,
           user_message: textToSend,
           whiteboard: whiteboard.trim() ? whiteboard : undefined,
-          client_turn_id: `web-${Date.now()}`,
+          client_turn_id: clientTurnId,
           action,
         }),
       });
@@ -409,8 +446,11 @@ export default function DesignDojoApp() {
       });
 
       setMessages((prev) => [...prev, ...nextMessages]);
-      fetchTraces();
+      void fetchTraces(false);
     } catch (err) {
+      if (controller.signal.aborted && activeAbortRef.current !== controller) {
+        return;
+      }
       const isAbort = err instanceof DOMException && err.name === "AbortError";
       setTurnError(
         isAbort
@@ -420,7 +460,9 @@ export default function DesignDojoApp() {
             : "Could not reach the DesignDojo server."
       );
     } finally {
-      setIsLoading(false);
+      if (activeAbortRef.current === controller) {
+        setIsLoading(false);
+      }
     }
   };
 
@@ -517,7 +559,7 @@ export default function DesignDojoApp() {
           onOpenConfig={() => setIsConfigOpen(true)}
           onOpenTraces={() => {
             setIsTraceOpen(true);
-            fetchTraces();
+            void fetchTraces(true);
           }}
         />
       ) : (
@@ -528,7 +570,11 @@ export default function DesignDojoApp() {
             <div className="flex items-center gap-2.5 min-w-0">
               <button
                 type="button"
-                onClick={() => setView("lobby")}
+                onClick={() => {
+                  activeAbortRef.current?.abort();
+                  setIsLoading(false);
+                  setView("lobby");
+                }}
                 className="w-8 h-8 rounded-lg hover:bg-white/[0.06] text-slate-400 hover:text-slate-100 flex items-center justify-center shrink-0 transition-colors"
                 title="Back to Lobby"
               >
@@ -627,7 +673,7 @@ export default function DesignDojoApp() {
                 type="button"
                 onClick={() => {
                   setIsTraceOpen(true);
-                  fetchTraces();
+                  void fetchTraces(true);
                 }}
                 className="w-8 h-8 rounded-lg border border-white/[0.07] hover:bg-white/[0.05] text-slate-400 hover:text-slate-200 flex items-center justify-center transition-colors"
                 title="Execution Traces"
@@ -817,7 +863,7 @@ export default function DesignDojoApp() {
                           type="button"
                           onClick={() => {
                             const last = lastTurnPayloadRef.current;
-                            if (last) sendTurn(last.text, last.action);
+                            if (last) sendTurn(last.text, last.action, last.clientTurnId);
                           }}
                           className="px-3 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-white font-medium shrink-0 transition-colors"
                         >
@@ -914,7 +960,7 @@ export default function DesignDojoApp() {
         selectedTraceDetail={selectedTraceDetail}
         isLoadingDetail={isTraceLoading}
         onSelectTrace={fetchTraceDetail}
-        onRefresh={fetchTraces}
+        onRefresh={() => void fetchTraces(true)}
         onClearAll={clearAllTraces}
       />
 

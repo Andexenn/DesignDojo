@@ -193,3 +193,39 @@ class ConfigService:
                 status="unreachable",
                 error=str(exc),
             )
+
+    async def acheck_jev_health(self, payload: JevHealthCheckRequest) -> JevHealthCheckResponse:
+        """Asynchronously probes an OpenJev `/health` endpoint without blocking the event loop."""
+        eff_url = (payload.jev_base_url or self.settings.jev_base_url or "").strip()
+        eff_key = (
+            payload.jev_api_key
+            if payload.jev_api_key is not None and payload.jev_api_key.strip()
+            else self.settings.jev_api_key
+        ).strip()
+        if not _is_valid_http_url(eff_url):
+            return JevHealthCheckResponse(
+                ok=False,
+                status="invalid_url",
+                error="Enter a valid http:// or https:// OpenJev URL.",
+            )
+
+        probe_client = OpenJevClient(base_url=eff_url, api_key=eff_key, timeout=6.0)
+        try:
+            data = await probe_client.ahealth()
+            return JevHealthCheckResponse(
+                ok=str(data.get("status", "")).lower() == "ok",
+                status=str(data.get("status", "ok")),
+                device=str(data.get("device", "")),
+                rss_gib=(
+                    float(data["rss_gib"])
+                    if isinstance(data.get("rss_gib"), int | float)
+                    else None
+                ),
+                duration_ms=float(data.get("duration_ms", 0.0)),
+            )
+        except Exception as exc:
+            return JevHealthCheckResponse(
+                ok=False,
+                status="unreachable",
+                error=str(exc),
+            )

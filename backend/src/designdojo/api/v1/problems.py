@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 from fastapi import APIRouter, Depends
 
 from designdojo.core.dependencies import get_catalog_service
@@ -16,4 +18,4 @@ async def list_problems(
     service: CatalogService = Depends(get_catalog_service),
 ) -> ProblemListResponse:
     """List available system design interview problems with metadata."""
-    return service.list_problems()
+    return await asyncio.to_thread(service.list_problems)

@@ -15,6 +15,7 @@ import httpx
 from pydantic import BaseModel, Field
 
 from designdojo.config import settings
+from designdojo.llm.http_pool import get_async_http_client, get_sync_http_client
 
 logger = logging.getLogger("designdojo.openjev")
 
@@ -53,6 +54,7 @@ class OpenJevClient:
         timeout: float | None = None,
         *,
         transport: httpx.BaseTransport | None = None,
+        async_transport: httpx.AsyncBaseTransport | None = None,
         circuit_failure_limit: int = 3,
         circuit_cooldown_seconds: float = 60.0,
     ) -> None:
@@ -60,6 +62,7 @@ class OpenJevClient:
         self._api_key_override = api_key
         self._timeout_override = timeout
         self._transport = transport
+        self._async_transport = async_transport
         self._failure_limit = max(1, int(circuit_failure_limit))
         self._cooldown_seconds = max(1.0, float(circuit_cooldown_seconds))
         self._consecutive_failures = 0
@@ -118,23 +121,85 @@ class OpenJevClient:
                 exc,
             )
 
-    def _make_client(self, timeout: float | None = None) -> httpx.Client:
+    def _post_sync(self, path: str, payload: dict[str, Any], timeout: float | None = None) -> Any:
         eff_timeout = self.timeout if timeout is None else timeout
         if self._transport is not None:
-            return httpx.Client(timeout=eff_timeout, transport=self._transport)
-        return httpx.Client(timeout=eff_timeout)
+            with httpx.Client(timeout=eff_timeout, transport=self._transport) as client:
+                resp = client.post(f"{self.base_url}{path}", headers=self._headers(), json=payload)
+                resp.raise_for_status()
+                return resp.json()
+        client = get_sync_http_client()
+        resp = client.post(
+            f"{self.base_url}{path}",
+            headers=self._headers(),
+            json=payload,
+            timeout=eff_timeout,
+        )
+        resp.raise_for_status()
+        return resp.json()
+
+    async def _post_async(
+        self, path: str, payload: dict[str, Any], timeout: float | None = None
+    ) -> Any:
+        eff_timeout = self.timeout if timeout is None else timeout
+        if self._async_transport is not None:
+            async with httpx.AsyncClient(
+                timeout=eff_timeout, transport=self._async_transport
+            ) as client:
+                resp = await client.post(
+                    f"{self.base_url}{path}", headers=self._headers(), json=payload
+                )
+                resp.raise_for_status()
+                return resp.json()
+        client = get_async_http_client()
+        resp = await client.post(
+            f"{self.base_url}{path}",
+            headers=self._headers(),
+            json=payload,
+            timeout=eff_timeout,
+        )
+        resp.raise_for_status()
+        return resp.json()
 
     def health(self, timeout: float = 5.0) -> dict[str, Any]:
         """Checks OpenJev readiness and resident memory via `GET /health`."""
         t0 = time.perf_counter()
-        with self._make_client(timeout=timeout) as client:
-            resp = client.get(f"{self.base_url}/health", headers=self._headers())
+        if self._transport is not None:
+            with httpx.Client(timeout=timeout, transport=self._transport) as client:
+                resp = client.get(f"{self.base_url}/health", headers=self._headers())
+                resp.raise_for_status()
+                data = resp.json()
+        else:
+            client = get_sync_http_client()
+            resp = client.get(f"{self.base_url}/health", headers=self._headers(), timeout=timeout)
             resp.raise_for_status()
             data = resp.json()
-            if isinstance(data, dict):
-                data["duration_ms"] = round((time.perf_counter() - t0) * 1000, 1)
-                return data
-            return {"status": "unknown", "raw": data}
+        if isinstance(data, dict):
+            data["duration_ms"] = round((time.perf_counter() - t0) * 1000, 1)
+            return data
+        return {"status": "unknown", "raw": data}
+
+    async def ahealth(self, timeout: float = 5.0) -> dict[str, Any]:
+        """Asynchronously checks OpenJev readiness and memory via `GET /health`."""
+        t0 = time.perf_counter()
+        if self._async_transport is not None:
+            async with httpx.AsyncClient(
+                timeout=timeout, transport=self._async_transport
+            ) as client:
+                resp = await client.get(f"{self.base_url}/health", headers=self._headers())
+                resp.raise_for_status()
+                data = resp.json()
+        else:
+            client = get_async_http_client()
+            resp = await client.get(
+                f"{self.base_url}/health", headers=self._headers(), timeout=timeout
+            )
+            resp.raise_for_status()
+            data = resp.json()
+        if isinstance(data, dict):
+            data["duration_ms"] = round((time.perf_counter() - t0) * 1000, 1)
+            return data
+        return {"status": "unknown", "raw": data}
 
     def predict(self, pairs: list[tuple[str, str]]) -> JevPredictResult:
         """Scores batched `(premise, hypothesis)` pairs via `POST /predict`."""
@@ -143,14 +208,25 @@ class OpenJevClient:
         t0 = time.perf_counter()
         payload = {"pairs": [[p, h] for p, h in pairs]}
         try:
-            with self._make_client() as client:
-                resp = client.post(
-                    f"{self.base_url}/predict",
-                    headers=self._headers(),
-                    json=payload,
-                )
-                resp.raise_for_status()
-                data = resp.json()
+            data = self._post_sync("/predict", payload)
+            self._record_success()
+            return JevPredictResult(
+                labels=list(data.get("labels") or []),
+                probabilities=[list(row) for row in (data.get("probabilities") or [])],
+                duration_ms=round((time.perf_counter() - t0) * 1000, 1),
+            )
+        except Exception as exc:
+            self._record_failure(exc)
+            raise
+
+    async def apredict(self, pairs: list[tuple[str, str]]) -> JevPredictResult:
+        """Asynchronously scores batched `(premise, hypothesis)` pairs via `POST /predict`."""
+        if self.is_circuit_open:
+            raise RuntimeError("OpenJev circuit breaker is open")
+        t0 = time.perf_counter()
+        payload = {"pairs": [[p, h] for p, h in pairs]}
+        try:
+            data = await self._post_async("/predict", payload)
             self._record_success()
             return JevPredictResult(
                 labels=list(data.get("labels") or []),
@@ -178,14 +254,36 @@ class OpenJevClient:
             "options": options,
         }
         try:
-            with self._make_client() as client:
-                resp = client.post(
-                    f"{self.base_url}/decide",
-                    headers=self._headers(),
-                    json=payload,
-                )
-                resp.raise_for_status()
-                data = resp.json()
+            data = self._post_sync("/decide", payload)
+            self._record_success()
+            raw_probs = data.get("probabilities") or {}
+            return JevDecideResult(
+                probability_method=str(data.get("probability_method") or ""),
+                probabilities={str(k): float(v) for k, v in raw_probs.items()},
+                duration_ms=round((time.perf_counter() - t0) * 1000, 1),
+            )
+        except Exception as exc:
+            self._record_failure(exc)
+            raise
+
+    async def adecide(
+        self,
+        *,
+        state: str,
+        instructions: str,
+        options: dict[str, str],
+    ) -> JevDecideResult:
+        """Asynchronously scores typed decision options via `POST /decide`."""
+        if self.is_circuit_open:
+            raise RuntimeError("OpenJev circuit breaker is open")
+        t0 = time.perf_counter()
+        payload = {
+            "state": state,
+            "instructions": instructions,
+            "options": options,
+        }
+        try:
+            data = await self._post_async("/decide", payload)
             self._record_success()
             raw_probs = data.get("probabilities") or {}
             return JevDecideResult(

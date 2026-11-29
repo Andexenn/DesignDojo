@@ -9,7 +9,9 @@ from designdojo.services.catalog_service import CatalogService
 from designdojo.services.config_service import ConfigService
 from designdojo.services.interview_service import InterviewService
 from designdojo.services.trace_service import TraceService
-from fastapi import Depends
+from fastapi import Depends, Request
+
+_default_interview_service = InterviewService(checkpointer=checkpointer)
 
 
 def get_settings() -> Settings:
@@ -40,9 +42,15 @@ def get_catalog_service() -> CatalogService:
 
 
 def get_interview_service(
+    request: Request,
     chk: InterviewCheckpointer = Depends(get_checkpointer),
 ) -> InterviewService:
-    """Provides InterviewService with injected checkpointer."""
+    """Provides the app-scoped InterviewService singleton so per-session locks are shared."""
+    app_svc: InterviewService | None = getattr(request.app.state, "interview_service", None)
+    if app_svc is not None and app_svc.checkpointer is chk:
+        return app_svc
+    if chk is checkpointer:
+        return _default_interview_service
     return InterviewService(checkpointer=chk)
 
 

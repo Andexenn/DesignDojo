@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import threading
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import cast
 
 from fastapi import HTTPException
@@ -30,6 +33,9 @@ class InterviewService:
         self.checkpointer = checkpointer
         self._locks_guard = threading.Lock()
         self._session_locks: dict[str, threading.RLock] = {}
+        # Reference-counted per-session asyncio.Locks keyed by (loop_id, session_id)
+        # so abandoned sessions never leak memory and cross-loop tests stay isolated.
+        self._async_locks: dict[tuple[int, str], tuple[asyncio.Lock, int]] = {}
 
     def _get_session_lock(self, session_id: str) -> threading.RLock:
         with self._locks_guard:
@@ -38,6 +44,22 @@ class InterviewService:
                 lock = threading.RLock()
                 self._session_locks[session_id] = lock
             return lock
+
+    @asynccontextmanager
+    async def _acquire_async_lock(self, session_id: str) -> AsyncIterator[None]:
+        """Non-blocking per-session asyncio.Lock with automatic zero-leak eviction."""
+        key = (id(asyncio.get_running_loop()), session_id)
+        lock, refcount = self._async_locks.get(key, (asyncio.Lock(), 0))
+        self._async_locks[key] = (lock, refcount + 1)
+        try:
+            async with lock:
+                yield
+        finally:
+            cur_lock, cur_count = self._async_locks.get(key, (lock, 1))
+            if cur_count <= 1:
+                self._async_locks.pop(key, None)
+            else:
+                self._async_locks[key] = (cur_lock, cur_count - 1)
 
     def start_interview(
         self,
@@ -249,3 +271,47 @@ class InterviewService:
             "deleted_traces": deleted_traces,
             "status": "deleted",
         }
+
+    # ------------------------------------------------------------------
+    # Non-Blocking Async API Entrypoints (Safe on Single-Worker Event Loop)
+    # ------------------------------------------------------------------
+    async def astart_interview(
+        self,
+        problem_id: str | None = "url-shortener",
+        target_belt: str | None = None,
+    ) -> StartInterviewResponse:
+        """Non-blocking async wrapper for session initialization."""
+        return await asyncio.to_thread(self.start_interview, problem_id, target_belt)
+
+    async def asubmit_turn(self, payload: TurnRequest) -> TurnResponse:
+        """Processes an interview turn off the event loop under an async per-session lock."""
+        async with self._acquire_async_lock(payload.session_id):
+            return await asyncio.to_thread(self.submit_turn, payload)
+
+    async def aget_interview_session(self, session_id: str) -> InterviewSessionResponse:
+        """Non-blocking async wrapper for checkpoint retrieval."""
+        return await asyncio.to_thread(self.get_interview_session, session_id)
+
+    async def acompact_session_memory(
+        self,
+        session_id: str,
+        keep_recent_messages: int | None = None,
+        keep_recent_tools: int | None = None,
+        prune_checkpoints: bool = False,
+        keep_last_checkpoints: int | None = None,
+    ) -> dict[str, object]:
+        """Non-blocking async wrapper for session compaction."""
+        async with self._acquire_async_lock(session_id):
+            return await asyncio.to_thread(
+                self.compact_session_memory,
+                session_id,
+                keep_recent_messages,
+                keep_recent_tools,
+                prune_checkpoints,
+                keep_last_checkpoints,
+            )
+
+    async def adelete_session(self, session_id: str) -> dict[str, object]:
+        """Non-blocking async wrapper for session purge (EC-020)."""
+        async with self._acquire_async_lock(session_id):
+            return await asyncio.to_thread(self.delete_session, session_id)

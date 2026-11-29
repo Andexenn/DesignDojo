@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from fastapi import APIRouter, Depends
@@ -21,8 +22,9 @@ async def list_traces(
     offset: int = 0,
     service: TraceService = Depends(get_trace_service),
 ) -> TraceListResponse:
-    """Lists local execution traces for debugging and performance inspection."""
-    return service.list_traces(
+    """Lists local execution traces off the event loop."""
+    return await asyncio.to_thread(
+        service.list_traces,
         session_id=session_id,
         status=status,
         limit=limit,
@@ -35,7 +37,7 @@ async def get_trace_stats(
     service: TraceService = Depends(get_trace_service),
 ) -> dict[str, Any]:
     """Returns aggregated latency, token usage, and error statistics."""
-    return service.get_trace_stats()
+    return await asyncio.to_thread(service.get_trace_stats)
 
 
 @router.get("/{trace_id}")
@@ -44,7 +46,7 @@ async def get_trace(
     service: TraceService = Depends(get_trace_service),
 ) -> dict[str, Any]:
     """Retrieves full trace details with hierarchical spans and attributes."""
-    return service.get_trace(trace_id)
+    return await asyncio.to_thread(service.get_trace, trace_id)
 
 
 @router.delete("", response_model=TraceClearResponse)
@@ -53,4 +55,4 @@ async def clear_traces(
     service: TraceService = Depends(get_trace_service),
 ) -> TraceClearResponse:
     """Clears local traces from SQLite."""
-    return service.clear_traces(session_id=session_id)
+    return await asyncio.to_thread(service.clear_traces, session_id=session_id)

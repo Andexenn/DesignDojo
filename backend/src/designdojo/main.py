@@ -6,6 +6,7 @@ and serves static web UI assets.
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -14,6 +15,20 @@ from fastapi.staticfiles import StaticFiles
 
 from designdojo.api.router import api_router
 from designdojo.config import Settings, settings
+from designdojo.graph.checkpointer import checkpointer
+from designdojo.llm.http_pool import shutdown_http_pools, startup_http_pools
+from designdojo.services.interview_service import InterviewService
+
+
+@asynccontextmanager
+async def lifespan(application: FastAPI):
+    """Manages shared HTTP connection pools and app-scoped service singletons."""
+    await startup_http_pools()
+    application.state.interview_service = InterviewService(checkpointer=checkpointer)
+    try:
+        yield
+    finally:
+        await shutdown_http_pools()
 
 
 def create_app(custom_settings: Settings | None = None) -> FastAPI:
@@ -24,7 +39,9 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
         title="DesignDojo API",
         description="Backend service for DesignDojo - The AI System Design Interview Panel",
         version="0.2.0",
+        lifespan=lifespan,
     )
+    application.state.interview_service = InterviewService(checkpointer=checkpointer)
 
     # CORS configuration allowing frontend origin
     application.add_middleware(
