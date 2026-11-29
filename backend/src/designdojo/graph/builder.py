@@ -3,7 +3,9 @@ from __future__ import annotations
 from typing import Any
 
 from designdojo.config import settings
+from designdojo.constants.guardrails import contains_non_english_input
 from designdojo.core.sanitizer import sanitize_str
+from designdojo.graph.workers import translator_worker
 from designdojo.graph.workflow import InterviewGraphState, interview_workflow
 from designdojo.loaders.problem_loader import ProblemLoader
 from designdojo.models.state import AgentId, ChatMessage, InterviewState
@@ -33,6 +35,13 @@ def process_turn(
     updated_state = state.model_copy(deep=True)
     updated_state.turnCount += 1
 
+    # Session turn & token ceiling check (EC-019): degrade cleanly before calling live LLMs
+    if (
+        updated_state.sessionTokensUsed >= max(1000, int(settings.max_session_tokens))
+        or updated_state.turnCount > max(10, int(settings.max_session_turns))
+    ):
+        updated_state.budgetDegraded = True
+
     if whiteboard is not None:
         max_wb_chars = max(500, int(settings.max_whiteboard_chars))
         clean_wb = sanitize_str(whiteboard)
@@ -40,12 +49,34 @@ def process_turn(
             clean_wb[:max_wb_chars] if len(clean_wb) > max_wb_chars else clean_wb
         )
 
-    # Append candidate user message to conversation transcript
+    # Translate non-English input to technical English before routing/extraction (EC-017)
+    non_english_detected = contains_non_english_input(user_message)
+    raw_original_message: str | None = None
+    input_translated = False
+    translation_usage: dict[str, int] = {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 0,
+    }
+    effective_message = user_message
+    if non_english_detected:
+        translated_text, input_translated, translation_usage = (
+            translator_worker.translate_to_english(
+                user_message,
+                budget_degraded=updated_state.budgetDegraded,
+            )
+        )
+        if input_translated:
+            raw_original_message = user_message
+            effective_message = translated_text
+
+    # Append candidate user message to conversation transcript (English text + optional raw copy)
     updated_state.messages.append(
         ChatMessage(
             role="user",
             sender="candidate",
-            content=user_message,
+            content=effective_message,
+            original_content=raw_original_message,
         )
     )
 
@@ -57,14 +88,18 @@ def process_turn(
         turn_number=updated_state.turnCount,
         stage=updated_state.stage,
         problem_id=updated_state.problem,
-        user_message=user_message,
+        user_message=effective_message,
     ) as trace:
         # 1. Moderator supervisor decision & graph workflow
         with trace.span("moderator.decide") as span:
             graph_input = InterviewGraphState(
                 state=updated_state,
-                user_message=user_message,
+                user_message=effective_message,
                 problem_data=problem_data,
+                meta={
+                    "non_english_detected": non_english_detected,
+                    "input_translated": input_translated,
+                },
             )
             result = interview_workflow.invoke(graph_input)
 
@@ -86,6 +121,9 @@ def process_turn(
                 stage=final_state.stage,
                 input_truncated=input_truncated,
                 skill_arbitration=meta.get("skill_arbitration"),
+                budget_degraded=final_state.budgetDegraded,
+                non_english_detected=non_english_detected,
+                input_translated=input_translated,
             )
 
         # 2. Specialist execution span
@@ -96,14 +134,26 @@ def process_turn(
                 components_count=len(final_state.componentsMentioned),
             )
 
-        # Record summary metrics
+        # Record summary metrics & accumulate session token budget (EC-019)
         usage = meta.get("usage", {})
+        prompt_tokens = int(usage.get("prompt_tokens", 0)) + translation_usage["prompt_tokens"]
+        completion_tokens = (
+            int(usage.get("completion_tokens", 0)) + translation_usage["completion_tokens"]
+        )
+        turn_total_tokens = int(
+            usage.get("total_tokens")
+            or (int(usage.get("prompt_tokens", 0)) + int(usage.get("completion_tokens", 0)))
+        ) + translation_usage["total_tokens"]
+        final_state.sessionTokensUsed += turn_total_tokens
+        if final_state.sessionTokensUsed >= max(1000, int(settings.max_session_tokens)):
+            final_state.budgetDegraded = True
+
         trace.set_summary(
             active_speaker=speaker,
             model=meta.get("model", ""),
             provider=meta.get("provider", ""),
-            prompt_tokens=usage.get("prompt_tokens", 0),
-            completion_tokens=usage.get("completion_tokens", 0),
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
             response_preview=response_text,
         )
 

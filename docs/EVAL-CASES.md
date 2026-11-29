@@ -480,3 +480,14 @@ which is how you know they are load-bearing:
 4. **C4 — credit follows candidate-authored work;** provenance on every
    banked requirement.
 5. **C6 — the gate is arithmetic,** and it is the Moderator's alone.
+
+
+---
+
+## 6. Frozen-Case Re-Freeze Protocol (`case_v2`) & Preconditions (EC-018)
+
+1. **Append-only freeze with explicit `case_version`:**
+   - Existing frozen cases in `evals/evals.yaml` default to `case_version: v1`.
+   - If an upstream model release invalidates a frozen case's phrasing assumptions, do **not** silently relax assertions in place — record a new `case_version: v2` entry (or supersede with migration notes) and stamp `app_version`, `provider`, `model`, and `problem_bank_hashes` in every `evals/results/*.json` artifact.
+2. **Explicit `preconditions` for conditional collisions:**
+   - Any eval case testing a conditional collision (e.g., requiring both conflicting REQs to be banked first) should declare an optional `preconditions: ["..."]` list validated by `scripts/validate_data.py`.

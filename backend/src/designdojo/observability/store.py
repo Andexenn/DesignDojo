@@ -20,7 +20,7 @@ def _resolve_db_path() -> Path:
     try:
         target_path.parent.mkdir(parents=True, exist_ok=True)
         try:
-            target_path.parent.chmod(0o777)
+            target_path.parent.chmod(0o700)
         except Exception:
             pass
         # Test touch and SQLite connect to confirm writability
@@ -32,7 +32,7 @@ def _resolve_db_path() -> Path:
         fallback = settings.resolved_traces_fallback_path
         fallback.parent.mkdir(parents=True, exist_ok=True)
         try:
-            fallback.parent.chmod(0o777)
+            fallback.parent.chmod(0o700)
         except Exception:
             pass
         return fallback
@@ -87,7 +87,7 @@ class LocalTraceStore:
                 )
                 conn.commit()
             try:
-                self.db_path.chmod(0o666)
+                self.db_path.chmod(0o600)
             except Exception:
                 pass
         except Exception as e:
@@ -126,7 +126,7 @@ class LocalTraceStore:
             )
             conn.commit()
         try:
-            db_path.chmod(0o666)
+            db_path.chmod(0o600)
         except Exception:
             pass
 

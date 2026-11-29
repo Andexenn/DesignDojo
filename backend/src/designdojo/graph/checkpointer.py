@@ -252,5 +252,24 @@ class InterviewCheckpointer:
 
         return deleted
 
+    def delete_session(self, session_id: str) -> dict[str, int]:
+        """Permanently purges all checkpoint, active-session, and idempotency rows (EC-020)."""
+        with self._connect() as conn:
+            cur_cp = conn.execute(
+                "DELETE FROM interview_checkpoints WHERE session_id = ?", (session_id,)
+            )
+            cur_act = conn.execute(
+                "DELETE FROM interview_active_sessions WHERE session_id = ?", (session_id,)
+            )
+            cur_idem = conn.execute(
+                "DELETE FROM interview_idempotency WHERE session_id = ?", (session_id,)
+            )
+            conn.commit()
+            return {
+                "deleted_checkpoints": cur_cp.rowcount,
+                "deleted_active_sessions": cur_act.rowcount,
+                "deleted_idempotency": cur_idem.rowcount,
+            }
+
 
 checkpointer = InterviewCheckpointer()

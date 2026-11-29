@@ -9,6 +9,7 @@ Verifies structural integrity and cross-references between:
 """
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -127,7 +128,10 @@ def validate_fixtures():
 
 
 def validate_eval_suite(file_path, suite_name, problems, fixtures):
-    print(f"--> Checking {suite_name} in {file_path.relative_to(REPO_ROOT)}...")
+    display_path = (
+        file_path.relative_to(REPO_ROOT) if file_path.is_relative_to(REPO_ROOT) else file_path
+    )
+    print(f"--> Checking {suite_name} in {display_path}...")
     if not file_path.exists():
         return [], [f"{suite_name} file not found: {file_path}"]
 
@@ -163,6 +167,21 @@ def validate_eval_suite(file_path, suite_name, problems, fixtures):
         stage = case.get("stage")
         if stage and stage not in VALID_STAGES:
             errors.append(f"Case '{cid}' has unknown stage '{stage}'")
+
+        # Optional eval governance fields (EC-018: re-freeze case_version & preconditions)
+        case_ver = case.get("case_version")
+        if case_ver is not None and not re.match(r"^v\d+$", str(case_ver).strip()):
+            errors.append(
+                f"Case '{cid}' has invalid case_version '{case_ver}' (expected 'v1', 'v2', ...)"
+            )
+        preconds = case.get("preconditions")
+        if preconds is not None:
+            if not isinstance(preconds, list) or not preconds or not all(
+                isinstance(p, str) and p.strip() for p in preconds
+            ):
+                errors.append(
+                    f"Case '{cid}' preconditions must be a non-empty list of strings"
+                )
 
         has_turns = isinstance(case.get("turns"), list) and len(case.get("turns", [])) > 0
         is_unit = case.get("kind") == "unit" or case.get("table") is not None

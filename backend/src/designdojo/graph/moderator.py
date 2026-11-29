@@ -19,7 +19,7 @@ from designdojo.constants.guardrails import (
 )
 from designdojo.constants.interview import NEXT_STAGE_MAP
 from designdojo.models.state import AgentId, InterviewState, Stage
-from designdojo.tools.moderator_tools import stage_gate_status
+from designdojo.tools.moderator_tools import has_substantive_whiteboard, stage_gate_status
 
 logger = logging.getLogger("designdojo.moderator")
 
@@ -231,15 +231,30 @@ class ModeratorNode:
                 ),
             )
 
-        # E. Backward movement: Candidate drastically revises scale in DEEP_DIVE (MOD-006)
+        # E. Backward movement: Candidate drastically revises scale in DEEP_DIVE (MOD-006, EC-014)
         scale_revision_pat = (
             r"\b(?:actually|let's say we need to handle|change scale to|scale is now|instead of|"
             r"traffic is|new info)[,\s:]*(?:\w+[,\s:]+)*\d+\s*(?:x|[kmbt]|million|billion|qps|dau)"
+            r"(?:\s+(?:dau|mau|qps|rps|tps|users?|urls?|vehicles?|posts?|writes?|reads?))?\b"
         )
-        if state.stage == "DEEP_DIVE" and re.search(scale_revision_pat, lower_msg):
-            new_est = "scale revision spike (~5x-10x writes/sec, 4K reads/sec)"
-            if new_est not in state.requirements.scaleEstimates:
-                state.requirements.scaleEstimates.append(new_est)
+        rev_match = (
+            re.search(scale_revision_pat, user_message, re.IGNORECASE)
+            if state.stage == "DEEP_DIVE"
+            else None
+        )
+        if rev_match:
+            verbatim_rev = rev_match.group(0).strip()
+            existing_lower = {s.lower() for s in state.requirements.scaleEstimates}
+            if verbatim_rev and verbatim_rev.lower() not in existing_lower:
+                state.requirements.scaleEstimates.append(verbatim_rev)
+            state.requirementAmendments.append(
+                {
+                    "turn": state.turnCount,
+                    "stage": state.stage,
+                    "field": "scaleEstimates",
+                    "quote": verbatim_rev,
+                }
+            )
             return ModeratorDecision(
                 next_speaker="analyst",
                 advance_stage=False,
@@ -348,6 +363,27 @@ class ModeratorNode:
     ) -> ModeratorDecision:
         lower_msg = user_message.lower().strip()
         effective_gate = gate_status or stage_gate_status(state)
+
+        # -------------------------------------------------------------
+        # Rule -1: Session Turn Ceiling (EC-019 — prevent runaway cost)
+        # -------------------------------------------------------------
+        max_turns = max(10, int(settings.max_session_turns))
+        if state.turnCount > max_turns and state.stage != "WRAP_UP":
+            return ModeratorDecision(
+                next_speaker="hiring_manager",
+                advance_stage=True,
+                new_stage="WRAP_UP",
+                skill="stage_announce",
+                meta_intent="session_turn_ceiling",
+                reason=(
+                    f"Session turn ceiling reached ({state.turnCount}>{max_turns}): "
+                    "advancing cleanly to WRAP_UP"
+                ),
+                transition_message=(
+                    "We have reached the maximum turn limit for this session. "
+                    "Moving to WRAP_UP with the Hiring Manager for your scorecard."
+                ),
+            )
 
         # -------------------------------------------------------------
         # Rule 0: Stall Escalation (EC-005 — prevent infinite "IDK" loops)
@@ -503,9 +539,7 @@ class ModeratorNode:
                 "database",
             ]
             has_deep_dive_trigger = any(trigger in lower_msg for trigger in ready_for_deep_dive)
-            has_whiteboard_components = (
-                len(state.componentsMentioned) >= 2 or len(state.whiteboard.strip()) > 30
-            )
+            has_whiteboard_components = has_substantive_whiteboard(state)
 
             if has_deep_dive_trigger or has_whiteboard_components:
                 return ModeratorDecision(

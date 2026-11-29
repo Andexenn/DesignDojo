@@ -175,6 +175,7 @@ class Settings(BaseSettings):
     extractor_llm_enabled: bool = True
     extractor_temperature: float = 0.0
     extractor_max_tokens: int = 220
+    input_translation_enabled: bool = True
 
     # ------------------------------------------------------------------
     # Observability & Decision Layer (Optional)
@@ -227,6 +228,8 @@ class Settings(BaseSettings):
     max_whiteboard_chars: int = 8000
     stall_escalation_threshold: int = 3
     max_bank_topics_per_turn: int = 3
+    max_session_turns: int = 30
+    max_session_tokens: int = 100_000
 
     # ------------------------------------------------------------------
     # Memory Compaction & Refetchable Tool-Output Clearing

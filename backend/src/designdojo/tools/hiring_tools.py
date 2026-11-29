@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
+import re
 from typing import Any
 
 from designdojo.config import settings
@@ -14,6 +17,68 @@ from designdojo.models.state import ChatMessage, InterviewState
 from designdojo.prompts import prompt_registry
 
 logger = logging.getLogger("designdojo.hiring")
+
+APP_VERSION = "0.2.0"
+
+_TRADEOFF_CONNECTORS: tuple[str, ...] = (
+    "lose",
+    "gain",
+    "trade",
+    "instead",
+    "cost",
+    "latency",
+    "vs",
+    "over",
+    "sacrifice",
+    "expense",
+    "rather than",
+)
+_TRADEOFF_STOPWORDS = {
+    "cost",
+    "latency",
+    "trade",
+    "tradeoff",
+    "trade-off",
+    "lose",
+    "gain",
+    "instead",
+    "vs",
+    "over",
+    "versus",
+    "and",
+    "or",
+    "the",
+    "a",
+    "an",
+    "to",
+    "for",
+    "of",
+    "in",
+    "on",
+    "with",
+    "we",
+    "i",
+    "is",
+    "are",
+}
+
+
+def compute_problem_hash(problem_data: dict[str, Any]) -> str:
+    """Computes a stable 12-char SHA-256 content hash for a problem bank entry (EC-021)."""
+    canonical = json.dumps(problem_data, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:12]
+
+
+def _is_articulated_tradeoff_quote(quote: str) -> bool:
+    """Requires both a trade-off connector and substantive explanatory words (EC-015)."""
+    lower = quote.lower()
+    if not any(term in lower for term in _TRADEOFF_CONNECTORS):
+        return False
+    words = re.findall(r"[a-z0-9-]+", lower)
+    if len(words) < 6:
+        return False
+    explanatory = {w for w in words if w not in _TRADEOFF_STOPWORDS and len(w) >= 2}
+    return len(explanatory) >= 3
 
 
 def verify_quote(quote: str, messages: list[ChatMessage]) -> bool:
@@ -103,10 +168,14 @@ def calculate_score(
 
 
 def _collect_verified_evidence(state: InterviewState) -> list[Any]:
-    """Returns candidate evidence verified against transcript when candidate history exists."""
+    """Verifies scorecard quotes against candidate transcript turns (HIR-002, EC-015).
+
+    Allows unverified pre-seeded evidence ONLY for mid-session eval/unit fixtures that carry
+    no full prior chat transcript (`len(candidate_msgs) == 0`, or `turnCount > 3` with <= 1
+    candidate message). Genuine early 1-turn wrap-ups (`turnCount <= 3`) are always verified.
+    """
     candidate_msgs = [m for m in state.messages if m.sender == "candidate"]
-    if len(candidate_msgs) <= 1:
-        # Mid-session fixture snapshot without full prior chat history: preserve fixture evidence.
+    if len(candidate_msgs) == 0 or (len(candidate_msgs) <= 1 and state.turnCount > 3):
         return list(state.scorecardDraft.evidence)
     return [
         item for item in state.scorecardDraft.evidence if verify_quote(item.quote, state.messages)
@@ -184,14 +253,13 @@ def _score_dimensions_from_evidence(
     else:
         scal_score = 2
 
-    # 4. Trade-Off Articulation
-    articulated_terms = ("lose", "gain", "trade", "instead", "cost", "latency", "vs", "over")
-    trade_quotes = [
-        e.quote.lower() for e in verified_evidence if e.rubric == "trade_off_articulation"
-    ]
-    articulated_count = sum(
-        1 for q in trade_quotes if any(term in q for term in articulated_terms)
-    )
+    # 4. Trade-Off Articulation (hardened against keyword stuffing — EC-015)
+    distinct_trade_quotes = {
+        e.quote.strip().lower()
+        for e in verified_evidence
+        if e.rubric == "trade_off_articulation" and e.quote.strip()
+    }
+    articulated_count = sum(1 for q in distinct_trade_quotes if _is_articulated_tradeoff_quote(q))
     if dim_counts["trade_off_articulation"] == 0:
         trade_score = 1
     elif articulated_count >= 2:
@@ -199,7 +267,7 @@ def _score_dimensions_from_evidence(
     elif articulated_count >= 1:
         trade_score = 4
     else:
-        trade_score = 3
+        trade_score = 2
 
     # Canonical-subversion calibration: on sessions where canonical architecture breaks,
     # unaddressed issues/collisions cap scores gently below mastery unless resolved.
@@ -261,7 +329,7 @@ def render_scorecard_narrative(
     - Guarded: any response that contradicts the code-computed total_score or belt, or
       invents unverified numbers, is rejected and falls back cleanly to None.
     """
-    if settings.llm_provider.lower() == "mock":
+    if settings.llm_provider.lower() == "mock" or state.budgetDegraded:
         return None
     verified_evidence = eval_out.get("verified_evidence", [])
     if not verified_evidence:

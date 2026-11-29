@@ -127,6 +127,22 @@ def _parse_json_object(raw_content: str) -> dict[str, Any] | None:
         return None
 
 
+_NORM_REQ_RE = re.compile(r"[^a-z0-9]+")
+
+
+def _append_unique_normalized(target: list[str], value: str) -> None:
+    """Appends `value` only if no case/punctuation-equivalent entry already exists (EC-013)."""
+    clean = value.strip()
+    if not clean:
+        return
+    sig = _NORM_REQ_RE.sub(" ", clean.lower()).strip()
+    if not sig:
+        return
+    existing_sigs = {_NORM_REQ_RE.sub(" ", item.lower()).strip() for item in target}
+    if sig not in existing_sigs:
+        target.append(clean)
+
+
 def _is_valid_verbatim_quote(quote: str, source: str) -> bool:
     """Strict HIR-002 / C9 guard: every quote must appear verbatim inside user_message."""
     clean = quote.strip()
@@ -221,20 +237,16 @@ class RequirementsExtractorWorker:
         for pat in self.SCALE_PATTERNS:
             for m in re.findall(pat, user_message, re.IGNORECASE):
                 clean = m.strip()
-                if (
-                    len(clean) > 2
-                    and clean.lower() in user_message.lower()
-                    and clean not in state.requirements.scaleEstimates
-                ):
-                    state.requirements.scaleEstimates.append(clean)
+                if len(clean) > 2 and clean.lower() in user_message.lower():
+                    _append_unique_normalized(state.requirements.scaleEstimates, clean)
 
         for pattern, desc in self.FUNC_PATTERNS:
-            if pattern.search(user_message) and desc not in state.requirements.functional:
-                state.requirements.functional.append(desc)
+            if pattern.search(user_message):
+                _append_unique_normalized(state.requirements.functional, desc)
 
         for pattern, desc in self.NON_FUNC_PATTERNS:
-            if pattern.search(user_message) and desc not in state.requirements.nonFunctional:
-                state.requirements.nonFunctional.append(desc)
+            if pattern.search(user_message):
+                _append_unique_normalized(state.requirements.nonFunctional, desc)
 
         return state
 
@@ -277,12 +289,8 @@ class RequirementsExtractorWorker:
             if not isinstance(item, dict):
                 continue
             quote = str(item.get("quote", "")).strip()
-            if (
-                _is_valid_verbatim_quote(quote, user_message)
-                and _QUANTITY_WORD_RE.search(quote)
-                and quote not in state.requirements.scaleEstimates
-            ):
-                state.requirements.scaleEstimates.append(quote)
+            if _is_valid_verbatim_quote(quote, user_message) and _QUANTITY_WORD_RE.search(quote):
+                _append_unique_normalized(state.requirements.scaleEstimates, quote)
 
         for key, target_list in (
             ("functional", state.requirements.functional),
@@ -298,8 +306,7 @@ class RequirementsExtractorWorker:
                 label_metrics = {m.lower() for m in _UNGROUNDED_METRIC_RE.findall(label)}
                 if label_metrics and not all(m in quote.lower() for m in label_metrics):
                     continue
-                if label not in target_list:
-                    target_list.append(label)
+                _append_unique_normalized(target_list, label)
 
         return state
 
@@ -319,6 +326,7 @@ class RequirementsExtractorWorker:
         is_pure_inquiry = stripped.endswith("?") and not _QUANTITY_WORD_RE.search(stripped)
         if (
             allow_llm
+            and not state.budgetDegraded
             and settings.extractor_llm_enabled
             and client.provider != "mock"
             and len(stripped.split()) >= 3
@@ -631,6 +639,51 @@ class RequirementsExtractorWorker:
                 "req_b": "synchronous third-party provider calls in API handler",
                 "tension": "downstream throttling stalls or drops API request threads",
             }
+
+        if state.problem == "news-feed":
+            session_collisions = (state.session_params or {}).get("consistency_collisions", [])
+            is_fanout_write = any(
+                t in lower
+                for t in ("fan-out on write", "fan-out-on-write", "fanout on write", "push to all")
+            )
+            has_hybrid_mitigation = any(
+                t in lower for t in ("hybrid", "pull", "merge at read", "read-time merge")
+            )
+            if (
+                is_fanout_write
+                and not has_hybrid_mitigation
+                and any(
+                    t in lower for t in ("celebrity", "million follower", "10m", "all followers")
+                )
+            ):
+                if session_collisions:
+                    c0 = session_collisions[0]
+                    return "probe_consistency", {
+                        "req_a": c0["req_a"],
+                        "req_b": c0["req_b"],
+                        "tension": c0["tension"],
+                    }
+                return "probe_consistency", {
+                    "req_a": "10M-follower celebrity posts visible within seconds",
+                    "req_b": "pure fan-out-on-write worker pipeline",
+                    "tension": (
+                        "10M queued inserts per celebrity post flood worker queues "
+                        "unless routed via hybrid push/pull merge"
+                    ),
+                }
+            if (
+                any(t in lower for t in ("full post", "denormalized post", "store full"))
+                and "redis" in lower
+                and not any(t in lower for t in ("id only", "ids only", "post id", "truncat"))
+            ):
+                return "probe_consistency", {
+                    "req_a": "bounded Redis cluster RAM budget",
+                    "req_b": "storing full denormalized post blobs in every follower Redis list",
+                    "tension": (
+                        "denormalized blobs exhaust Redis RAM unless lists store bare post IDs "
+                        "with tail truncation and LRU eviction"
+                    ),
+                }
 
         if state.problem == "vietnam-toll-network":
             session_collisions = (state.session_params or {}).get("consistency_collisions", [])

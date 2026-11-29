@@ -699,59 +699,30 @@ class RequirementsAnalystNode:
             + updated_state.requirements.nonFunctional
             + updated_state.requirements.functional
         )
-        try:
-            response = self.llm.generate(
-                messages=messages,
-                system_prompt=system_prompt,
-                temperature=settings.analyst_temperature,
-                max_tokens=settings.analyst_max_tokens,
-            )
-            raw_content = response.content
-            model_name = response.model
-            provider_name = response.provider
-            usage = dict(response.usage or usage)
-
-            # Bounded OutputGuard regeneration loop (EC-011) before static fallback
-            if (
-                raw_content.strip()
-                and self.llm.provider != "mock"
-                and settings.output_guard_enabled
-                and max_retries > 0
-            ):
-                pre_check = output_guard.check(
-                    raw_content,
-                    speaker="analyst",
-                    stage=updated_state.stage,
-                    user_message=user_message,
-                    active_skill=active_skill,
-                    bank_data=bank_data,
-                    unasked_bank_answers=unasked_bank_answers,
-                    allowed_banked_text=allowed_banked_text,
+        if updated_state.budgetDegraded:
+            provider_name = "budget-fallback"
+            model_name = "deterministic-analyst"
+            raw_content = ""
+        else:
+            try:
+                response = self.llm.generate(
+                    messages=messages,
+                    system_prompt=system_prompt,
+                    temperature=settings.analyst_temperature,
+                    max_tokens=settings.analyst_max_tokens,
                 )
-                while not pre_check.passed and retries_used < max_retries:
-                    retries_used += 1
-                    retry_hint = output_guard.build_retry_instruction(
-                        violations=pre_check.violations,
-                        speaker="analyst",
-                        require_floor_return=True,
-                    )
-                    retry_msgs = [
-                        *messages,
-                        {"role": "assistant", "content": raw_content},
-                        {"role": "user", "content": retry_hint},
-                    ]
-                    retry_resp = self.llm.generate(
-                        messages=retry_msgs,
-                        system_prompt=system_prompt,
-                        temperature=0.0,
-                        max_tokens=settings.analyst_max_tokens,
-                    )
-                    r_usage = retry_resp.usage or {}
-                    for k in ("prompt_tokens", "completion_tokens", "total_tokens"):
-                        usage[k] = usage.get(k, 0) + int(r_usage.get(k, 0))
-                    if not retry_resp.content.strip():
-                        break
-                    raw_content = retry_resp.content.strip()
+                raw_content = response.content
+                model_name = response.model
+                provider_name = response.provider
+                usage = dict(response.usage or usage)
+
+                # Bounded OutputGuard regeneration loop (EC-011) before static fallback
+                if (
+                    raw_content.strip()
+                    and self.llm.provider != "mock"
+                    and settings.output_guard_enabled
+                    and max_retries > 0
+                ):
                     pre_check = output_guard.check(
                         raw_content,
                         speaker="analyst",
@@ -762,9 +733,43 @@ class RequirementsAnalystNode:
                         unasked_bank_answers=unasked_bank_answers,
                         allowed_banked_text=allowed_banked_text,
                     )
-        except Exception as exc:
-            logger.warning("Analyst LLM call failed (%s); applying safe fallback.", exc)
-            raw_content = ""
+                    while not pre_check.passed and retries_used < max_retries:
+                        retries_used += 1
+                        retry_hint = output_guard.build_retry_instruction(
+                            violations=pre_check.violations,
+                            speaker="analyst",
+                            require_floor_return=True,
+                        )
+                        retry_msgs = [
+                            *messages,
+                            {"role": "assistant", "content": raw_content},
+                            {"role": "user", "content": retry_hint},
+                        ]
+                        retry_resp = self.llm.generate(
+                            messages=retry_msgs,
+                            system_prompt=system_prompt,
+                            temperature=0.0,
+                            max_tokens=settings.analyst_max_tokens,
+                        )
+                        r_usage = retry_resp.usage or {}
+                        for k in ("prompt_tokens", "completion_tokens", "total_tokens"):
+                            usage[k] = usage.get(k, 0) + int(r_usage.get(k, 0))
+                        if not retry_resp.content.strip():
+                            break
+                        raw_content = retry_resp.content.strip()
+                        pre_check = output_guard.check(
+                            raw_content,
+                            speaker="analyst",
+                            stage=updated_state.stage,
+                            user_message=user_message,
+                            active_skill=active_skill,
+                            bank_data=bank_data,
+                            unasked_bank_answers=unasked_bank_answers,
+                            allowed_banked_text=allowed_banked_text,
+                        )
+            except Exception as exc:
+                logger.warning("Analyst LLM call failed (%s); applying safe fallback.", exc)
+                raw_content = ""
 
         # 5. Enforce post-LLM Output Guard (C1, C2, C9, verbatim diff & provenance fence)
         guard_res = output_guard.validate_and_enforce(

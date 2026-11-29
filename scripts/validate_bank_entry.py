@@ -29,12 +29,41 @@ BACKEND_SRC = REPO_ROOT / "backend" / "src"
 if str(BACKEND_SRC) not in sys.path:
     sys.path.insert(0, str(BACKEND_SRC))
 
-from designdojo.constants.interview import BELT_RANK, RUBRIC_WEIGHTS  # noqa: E402
+from designdojo.constants.guardrails import (  # noqa: E402
+    BANNED_PRAISE_PATTERNS,
+    MID_INTERVIEW_SCORE_PATTERNS,
+)
+from designdojo.constants.interview import BELT_ORDER, BELT_RANK, RUBRIC_WEIGHTS  # noqa: E402
 from designdojo.loaders.bank_math import (  # noqa: E402
     compute_difficulty_score,
     derive_scale_metrics,
     resolve_frozen_bank,
 )
+
+
+def _check_bank_answer_renderability(answer: str, label: str) -> list[str]:
+    """Pre-validates clarification bank strings against OutputGuard rules (EC-016 / C5)."""
+    errs: list[str] = []
+    clean = str(answer or "").strip()
+    if not clean:
+        errs.append(f"{label}: empty bank answer")
+        return errs
+    word_count = len(clean.split())
+    if word_count > 100:
+        errs.append(
+            f"{label}: bank answer exceeds 100 words ({word_count}) — risks OutputGuard cap"
+        )
+    if clean.count("?") > 1:
+        errs.append(f"{label}: bank answer violates C2 (>1 '?')")
+    for pat in BANNED_PRAISE_PATTERNS:
+        if pat.search(clean):
+            errs.append(f"{label}: bank answer contains C9 banned praise")
+            break
+    for pat in MID_INTERVIEW_SCORE_PATTERNS:
+        if pat.search(clean):
+            errs.append(f"{label}: bank answer contains C9 premature score/belt term")
+            break
+    return errs
 
 VALID_BELTS = set(BELT_RANK.keys())
 FORBIDDEN_TOP_KEYS = ("belt", "difficulty", "scale_facts")
@@ -200,6 +229,28 @@ def validate_bank_entry(
         if not isinstance(c9_signals.get(dim), dict):
             errors.append(f"{entry_name}: c9_signals.{dim} missing")
 
+    # 6b. Pre-validate clarification_bank renderability against OutputGuard (EC-016 / C5)
+    for idx, b_item in enumerate(data.get("clarification_bank") or []):
+        errors.extend(
+            _check_bank_answer_renderability(
+                str((b_item or {}).get("answer", "")),
+                f"{entry_name}:clarification_bank[{idx}]",
+            )
+        )
+
+    # 6c. Distinct rubric_anchors tiers & non-empty c9_signals (EC-016 / D6)
+    for dim in RUBRIC_WEIGHTS:
+        dim_a = anchors.get(dim)
+        if isinstance(dim_a, dict):
+            tiers = [str(dim_a.get(t, "")).strip().lower() for t in ("1", "3", "5")]
+            if all(tiers) and len(set(tiers)) < 3:
+                errors.append(
+                    f"{entry_name}: rubric_anchors.{dim} tiers 1/3/5 must be distinct"
+                )
+        dim_sig = c9_signals.get(dim)
+        if isinstance(dim_sig, dict) and not dim_sig:
+            errors.append(f"{entry_name}: c9_signals.{dim} must be non-empty")
+
     # 7. Structural metadata: tuple-keyed parameters, enumerated collisions, derived math, C1
     struct_meta = data.get("structural_metadata") or {}
     if "parameter_presets" in struct_meta:
@@ -214,6 +265,7 @@ def validate_bank_entry(
         )
     else:
         seen_ids: set[str] = set()
+        reachable_belts: set[str] = set()
         for idx, tcfg in enumerate(tuples):
             tid = str(tcfg.get("tuple_id") or "")
             if not tid:
@@ -276,11 +328,20 @@ def validate_bank_entry(
             if floor_b in VALID_BELTS and ceil_b in VALID_BELTS:
                 cal = tcfg.get("calibrated_belt")
                 report = compute_difficulty_score(tcfg, floor_b, ceil_b)
+                reachable_belts.add(report.belt)
                 if cal and report.belt != cal:
                     errors.append(
                         f"{entry_name}:{tid}: calibrated_belt='{cal}' != "
                         f"computed='{report.belt}' (score={report.score})"
                     )
+
+            # Pre-validate tuple override strings against OutputGuard rules (EC-016 / C5)
+            for ov_k, ov_v in (tcfg.get("clarification_overrides") or {}).items():
+                errors.extend(
+                    _check_bank_answer_renderability(
+                        str(ov_v), f"{entry_name}:{tid}:clarification_overrides.{ov_k}"
+                    )
+                )
 
             # One source of truth check via resolve_frozen_bank()
             resolved_bank, resolved_seed = resolve_frozen_bank(data, tcfg)
@@ -301,6 +362,22 @@ def validate_bank_entry(
                                 f"{entry_name}:{tid}: resolved clarification_bank scale conflicts "
                                 f"with override ({item_markers} vs {ov_markers})"
                             )
+
+        # Full [floor, ceiling] belt reachability across parameter tuples (EC-016 / E5)
+        if (
+            floor_b in VALID_BELTS
+            and ceil_b in VALID_BELTS
+            and BELT_RANK[floor_b] <= BELT_RANK[ceil_b]
+        ):
+            expected_belts = {
+                BELT_ORDER[r] for r in range(BELT_RANK[floor_b], BELT_RANK[ceil_b] + 1)
+            }
+            missing_belts = expected_belts - reachable_belts
+            if missing_belts:
+                errors.append(
+                    f"{entry_name}: belt_range [{floor_b}..{ceil_b}] has unreachable belt(s) "
+                    f"{sorted(missing_belts)} across parameter_tuples"
+                )
 
     # 8. Provenance separation
     refs = data.get("reference_sources")

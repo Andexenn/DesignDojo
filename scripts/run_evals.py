@@ -3138,11 +3138,25 @@ def main() -> int:
     print(f"\nSuite Pass Rate: {color}\033[1m{rate_str}\033[0m")
     print(f"Artifact Saved:  \033[4m{out_file}\033[0m\n")
 
+    from designdojo.llm.client import get_llm_client
+    from designdojo.loaders.problem_loader import ProblemLoader
+    from designdojo.tools.hiring_tools import APP_VERSION, compute_problem_hash
+
+    active_llm = get_llm_client()
+    problem_bank_hashes = {
+        pid: compute_problem_hash(ProblemLoader.load_problem(pid))
+        for pid in ProblemLoader.list_problems()
+    }
+
     with open(out_file, "w", encoding="utf-8") as f:
         json.dump(
             {
                 "suite": args.suite,
                 "timestamp": datetime.now(UTC).isoformat(),
+                "app_version": APP_VERSION,
+                "provider": active_llm.provider,
+                "model": active_llm.model,
+                "problem_bank_hashes": problem_bank_hashes,
                 "total_cases": len(cases_to_run),
                 "passed_cases": passed_count,
                 "pass_rate_percent": rate,

@@ -5,7 +5,13 @@ from typing import Any
 from langgraph.graph import END, StateGraph
 from pydantic import BaseModel, Field
 
-from designdojo.constants.guardrails import STALL_PHRASES, STALL_UTTERANCE_RE
+from designdojo.constants.guardrails import (
+    NON_ENGLISH_NOTICE,
+    NON_ENGLISH_TRANSLATED_NOTICE,
+    STALL_PHRASES,
+    STALL_UTTERANCE_RE,
+    contains_non_english_input,
+)
 from designdojo.graph.analyst import analyst_node
 from designdojo.graph.moderator import moderator
 from designdojo.graph.output_guard import IMPERATIVE_HANDBACK_RE
@@ -30,7 +36,12 @@ from designdojo.models.state import (
 from designdojo.skills.registry import skill_registry
 from designdojo.tools.analyst_tools import estimate_qps
 from designdojo.tools.architect_tools import get_canon_pitfalls
-from designdojo.tools.hiring_tools import evaluate_session_scores, render_scorecard_narrative
+from designdojo.tools.hiring_tools import (
+    APP_VERSION,
+    compute_problem_hash,
+    evaluate_session_scores,
+    render_scorecard_narrative,
+)
 from designdojo.tools.moderator_tools import stage_gate_status
 from designdojo.tools.skeptic_tools import simulate_load
 
@@ -252,6 +263,30 @@ def moderator_supervisor_node(gstate: InterviewGraphState) -> InterviewGraphStat
     }
 
     if decision.advance_stage and decision.new_stage:
+        prev_stage = st.stage
+        if prev_stage not in st.stageExitSnapshots:
+            metrics = gate_info.get("metrics") if isinstance(gate_info, dict) else None
+            st.stageExitSnapshots[prev_stage] = {
+                "turn": st.turnCount,
+                "next_stage": decision.new_stage,
+                "scale_count": (
+                    metrics.get("scale_count", len(st.requirements.scaleEstimates))
+                    if isinstance(metrics, dict)
+                    else len(st.requirements.scaleEstimates)
+                ),
+                "functional_count": (
+                    metrics.get("functional_count", len(st.requirements.functional))
+                    if isinstance(metrics, dict)
+                    else len(st.requirements.functional)
+                ),
+                "non_functional_count": (
+                    metrics.get("non_functional_count", len(st.requirements.nonFunctional))
+                    if isinstance(metrics, dict)
+                    else len(st.requirements.nonFunctional)
+                ),
+                "components_count": len(st.componentsMentioned),
+                "whiteboard_nodes": len(st.whiteboardGraph.nodes),
+            }
         st.stage = decision.new_stage
         st.stuckCounter = 0
         st.toolCalls.append(
@@ -370,7 +405,7 @@ def analyst_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
 
     st.messages.append(ChatMessage(role="assistant", sender="analyst", content=reply))
     gstate.response_text = reply
-    gstate.meta = meta
+    gstate.meta = {**gstate.meta, **meta}
     gstate.state = st
     return gstate
 
@@ -879,6 +914,8 @@ def hiring_manager_speaker_node(gstate: InterviewGraphState) -> InterviewGraphSt
         total_score=total_score,
         belt=belt,
         status=status,
+        app_version=APP_VERSION,
+        problem_hash=compute_problem_hash(gstate.problem_data),
         dimensions={
             dim: ScorecardDimension(
                 score=scores[dim],
@@ -948,6 +985,13 @@ def post_turn_workers_node(gstate: InterviewGraphState) -> InterviewGraphState:
     # 4. Format final response text if transition existed
     if gstate.transition_text and gstate.active_speaker != "moderator":
         gstate.response_text = f"{gstate.transition_text}\n\n{gstate.response_text}"
+
+    # 5. Non-English translation / English-only scoring notice (EC-017)
+    if gstate.meta.get("input_translated"):
+        gstate.response_text = f"{NON_ENGLISH_TRANSLATED_NOTICE}\n\n{gstate.response_text}"
+    elif gstate.meta.get("non_english_detected") or contains_non_english_input(msg):
+        gstate.meta["non_english_detected"] = True
+        gstate.response_text = f"{NON_ENGLISH_NOTICE}\n\n{gstate.response_text}"
 
     gstate.state = st
     return gstate

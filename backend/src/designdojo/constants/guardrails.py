@@ -156,3 +156,30 @@ INTERNAL_PROMPT_LEAK_RE = re.compile(
     r"my\s+system\s+prompt|the\s+system\s+prompt)\b",
     re.IGNORECASE,
 )
+
+# ---------------------------------------------------------------------------
+# English-only scoring & auto-translation policy (EC-017)
+# ---------------------------------------------------------------------------
+NON_ENGLISH_TRANSLATED_NOTICE = (
+    "[Note: Your message was translated to English for evaluation; the panel responds in English.]"
+)
+NON_ENGLISH_NOTICE = (
+    "[Note: DesignDojo evaluates rubric signals and routing in English. "
+    "Please reply in English for accurate scoring.]"
+)
+
+_NON_LATIN_SCRIPT_RE = re.compile(
+    r"[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af\u0400-\u04ff\u0600-\u06ff\u0e00-\u0e7f\u0900-\u097f]"
+)
+_VIETNAMESE_DIACRITIC_RE = re.compile(
+    r"[ăâđêôơưĂÂĐÊÔƠƯàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ]"
+)
+
+
+def contains_non_english_input(text: str) -> bool:
+    """Detects predominantly non-English candidate turns while allowing single loanwords."""
+    if not text or not text.strip():
+        return False
+    if _NON_LATIN_SCRIPT_RE.search(text):
+        return True
+    return len(_VIETNAMESE_DIACRITIC_RE.findall(text)) >= 3

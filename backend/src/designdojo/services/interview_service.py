@@ -218,3 +218,33 @@ class InterviewService:
             "pruned_checkpoints": pruned_rows,
             "summary": state.memory.summary,
         }
+
+    def delete_session(self, session_id: str) -> dict[str, object]:
+        """Deletes all local checkpoints and observability traces for a session (EC-020)."""
+        from designdojo.observability.store import trace_store
+
+        with self._get_session_lock(session_id):
+            cp_counts = self.checkpointer.delete_session(session_id)
+            deleted_traces = trace_store.clear_traces(session_id=session_id)
+
+        with self._locks_guard:
+            self._session_locks.pop(session_id, None)
+
+        total_deleted = (
+            cp_counts["deleted_checkpoints"]
+            + cp_counts["deleted_active_sessions"]
+            + deleted_traces
+        )
+        if total_deleted == 0:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Interview session '{session_id}' not found.",
+            )
+
+        return {
+            "session_id": session_id,
+            "deleted_checkpoints": cp_counts["deleted_checkpoints"],
+            "deleted_idempotency": cp_counts["deleted_idempotency"],
+            "deleted_traces": deleted_traces,
+            "status": "deleted",
+        }

@@ -36,6 +36,8 @@ class ScorecardResult(BaseModel):
     total_score: int = 0
     belt: str = "white"
     status: str = "complete"  # "complete" | "provisional"
+    app_version: str = ""
+    problem_hash: str = ""
     dimensions: dict[str, ScorecardDimension] = Field(default_factory=dict)
     evidence: list[EvidenceItem] = Field(default_factory=list)
     strengths: list[str] = Field(default_factory=list)
@@ -91,6 +93,7 @@ class ChatMessage(BaseModel):
     role: str = "assistant"  # "user", "assistant", "system"
     sender: str = "analyst"  # "candidate", "moderator", "analyst", etc.
     content: str = ""
+    original_content: str | None = None
     timestamp: str = ""
 
 
@@ -123,6 +126,11 @@ class InterviewState(BaseModel):
     session_params: dict[str, Any] = Field(default_factory=dict)
     difficulty_breakdown: dict[str, Any] = Field(default_factory=dict)
     memory: MemoryState = Field(default_factory=MemoryState)
+    # Stage-exit immutable snapshots, amendment log, and session cost ceilings (EC-014, EC-019)
+    stageExitSnapshots: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    requirementAmendments: list[dict[str, Any]] = Field(default_factory=list)
+    sessionTokensUsed: int = 0
+    budgetDegraded: bool = False
 
 
 class StartInterviewRequest(BaseModel):

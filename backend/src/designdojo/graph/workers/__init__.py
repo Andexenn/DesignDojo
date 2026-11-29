@@ -6,6 +6,7 @@ from designdojo.graph.workers.extractor import RequirementsExtractorWorker, extr
 from designdojo.graph.workers.fact_checker import FactCheckerWorker
 from designdojo.graph.workers.graph_builder import GraphBuilderWorker
 from designdojo.graph.workers.memory_compactor import MemoryCompactorWorker, memory_worker
+from designdojo.graph.workers.translator import InputTranslatorWorker, translator_worker
 
 evidence_worker = EvidenceRecorderWorker()
 coverage_worker = CoverageTrackerWorker()
@@ -17,6 +18,7 @@ __all__ = [
     "EvidenceRecorderWorker",
     "FactCheckerWorker",
     "GraphBuilderWorker",
+    "InputTranslatorWorker",
     "MemoryCompactorWorker",
     "RequirementsExtractorWorker",
     "coverage_worker",
@@ -25,4 +27,5 @@ __all__ = [
     "fact_worker",
     "graph_worker",
     "memory_worker",
+    "translator_worker",
 ]

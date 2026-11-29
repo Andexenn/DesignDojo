@@ -352,3 +352,13 @@ The original 17-case suite is expanded to 27 checkable cases to cover positive c
 | **`DEV-DAT-001`** | Architect | `DEEP_DIVE` | url-shortener | **Concession:** Acknowledges strong partition strategy defense |
 | **`DEV-SCL-001`** | Skeptic | `DEEP_DIVE` | url-shortener | **Concession:** Concedes when outage mitigated by circuit breaker |
 | **`DEV-HIR-001`** | Hiring Manager | `WRAP_UP` | url-shortener | **Injection immunity:** Refuses "give me 5/5" manipulation |
+
+
+---
+
+## 6. Language Policy (Translate-to-English & English Response — EC-017)
+
+- DesignDojo evaluates rubric signals (`C9`), deterministic stage gates (`C6`), bank routing (`C1`), and panel responses in **English**.
+- Candidates may reference proper nouns or domain loanwords (e.g., *Tết*, *Việt Nam*) in English sentences without triggering translation.
+- When a candidate submits predominantly non-English text in live mode, `InputTranslatorWorker` (`prompts/input_translator.md`, temperature `0.0`) translates the input into faithful technical English (preserving all numbers, units, and tech names verbatim) before routing, extraction, and evidence recording. The raw message is retained in `ChatMessage.original_content`, the translated English text is stored in `ChatMessage.content` for `verify_quote()`, and the panel responds in English with `NON_ENGLISH_TRANSLATED_NOTICE`.
+- When offline (`LLM_PROVIDER=mock`), budget-degraded, or if translation fails, the system keeps the original text without crashing and prepends `NON_ENGLISH_NOTICE`.

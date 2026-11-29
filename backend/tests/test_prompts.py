@@ -24,6 +24,7 @@ def test_prompt_registry_loads_all_centralized_templates() -> None:
         "scorecard_narrative",
         "extractor_extract",
         "extractor_bank_router",
+        "input_translator",
     } <= prompt_ids
 
     shared = prompt_registry.get_shared_contract()

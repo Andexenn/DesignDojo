@@ -55,3 +55,12 @@ async def compact_interview_memory(
         session_id=session_id,
         prune_checkpoints=prune_checkpoints,
     )
+
+
+@router.delete("/{session_id}")
+async def delete_interview_session(
+    session_id: str,
+    service: InterviewService = Depends(get_interview_service),
+) -> dict[str, object]:
+    """Permanently purges local checkpoints and observability traces for a session (EC-020)."""
+    return service.delete_session(session_id)

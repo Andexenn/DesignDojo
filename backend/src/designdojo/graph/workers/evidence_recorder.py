@@ -9,6 +9,57 @@ from designdojo.tools.hiring_tools import verify_quote
 # Split sentences without slicing through decimals like 99.99% or ~3.5T
 SENTENCE_SPLIT_RE = re.compile(r"(?<!\d)\.(?!\d)\s*|\n+")
 
+_BUZZWORD_FILLER = {
+    "cost",
+    "latency",
+    "trade",
+    "tradeoff",
+    "tradeoffs",
+    "trade-off",
+    "trade-offs",
+    "lose",
+    "gain",
+    "instead",
+    "vs",
+    "versus",
+    "over",
+    "acid",
+    "qps",
+    "dau",
+    "shard",
+    "sharding",
+    "cache",
+    "caching",
+    "replication",
+    "consistency",
+    "durability",
+    "availability",
+    "partition",
+    "and",
+    "or",
+    "the",
+    "a",
+    "an",
+    "to",
+    "for",
+    "of",
+    "in",
+    "on",
+    "with",
+    "is",
+    "are",
+    "be",
+}
+
+
+def _is_substantive_snippet(snippet: str) -> bool:
+    """Rejects pure buzzword-list stuffing lacking explanatory structure (EC-015)."""
+    words = [w.lower() for w in re.findall(r"[a-zA-Z0-9-]+", snippet)]
+    if len(words) < 5:
+        return False
+    non_filler = {w for w in words if w not in _BUZZWORD_FILLER and len(w) >= 2}
+    return len(non_filler) >= 3
+
 
 class EvidenceRecorderWorker:
     """Silent worker node that records candidate design assertions and trade-offs."""
@@ -31,7 +82,11 @@ class EvidenceRecorderWorker:
                 if kw in lower:
                     # Extract sentence or snippet containing keyword, trimmed cleanly to 90 chars
                     snippet = self._extract_snippet(user_message, kw)[:90].strip()
-                    if snippet and verify_quote(snippet, state.messages):
+                    if (
+                        snippet
+                        and _is_substantive_snippet(snippet)
+                        and verify_quote(snippet, state.messages)
+                    ):
                         existing_quotes = [e.quote.lower() for e in state.scorecardDraft.evidence]
                         if snippet.lower() not in existing_quotes:
                             state.scorecardDraft.evidence.append(

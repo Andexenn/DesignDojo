@@ -20,6 +20,7 @@ Python code never hardcodes system prompts — it loads and renders them via `pr
 | `scorecard_narrative.md` | `scorecard_narrative` | Slot 2 (Post-Session) | 100% static | 55 words |
 | `extractor_extract.md` | `extractor_extract` | Slot 3 (Worker JSON) | 100% static | 150 words |
 | `extractor_bank_router.md` | `extractor_bank_router` | Slot 3 (Worker JSON) | 100% static per session | 50 words |
+| `input_translator.md` | `input_translator` | Slot 3 (Input Translator) | 100% static | 200 words |
 
 ---
 

@@ -164,7 +164,7 @@ class PanelRenderer:
         retries_used = 0
         max_retries = max(0, int(settings.output_guard_max_retries))
 
-        if client.provider != "mock":
+        if client.provider != "mock" and not state.budgetDegraded:
             try:
                 _, history = memory_worker.build_prompt_memory(state, exclude_last=True)
                 messages = [*history, {"role": "user", "content": turn_user_message}]
