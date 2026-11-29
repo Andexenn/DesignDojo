@@ -150,7 +150,7 @@ export function ChatComposer({
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
                       <span className="text-xs font-medium text-slate-100">{a.mention}</span>
-                      <span className={`font-kanji text-[10px] ${a.accentText}`}>{a.kanji}</span>
+                      <span className={`text-[10px] ${a.accentText}`}>{a.shortName}</span>
                     </div>
                     <p className="text-[11px] text-slate-500 truncate">{a.focus}</p>
                   </div>

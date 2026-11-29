@@ -252,3 +252,18 @@ export const FALLBACK_PROBLEMS: ProblemMeta[] = [
 export function formatTimeNow(): string {
   return new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
+
+const PROVIDER_LABELS: Record<string, string> = {
+  openai: "OpenAI",
+  openrouter: "OpenRouter",
+  anthropic: "Anthropic",
+  gemini: "Gemini",
+  groq: "Groq",
+  ollama: "Ollama",
+  mock: "Mock",
+};
+
+export function formatProviderName(provider: string): string {
+  const key = (provider || "").toLowerCase();
+  return PROVIDER_LABELS[key] || provider || "Provider";
+}

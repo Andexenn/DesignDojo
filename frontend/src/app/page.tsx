@@ -378,9 +378,7 @@ export default function DesignDojoApp() {
           nextMessages.push({
             id: `stage-${Date.now()}`,
             sender: "system",
-            text: stageMeta
-              ? `${stageMeta.label} · ${stageMeta.kanji}`
-              : transitionedTo,
+            text: stageMeta ? stageMeta.label : transitionedTo,
             timestamp: formatTimeNow(),
             stage: transitionedTo,
           });
@@ -476,13 +474,13 @@ export default function DesignDojoApp() {
         <div className="h-screen max-h-screen bg-obsidian text-slate-100 flex flex-col overflow-hidden">
           {/* Minimalist Arena Top Bar */}
           <header className="h-14 px-4 sm:px-6 border-b border-white/[0.07] bg-obsidian/90 backdrop-blur-md flex items-center justify-between gap-4 shrink-0 z-20">
-            {/* Left: Back + Kata Title + Quiet Belt Pill */}
+            {/* Left: Back + Challenge Title + Quiet Belt Pill */}
             <div className="flex items-center gap-2.5 min-w-0">
               <button
                 type="button"
                 onClick={() => setView("lobby")}
                 className="w-8 h-8 rounded-lg hover:bg-white/[0.06] text-slate-400 hover:text-slate-100 flex items-center justify-center shrink-0 transition-colors"
-                title="Back to Kata Lobby"
+                title="Back to Lobby"
               >
                 <ArrowLeft className="w-4 h-4" />
               </button>
@@ -492,10 +490,10 @@ export default function DesignDojoApp() {
               </span>
 
               <span
-                className={`hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium border shrink-0 ${displayBelt.pill}`}
+                className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium border shrink-0 ${displayBelt.pill}`}
               >
                 <span className={`w-1.5 h-1.5 rounded-full ${displayBelt.dot}`} />
-                <span className="font-kanji">{displayBelt.kanji}</span>
+                <span>{displayBelt.label}</span>
               </span>
             </div>
 
@@ -600,7 +598,7 @@ export default function DesignDojoApp() {
                 type="button"
                 onClick={() => startInterview(selectedProblem, selectedBelt)}
                 className="w-8 h-8 rounded-lg border border-white/[0.07] hover:bg-white/[0.05] text-slate-400 hover:text-slate-200 flex items-center justify-center transition-colors"
-                title="Restart Kata"
+                title="Restart Session"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
               </button>
@@ -668,7 +666,7 @@ export default function DesignDojoApp() {
                           className="flex items-center gap-3 py-2 animate-dojo-fade-in"
                         >
                           <div className="flex-1 h-px bg-white/[0.07]" />
-                          <span className="text-[11px] font-kanji text-slate-500 tracking-wide">
+                          <span className="text-[11px] font-mono uppercase tracking-wider text-slate-500">
                             {m.text}
                           </span>
                           <div className="flex-1 h-px bg-white/[0.07]" />
@@ -708,9 +706,6 @@ export default function DesignDojoApp() {
                           <div className="flex items-baseline gap-2 mb-1.5">
                             <span className="text-xs font-semibold text-slate-200">
                               {agent.name}
-                            </span>
-                            <span className={`font-kanji text-[11px] ${agent.accentText} opacity-80`}>
-                              {agent.kanji}
                             </span>
                             <span className="text-[10px] font-mono text-slate-600 ml-auto">
                               {m.timestamp}
@@ -859,7 +854,7 @@ export default function DesignDojoApp() {
 
       <ScorecardModal
         scorecard={finalScorecard}
-        problemTitle={activeProblemObj?.title || "System Design Kata"}
+        problemTitle={activeProblemObj?.title || "System Design Challenge"}
         isOpen={isScorecardOpen}
         onClose={() => setIsScorecardOpen(false)}
         onReturnLobby={() => {

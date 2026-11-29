@@ -8,7 +8,7 @@ import {
   Settings,
   SlidersHorizontal,
 } from "lucide-react";
-import { AGENTS, BELTS, PANEL_AGENT_IDS } from "@/lib/dojo-constants";
+import { AGENTS, BELTS, formatProviderName, PANEL_AGENT_IDS } from "@/lib/dojo-constants";
 import type { AgentId, ProblemMeta } from "@/lib/types";
 
 interface DojoLobbyProps {
@@ -79,8 +79,8 @@ export function DojoLobby({
             title="Configure LLM provider"
           >
             <span className="w-1.5 h-1.5 rounded-full bg-bamboo" />
-            <span className="font-mono text-[11px] capitalize hidden sm:inline">
-              {providerLabel}
+            <span className="font-mono text-[11px] hidden sm:inline">
+              {formatProviderName(providerLabel)}
             </span>
             <Settings className="w-3.5 h-3.5" />
           </button>
@@ -91,11 +91,11 @@ export function DojoLobby({
       <main className="flex-1 flex flex-col justify-center px-6 sm:px-10 py-10 max-w-4xl w-full mx-auto">
         {/* Restrained Hero */}
         <div className="mb-10 animate-dojo-fade-up">
-          <p className="font-kanji text-xs tracking-[0.2em] text-slate-500 uppercase mb-3">
-            守破離 · System Design Arena
+          <p className="text-[11px] font-mono tracking-[0.18em] text-slate-500 uppercase mb-3">
+            System Design Arena
           </p>
           <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-50 leading-tight">
-            Choose a kata to begin.
+            Choose a challenge to begin.
           </h1>
           <p className="text-sm text-slate-400 mt-2.5 max-w-lg leading-relaxed">
             Clarify requirements before sketching. Defend every trade-off under pressure.
@@ -129,10 +129,10 @@ export function DojoLobby({
                     {problem.title}
                   </h2>
                   <span
-                    className={`shrink-0 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium border ${belt.pill}`}
+                    className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${belt.pill}`}
                   >
                     <span className={`w-1.5 h-1.5 rounded-full ${belt.dot}`} />
-                    <span className="font-kanji">{belt.kanji}</span>
+                    <span>{belt.label}</span>
                   </span>
                 </div>
 
@@ -196,10 +196,9 @@ export function DojoLobby({
             type="button"
             disabled={isStarting || !activeProblem}
             onClick={() => activeProblem && onEnterDojo(activeProblem.id, selectedBelt)}
-            className="group h-11 px-6 rounded-xl bg-torii hover:bg-orange-500 disabled:opacity-50 text-white text-sm font-semibold flex items-center justify-center gap-2.5 transition-all duration-200 ease-dojo shadow-[0_8px_24px_rgba(234,88,12,0.22)] hover:shadow-[0_10px_28px_rgba(234,88,12,0.34)] active:scale-[0.98]"
+            className="group h-11 px-6 rounded-xl bg-torii hover:bg-orange-500 disabled:opacity-50 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-all duration-200 ease-dojo shadow-[0_8px_24px_rgba(234,88,12,0.22)] hover:shadow-[0_10px_28px_rgba(234,88,12,0.34)] active:scale-[0.98]"
           >
-            <span>{isStarting ? "Entering Dojo..." : "Enter Dojo"}</span>
-            <span className="font-kanji text-xs opacity-80">始め</span>
+            <span>{isStarting ? "Starting Session..." : "Enter Dojo"}</span>
             <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5" />
           </button>
         </div>
@@ -249,9 +248,6 @@ export function DojoLobby({
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
                           <span className="text-xs font-semibold text-slate-100">{a.name}</span>
-                          <span className={`font-kanji text-[11px] ${a.accentText}`}>
-                            {a.kanji}
-                          </span>
                         </div>
                         <p className="text-xs text-slate-400 mt-0.5">{a.focus}</p>
                       </div>

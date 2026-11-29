@@ -76,12 +76,14 @@ export function ScorecardModal({
           {/* Belt Hero */}
           <div className="p-5 rounded-2xl bg-tatami/90 border border-white/[0.08] flex items-center justify-between gap-4">
             <div>
-              <p className="font-kanji text-xs text-slate-500 mb-1">師範 · Belt Evaluation</p>
+              <p className="text-[11px] font-mono uppercase tracking-wider text-slate-500 mb-1">
+                Final Evaluation
+              </p>
               <div className="flex items-baseline gap-2.5">
                 <h2 className="text-2xl font-extrabold tracking-tight text-white">
                   {belt.label} Belt
                 </h2>
-                <span className="font-kanji text-sm text-slate-400">{belt.kanji}</span>
+                <span className="font-kanji text-xs text-slate-500">{belt.kanji}</span>
               </div>
             </div>
 
@@ -167,7 +169,7 @@ export function ScorecardModal({
               {scorecard.weaknesses.length > 0 && (
                 <div className="p-4 rounded-xl bg-amber-500/[0.05] border border-amber-500/20">
                   <h4 className="text-[11px] font-mono uppercase tracking-wider text-amber-400 mb-2">
-                    Kaizen · Next Steps
+                    Next Steps
                   </h4>
                   <ul className="space-y-1.5 text-xs text-slate-300 leading-relaxed">
                     {scorecard.weaknesses.map((w, i) => (
@@ -237,7 +239,7 @@ export function ScorecardModal({
             className="h-9 px-4 rounded-lg bg-torii hover:bg-orange-500 text-xs font-semibold text-white flex items-center gap-1.5 transition-colors"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            <span>Choose Another Kata</span>
+            <span>Choose Another Challenge</span>
           </button>
         </div>
       </div>
