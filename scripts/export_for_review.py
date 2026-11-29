@@ -9,8 +9,8 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 CORE_FILES = [
-    ("Architecture & Product Specification", "docs/DesignDojo-Description.md"),
-    ("6-Week Build Plan & Descope Ladder", "docs/DesignDojo-Build-Plan.md"),
+    ("Architecture & Product Specification", "docs/architecture/DesignDojo-Description.md"),
+    ("6-Week Build Plan & Descope Ladder", "docs/archive/DesignDojo-Build-Plan.md"),
     ("Frozen 17-Case Behavioral Eval Suite", "evals/evals.yaml"),
     ("Interview State Machine Schema", "backend/app/models/state.py"),
     ("Moderator Supervisor & Router Node", "backend/app/graph/moderator.py"),

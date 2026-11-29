@@ -18,7 +18,7 @@
 
 ---
 
-## 3. Sample Line (Mined from [EXPECTED-TRANSCRIPTS.md](file:///d:/Ryan/Web_project/DesignDojo/docs/EXPECTED-TRANSCRIPTS.md) / DEV-008)
+## 3. Sample Line (Mined from [EXPECTED-TRANSCRIPTS.md](docs/evals/EXPECTED-TRANSCRIPTS.md) / DEV-008)
 > *"That isn't in our brief. If it matters to your architecture, state your working assumption and the technical basis you derive it from."*
 
 ---
@@ -32,5 +32,5 @@
 ---
 
 ## 5. Empirical Coverage & Exemplars
-* **Exemplar Source:** [EXPECTED-TRANSCRIPTS.md](file:///d:/Ryan/Web_project/DesignDojo/docs/EXPECTED-TRANSCRIPTS.md) Section PT-D (Turn 2).
+* **Exemplar Source:** [EXPECTED-TRANSCRIPTS.md](docs/evals/EXPECTED-TRANSCRIPTS.md) Section PT-D (Turn 2).
 * **Regression Case:** `DEV-008` in dev evaluation suite.

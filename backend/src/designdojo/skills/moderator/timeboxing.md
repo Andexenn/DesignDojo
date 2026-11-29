@@ -17,7 +17,7 @@
 
 ---
 
-## 3. Sample Line (Mined from [EXPECTED-TRANSCRIPTS.md](file:///d:/Ryan/Web_project/DesignDojo/docs/EXPECTED-TRANSCRIPTS.md))
+## 3. Sample Line (Mined from [EXPECTED-TRANSCRIPTS.md](docs/evals/EXPECTED-TRANSCRIPTS.md))
 > *"Room for one more pass on data modeling before we move along to deep-dive stress testing. What is your final partition key scheme?"*
 
 ---
@@ -29,5 +29,5 @@
 ---
 
 ## 5. Empirical Coverage & Exemplars
-* **Exemplar Source:** [EXPECTED-TRANSCRIPTS.md](file:///d:/Ryan/Web_project/DesignDojo/docs/EXPECTED-TRANSCRIPTS.md) Section PT-B (pacing after deflection).
+* **Exemplar Source:** [EXPECTED-TRANSCRIPTS.md](docs/evals/EXPECTED-TRANSCRIPTS.md) Section PT-B (pacing after deflection).
 * **Regression Test:** `test_moderator.py::test_timeboxing_pacing_nudge`.

@@ -99,7 +99,7 @@ The judge runs on a cheap model: roughly 17 cases x 3 runs x ~1K judge tokens = 
 
 Upgrade path, in order — evidence-triggered, never preemptive:
 
-1. Worksheet A agreement below 90% after two judge-prompt rewrites → step the judge up one model class (`calibration/CALIBRATION.md`). Judging is still classification — one class up is plenty.
+1. Worksheet A agreement below 90% after two judge-prompt rewrites → step the judge up one model class (`docs/evals/CALIBRATION.md`). Judging is still classification — one class up is plenty.
 2. Only the factual-correction cases (EDGE-001-class) disagree → bump the judge for those cases only; keep the cheap judge everywhere else.
 3. Cost or privacy forces self-hosting → Prometheus 2 via vLLM, wrapped in the same Section 3 prompt. Keep binary assertions; ignore its Likert mode.
 

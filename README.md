@@ -58,11 +58,12 @@ The panel awards five belt rankings based on composite scores across four weight
 
 ```text
 DesignDojo/
-├── docs/                           # Architecture, specifications, and methodologies
-│   ├── DesignDojo-Description.md   # Core design specification, personas & win tier
-│   ├── DesignDojo-Build-Plan.md    # 6-week roadmap, descope ladder, risk matrix & budget
-│   ├── GRADING.md                  # LLM-as-judge contract, binary assertions & runner loop
-│   └── DEV-SET.md                  # Dev calibration layer (L1 Dev / L2 Frozen / L3 Held-out)
+├── docs/                           # Organized documentation (see docs/README.md)
+│   ├── architecture/               # Core specs, Agent Contracts (C1-C9), MCP design
+│   ├── benchmarks/                 # OpenJev A/B benchmark report & QA/SSE plan
+│   ├── evals/                      # GRADING, DEV-SET, EVAL-CASES, CALIBRATION
+│   ├── plans/                      # OCI deployment, Edge-Case & Regex plans
+│   └── archive/                    # Historical build plans & review exports
 │
 ├── data/
 │   ├── problems/                   # Problem configurations with question banks & scale facts
@@ -77,9 +78,6 @@ DesignDojo/
 │   ├── dev_evals.yaml              # Scratch dev test cases for prompt tuning (L1)
 │   └── transcripts/                # Playtest transcript repository & protocol
 │       └── README.md               # JSONL schema, persona guidelines & 24h reading protocol
-│
-├── calibration/                    # Human-in-the-loop anchor worksheets
-│   └── CALIBRATION.md              # Worksheet A (judge agreement) & Worksheet B (scorecard audit)
 │
 ├── scripts/                        # Automation & testing utilities
 │   └── validate_data.py            # Dataset and cross-reference validation tool
@@ -197,7 +195,7 @@ Problem files located in [`data/problems/`](file:///data/problems/) include comp
 To prevent overfitting prompts to the test suite, DesignDojo implements a 3-layer data partition:
 1. **L1 — Dev Layer (`evals/dev_evals.yaml` & `evals/transcripts/`):** Scratch cases and annotated playtest logs used to iterate prompts and guardrails.
 2. **L2 — Frozen Suite (`evals/evals.yaml`):** The 27-case regression suite (v1.1) locked for benchmark reporting.
-3. **L3 — Held-Out Set (`docs/DEV-SET.md` Layer 3):** 5 blind cases written independently to verify true generalization before final submission.
+3. **L3 — Held-Out Set (`docs/evals/DEV-SET.md` Layer 3):** 5 blind cases written independently to verify true generalization before final submission.
 
 ---
 

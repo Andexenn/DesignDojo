@@ -1,0 +1,44 @@
+# DesignDojo Documentation Index
+
+Organized documentation for competition judges, reviewers, and engineers.
+
+---
+
+## 1. Benchmarks & Quality Assurance ([`benchmarks/`](./benchmarks/))
+Start here to inspect live empirical A/B results, system QA findings, and the Async/SSE roadmap:
+- **[OpenJev Competition Benchmark Report](./benchmarks/OPENJEV_BENCHMARK_REPORT.md)** — Controlled 12-probe micro-benchmark + 49-case live end-to-end A/B evaluation (`gemma-4-26b` vs. `gemma-4-26b` + Selective OpenJev).
+- **[Strict QA Audit & Async / WHATWG SSE Plan](./benchmarks/QA_AUDIT_AND_SSE_ASYNC_PLAN.md)** — Evidence-backed full-stack software, security, AI-eval, and frontend audit plus the 6-phase Async & strict `EventSource` SSE plan.
+
+---
+
+## 2. System Architecture ([`architecture/`](./architecture/))
+Core specifications and multi-agent invariants:
+- **[DesignDojo Product & Architecture Specification](./architecture/DesignDojo-Description.md)** — Multi-agent panel design, Shu-Ha-Ri belt model, and state-machine architecture.
+- **[Agent Behavioral Contracts (C1–C9)](./architecture/AGENT_CONTRACTS.md)** — Formal invariants enforced by code, `OutputGuard`, and the Supervisor.
+- **[Zero-Key MCP Host Design](./architecture/ZERO_KEY_MCP_HOST_DESIGN.md)** — Model Context Protocol integration for IDE/agent clients.
+- **[Market Landscape & Positioning](./architecture/DesignDojo-Market-Landscape.md)** — Competitive analysis against existing interview prep platforms.
+
+---
+
+## 3. Evaluation System & Calibration ([`evals/`](./evals/))
+How DesignDojo defines, runs, and calibrates its 3-layer eval suites (`17` frozen · `22` dev · `10` blind held-out):
+- **[Grading Contract & Rubric](./evals/GRADING.md)** — Binary assertion rules and scoring discipline.
+- **[Three-Layer Dev/Eval Surface](./evals/DEV-SET.md)** — L1 Dev / L2 Frozen / L3 Held-Out methodology.
+- **[Behavioral Eval Casebook](./evals/EVAL-CASES.md)** — Design rationale behind core behavioral test cases.
+- **[Expected Transcripts](./evals/EXPECTED-TRANSCRIPTS.md)** — Turn-by-turn golden dialogue exemplars across personas.
+- **[Human-in-the-Loop Calibration Worksheets](./evals/CALIBRATION.md)** — Judge agreement (Worksheet A) and scorecard audit (Worksheet B).
+
+---
+
+## 4. Engineering & Deployment Plans ([`plans/`](./plans/))
+- **[OCI PAYG Always Free Deployment Plan](./plans/OCI_DEPLOYMENT_PLAN.md)** — Dual-backend persistence (`sqlite3` default for `uv` users + OCI MySQL HeatWave `MySQL.Free`), BYOK CLI, OCI Terraform, and split-tunnel OpenVPN.
+- **[Edge-Case Execution Plan (EC-001–EC-020)](./plans/EDGE_CASE_EXECUTION_PLAN.md)** — Hardening tracker for stall escalation, concurrency, idempotency, non-English translation, and budget ceilings.
+- **[Regex Replacement Plan (Phases 0–4)](./plans/REGEX_REPLACEMENT_PLAN.md)** — Completed migration from brittle regex routing to structured Slot-3 `TurnAnalysis` + explicit protocol actions.
+
+---
+
+## 5. Historical Archive ([`archive/`](./archive/))
+Superseded planning milestones and exported review bundles kept for reference:
+- [`DesignDojo-Build-Plan.md`](./archive/DesignDojo-Build-Plan.md)
+- [`DesignDojo-Requirements-Master-Plan.md`](./archive/DesignDojo-Requirements-Master-Plan.md)
+- [`FOR_CLAUDE_REVIEW.md`](./archive/FOR_CLAUDE_REVIEW.md)

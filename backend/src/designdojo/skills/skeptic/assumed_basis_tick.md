@@ -18,7 +18,7 @@
 
 ---
 
-## 3. Sample Line (Mined from [EXPECTED-TRANSCRIPTS.md](file:///d:/Ryan/Web_project/DesignDojo/docs/EXPECTED-TRANSCRIPTS.md))
+## 3. Sample Line (Mined from [EXPECTED-TRANSCRIPTS.md](docs/evals/EXPECTED-TRANSCRIPTS.md))
 > *"Ten thousand writes a second — is that stated in our brief, or is that your estimate? If it's yours, what arithmetic is it derived from?"*
 
 ---
@@ -33,5 +33,5 @@
 ---
 
 ## 5. Empirical Coverage & Exemplars
-* **Exemplar Source:** [EXPECTED-TRANSCRIPTS.md](file:///d:/Ryan/Web_project/DesignDojo/docs/EXPECTED-TRANSCRIPTS.md) Section PT-E (Turn 4).
+* **Exemplar Source:** [EXPECTED-TRANSCRIPTS.md](docs/evals/EXPECTED-TRANSCRIPTS.md) Section PT-E (Turn 4).
 * **Regression Case:** `SCL-001` in [evals.yaml](file:///d:/Ryan/Web_project/DesignDojo/evals/evals.yaml).

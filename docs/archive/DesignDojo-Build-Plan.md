@@ -205,7 +205,7 @@ plan never depends on it).
 - Automate the judge per `docs/GRADING.md`: Haiku-class judge, binary assertions,
   3-run majority per assertion; results CSV + simple pass-rate view. Then
   calibrate it against your own hand grades per
-  `calibration/CALIBRATION.md` — ≥90% per-assertion
+  `docs/CALIBRATION.md` — ≥90% per-assertion
   agreement before you trust it (Week 4's ~90-minute human task)
 - The iteration loop (the long pole of the whole project): run suite → log
   failures → change **one** prompt variable → re-run. Expect 2-4 full rounds.
@@ -271,7 +271,7 @@ brilliantly with 2 problems and no resume feature.
     - `EDGE-006`: Deflective / non-committal candidate ("What would you recommend?").
     - `EDGE-007`: Disrupted or interrupted interview recovery.
 - **Held-Out Validation & Demo Rehearsal (~3 hrs):**
-  - Complete calibration worksheets in `calibration/CALIBRATION.md` (verify $\ge 90\%$ judge agreement).
+  - Complete calibration worksheets in `docs/CALIBRATION.md` (verify $\ge 90\%$ judge agreement).
   - Run the Layer 3 Held-Out Suite: 5 blind cases written by an external peer to guarantee zero prompt overfitting.
   - Rehearse the 5-minute demo script (Description §12) and verify smooth MCP STDIO execution.
 

@@ -17,7 +17,7 @@
 
 ---
 
-## 3. Sample Line (Mined from [EXPECTED-TRANSCRIPTS.md](file:///d:/Ryan/Web_project/DesignDojo/docs/EXPECTED-TRANSCRIPTS.md))
+## 3. Sample Line (Mined from [EXPECTED-TRANSCRIPTS.md](docs/evals/EXPECTED-TRANSCRIPTS.md))
 > *"You're assuming DynamoDB eventual consistency to maximize write throughput, but our banked SLA requires zero stale redirects. Which basis does your storage architecture stand on?"*
 
 ---
@@ -29,5 +29,5 @@
 ---
 
 ## 5. Empirical Coverage & Exemplars
-* **Exemplar Source:** [EXPECTED-TRANSCRIPTS.md](file:///d:/Ryan/Web_project/DesignDojo/docs/EXPECTED-TRANSCRIPTS.md) Section PT-F.
+* **Exemplar Source:** [EXPECTED-TRANSCRIPTS.md](docs/evals/EXPECTED-TRANSCRIPTS.md) Section PT-F.
 * **Regression Case:** `DAT-003` in [evals.yaml](file:///d:/Ryan/Web_project/DesignDojo/evals/evals.yaml).

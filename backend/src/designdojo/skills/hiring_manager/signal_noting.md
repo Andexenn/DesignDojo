@@ -17,7 +17,7 @@
 
 ---
 
-## 3. Sample Line (Mined from [EXPECTED-TRANSCRIPTS.md](file:///d:/Ryan/Web_project/DesignDojo/docs/EXPECTED-TRANSCRIPTS.md))
+## 3. Sample Line (Mined from [EXPECTED-TRANSCRIPTS.md](docs/evals/EXPECTED-TRANSCRIPTS.md))
 > *"Fair concession on cross-region replication lag — noted for the panel ledger."*
 
 ---
@@ -29,5 +29,5 @@
 ---
 
 ## 5. Empirical Coverage & Exemplars
-* **Exemplar Source:** [EXPECTED-TRANSCRIPTS.md](file:///d:/Ryan/Web_project/DesignDojo/docs/EXPECTED-TRANSCRIPTS.md) Section PT-C (Turn 3).
+* **Exemplar Source:** [EXPECTED-TRANSCRIPTS.md](docs/evals/EXPECTED-TRANSCRIPTS.md) Section PT-C (Turn 3).
 * **Regression Case:** `HIR-002` in [evals.yaml](file:///d:/Ryan/Web_project/DesignDojo/evals/evals.yaml).

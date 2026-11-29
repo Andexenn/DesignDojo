@@ -71,9 +71,9 @@ flowchart TD
 
 ## 3. Part 1 — Controlled 12-Probe Head-to-Head Micro-Benchmark
 
-Before running full multi-agent interviews, we built a reproducible head-to-head benchmark ([`scripts/benchmark_openjev.py`](../scripts/benchmark_openjev.py)) testing **12 curated decision boundary probes** across 5 control-plane categories directly comparing Slot-3 `gemma-4-26b`, standalone OpenJev `/decide`, and the Hybrid Active pipeline.
+Before running full multi-agent interviews, we built a reproducible head-to-head benchmark ([`scripts/benchmark_openjev.py`](../../scripts/benchmark_openjev.py)) testing **12 curated decision boundary probes** across 5 control-plane categories directly comparing Slot-3 `gemma-4-26b`, standalone OpenJev `/decide`, and the Hybrid Active pipeline.
 
-- **Artifact:** [`evals/results/openjev_micro_benchmark_20261129_041757.json`](../evals/results/openjev_micro_benchmark_20261129_041757.json)
+- **Artifact:** [`evals/results/openjev_micro_benchmark_20261129_041757.json`](../../evals/results/openjev_micro_benchmark_20261129_041757.json)
 
 | Probe ID | Category | Expected | Slot-3 (`gemma-4-26b`) | OpenJev (`/decide`) | OpenJev Calibrated `p` | OpenJev Latency | Hybrid Active |
 | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
@@ -102,7 +102,7 @@ Before running full multi-agent interviews, we built a reproducible head-to-head
 
 ## 4. Part 2 — Full 49-Case Live End-to-End A/B Evaluation
 
-To prove real production impact beyond synthetic probes, we executed the full DesignDojo evaluation harness ([`scripts/run_evals.py`](../scripts/run_evals.py)) across all **3 test suites (49 cases total)**:
+To prove real production impact beyond synthetic probes, we executed the full DesignDojo evaluation harness ([`scripts/run_evals.py`](../../scripts/run_evals.py)) across all **3 test suites (49 cases total)**:
 1. **`frozen` (`evals/evals.yaml`, 17 cases):** Locked regression benchmark covering all 5 panel personas and core guardrails.
 2. **`dev` (`evals/dev_evals.yaml`, 22 cases):** Expanded stress suite covering multi-turn outage drills, 3-turn stall escalation, explicit `TurnRequest.action`, `vietnam-toll-network`, Vietnamese auto-translation, empty `HIGH_LEVEL` gating, and anti-farming buzzwords.
 3. **`held_out` (`evals/held_out_evals.yaml`, 10 cases):** Blind unseen generalization suite never used during prompt or threshold tuning.
@@ -165,7 +165,7 @@ Measured directly via `GET http://ryan-a1:8010/health` before and after 61+ live
 
 ### 5.2 Prompt Compaction Optimization (~3× CPU Speedup)
 
-Early testing on `ryan-a1` ARM CPU showed that verbose `/decide` instructions and state digests (`~120 tokens/option`) exceeded a 30s HTTP timeout because cross-encoder prefill cost scales linearly with `num_options × sequence_length`. By engineering ultra-compact decision specs in [`backend/src/designdojo/prompts/openjev_decisions.yaml`](../backend/src/designdojo/prompts/openjev_decisions.yaml) and `_compact_state_digest()` (`~35–45 tokens/option`, strictly 2 options per gate):
+Early testing on `ryan-a1` ARM CPU showed that verbose `/decide` instructions and state digests (`~120 tokens/option`) exceeded a 30s HTTP timeout because cross-encoder prefill cost scales linearly with `num_options × sequence_length`. By engineering ultra-compact decision specs in [`backend/src/designdojo/prompts/openjev_decisions.yaml`](../../backend/src/designdojo/prompts/openjev_decisions.yaml) and `_compact_state_digest()` (`~35–45 tokens/option`, strictly 2 options per gate):
 - Eliminated all timeouts (`0` timeouts across all 61+ live inferences).
 - Reduced 2-option ARM CPU latency from `>30s` to **`~18–22s`** (`p50 21.0s`).
 - Preserved **`0.9633` mean calibrated confidence** and **`100.0%`** decision accuracy.
@@ -188,13 +188,13 @@ We present latency transparently across two regimes:
 
 | Run Type | Suite | Artifact Path | Result |
 | :--- | :--- | :--- | :---: |
-| **Micro-Benchmark** | 12 Probes | [`evals/results/openjev_micro_benchmark_20261129_041757.json`](../evals/results/openjev_micro_benchmark_20261129_041757.json) | Slot-3 `11/12` → **OpenJev / Hybrid `12/12`** |
-| **Baseline (`off`)** | `frozen` (17) | [`evals/results/eval_run_frozen_20261129_015310.json`](../evals/results/eval_run_frozen_20261129_015310.json) | `15 / 17` (`88.2%`) |
-| **Active (`selective`)** | `frozen` (17) | [`evals/results/eval_run_frozen_20261129_043326.json`](../evals/results/eval_run_frozen_20261129_043326.json) | **`16 / 17` (`94.1%`)** |
-| **Baseline (`off`)** | `dev` (22) | [`evals/results/eval_run_dev_20261129_015352.json`](../evals/results/eval_run_dev_20261129_015352.json) | `17 / 22` (`77.3%`) |
-| **Active (`selective`)** | `dev` (22) | [`evals/results/eval_run_dev_20261129_043530.json`](../evals/results/eval_run_dev_20261129_043530.json) | **`20 / 22` (`90.9%`)** |
-| **Baseline (`off`)** | `held_out` (10) | [`evals/results/eval_run_held_out_20261129_015507.json`](../evals/results/eval_run_held_out_20261129_015507.json) | `10 / 10` (`100.0%`) |
-| **Active (`selective`)** | `held_out` (10) | [`evals/results/eval_run_held_out_20261129_043831.json`](../evals/results/eval_run_held_out_20261129_043831.json) | **`10 / 10` (`100.0%`)** |
+| **Micro-Benchmark** | 12 Probes | [`evals/results/openjev_micro_benchmark_20261129_041757.json`](../../evals/results/openjev_micro_benchmark_20261129_041757.json) | Slot-3 `11/12` → **OpenJev / Hybrid `12/12`** |
+| **Baseline (`off`)** | `frozen` (17) | [`evals/results/eval_run_frozen_20261129_015310.json`](../../evals/results/eval_run_frozen_20261129_015310.json) | `15 / 17` (`88.2%`) |
+| **Active (`selective`)** | `frozen` (17) | [`evals/results/eval_run_frozen_20261129_043326.json`](../../evals/results/eval_run_frozen_20261129_043326.json) | **`16 / 17` (`94.1%`)** |
+| **Baseline (`off`)** | `dev` (22) | [`evals/results/eval_run_dev_20261129_015352.json`](../../evals/results/eval_run_dev_20261129_015352.json) | `17 / 22` (`77.3%`) |
+| **Active (`selective`)** | `dev` (22) | [`evals/results/eval_run_dev_20261129_043530.json`](../../evals/results/eval_run_dev_20261129_043530.json) | **`20 / 22` (`90.9%`)** |
+| **Baseline (`off`)** | `held_out` (10) | [`evals/results/eval_run_held_out_20261129_015507.json`](../../evals/results/eval_run_held_out_20261129_015507.json) | `10 / 10` (`100.0%`) |
+| **Active (`selective`)** | `held_out` (10) | [`evals/results/eval_run_held_out_20261129_043831.json`](../../evals/results/eval_run_held_out_20261129_043831.json) | **`10 / 10` (`100.0%`)** |
 
 ### Exact Reproduction Commands
 
@@ -224,10 +224,10 @@ uv run python scripts/compare_evals.py evals/results/eval_run_held_out_20261129_
 
 ### Key Implementation Files
 
-- [`backend/src/designdojo/config.py`](../backend/src/designdojo/config.py) — `JEV_MODE`, `JEV_STRATEGY`, `JEV_BASE_URL`, timeout & calibrated probability thresholds.
-- [`backend/src/designdojo/llm/openjev_client.py`](../backend/src/designdojo/llm/openjev_client.py) — Resilient HTTP client (`/health`, `/predict`, `/decide`), Bearer auth, latency telemetry, and 3-error circuit breaker.
-- [`backend/src/designdojo/prompts/openjev_decisions.yaml`](../backend/src/designdojo/prompts/openjev_decisions.yaml) — Compact 2-option NLI decision specs.
-- [`backend/src/designdojo/graph/workers/jev_decider.py`](../backend/src/designdojo/graph/workers/jev_decider.py) — Selective 4-gate `OpenJevDecisionWorker`, `shadow`/`active` execution, MOD-004 preservation, and parachute fallback.
-- [`backend/src/designdojo/graph/workflow.py`](../backend/src/designdojo/graph/workflow.py) & [`backend/src/designdojo/graph/builder.py`](../backend/src/designdojo/graph/builder.py) — LangGraph integration and OpenTelemetry span attributes (`jev.*`).
-- [`backend/tests/test_openjev_integration.py`](../backend/tests/test_openjev_integration.py) — 8 deterministic offline unit tests (`httpx.MockTransport`).
-- [`scripts/benchmark_openjev.py`](../scripts/benchmark_openjev.py) & [`scripts/compare_evals.py`](../scripts/compare_evals.py) — Competition benchmarking and A/B diff utilities.
+- [`backend/src/designdojo/config.py`](../../backend/src/designdojo/config.py) — `JEV_MODE`, `JEV_STRATEGY`, `JEV_BASE_URL`, timeout & calibrated probability thresholds.
+- [`backend/src/designdojo/llm/openjev_client.py`](../../backend/src/designdojo/llm/openjev_client.py) — Resilient HTTP client (`/health`, `/predict`, `/decide`), Bearer auth, latency telemetry, and 3-error circuit breaker.
+- [`backend/src/designdojo/prompts/openjev_decisions.yaml`](../../backend/src/designdojo/prompts/openjev_decisions.yaml) — Compact 2-option NLI decision specs.
+- [`backend/src/designdojo/graph/workers/jev_decider.py`](../../backend/src/designdojo/graph/workers/jev_decider.py) — Selective 4-gate `OpenJevDecisionWorker`, `shadow`/`active` execution, MOD-004 preservation, and parachute fallback.
+- [`backend/src/designdojo/graph/workflow.py`](../../backend/src/designdojo/graph/workflow.py) & [`backend/src/designdojo/graph/builder.py`](../../backend/src/designdojo/graph/builder.py) — LangGraph integration and OpenTelemetry span attributes (`jev.*`).
+- [`backend/tests/test_openjev_integration.py`](../../backend/tests/test_openjev_integration.py) — 8 deterministic offline unit tests (`httpx.MockTransport`).
+- [`scripts/benchmark_openjev.py`](../../scripts/benchmark_openjev.py) & [`scripts/compare_evals.py`](../../scripts/compare_evals.py) — Competition benchmarking and A/B diff utilities.

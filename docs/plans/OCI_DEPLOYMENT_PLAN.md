@@ -40,15 +40,15 @@ flowchart TD
 Commit and push the verified eval expansion, OpenJev integration, and benchmark report in 3 clean, separated commits:
 1. **Eval suite expansion & comparison tooling:** `data/fixtures/dev_states.json`, `evals/dev_evals.yaml`, `evals/held_out_evals.yaml`, `scripts/run_evals.py`, `scripts/compare_evals.py`
 2. **OpenJev selective NLI verifier integration:** `backend/src/designdojo/config.py`, `llm/openjev_client.py`, `prompts/openjev_decisions.yaml`, `graph/workers/jev_decider.py`, `graph/workers/__init__.py`, `graph/workflow.py`, `graph/builder.py`, `backend/tests/test_openjev_integration.py`
-3. **Competition benchmark suite & report:** `scripts/benchmark_openjev.py`, [`docs/OPENJEV_BENCHMARK_REPORT.md`](./OPENJEV_BENCHMARK_REPORT.md)
+3. **Competition benchmark suite & report:** `scripts/benchmark_openjev.py`, [`docs/OPENJEV_BENCHMARK_REPORT.md`](../benchmarks/OPENJEV_BENCHMARK_REPORT.md)
 
 ---
 
 ## Phase 1 — Dual-Backend Persistence (`sqlite3` Default + OCI MySQL HeatWave)
 
 ### 1.1 Optional Packaging for Zero-Bloat `uv` Installs
-- Keep [`backend/pyproject.toml`](../backend/pyproject.toml) core dependencies **100% free of MySQL drivers** so `uvx designdojo` / `uv tool install` remains lightweight using Python's built-in `sqlite3`.
-- Add an optional dependency group in [`backend/pyproject.toml`](../backend/pyproject.toml):
+- Keep [`backend/pyproject.toml`](../../backend/pyproject.toml) core dependencies **100% free of MySQL drivers** so `uvx designdojo` / `uv tool install` remains lightweight using Python's built-in `sqlite3`.
+- Add an optional dependency group in [`backend/pyproject.toml`](../../backend/pyproject.toml):
   ```toml
   [project.optional-dependencies]
   mysql = [
@@ -58,14 +58,14 @@ Commit and push the verified eval expansion, OpenJev integration, and benchmark 
   ```
 - On OCI (`ryan-a1`), install via `uv sync --extra mysql`. If `DATABASE_URL` starts with `mysql` while `pymysql` is absent, raise a clear startup error (`"MySQL backend requires: uv sync --extra mysql"`).
 
-### 1.2 Configuration Settings ([`backend/src/designdojo/config.py`](../backend/src/designdojo/config.py))
+### 1.2 Configuration Settings ([`backend/src/designdojo/config.py`](../../backend/src/designdojo/config.py))
 - `database_url: str = ""` — Empty (default) uses local `sqlite3` (`checkpoint_db_path` & `traces_db_path`). When set to `mysql://...` or `mysql+pymysql://...`, routes **both** `InterviewCheckpointer` and `TraceStore` to OCI MySQL HeatWave.
 - `db_pool_size: int = 5` — Lightweight thread-safe connection pool (`queue.Queue` over `pymysql` with `conn.ping(reconnect=True)` to avoid ORM memory overhead on a 10 GB host).
 - `db_pool_recycle_seconds: int = 1800` — Prevents stale connections from OCI MySQL's `wait_timeout`.
 - `db_ssl_mode: str = "REQUIRED"` & `db_ssl_ca: str = ""` — Enforces TLS by default (required by OCI MySQL HeatWave).
 
 ### 1.3 Clean Backend Abstraction (`backend/src/designdojo/db/`)
-Keep existing [`InterviewCheckpointer`](../backend/src/designdojo/graph/checkpointer.py) and [`LocalTraceStore`](../backend/src/designdojo/observability/store.py) method signatures **100% backward-compatible**:
+Keep existing [`InterviewCheckpointer`](../../backend/src/designdojo/graph/checkpointer.py) and [`LocalTraceStore`](../../backend/src/designdojo/observability/store.py) method signatures **100% backward-compatible**:
 - `backend/src/designdojo/db/pool.py` — Parses `DATABASE_URL`, configures TLS, and manages the `MySQLConnectionPool`.
 - Internal dispatch between `_SqliteCheckpointerBackend` (existing behavior untouched) and `_MySQLCheckpointerBackend`:
 
@@ -85,7 +85,7 @@ Keep existing [`InterviewCheckpointer`](../backend/src/designdojo/graph/checkpoi
 
 ## Phase 2 — Enhanced BYOK (`uv` User Credentials for LLM + OpenJev)
 
-Extend `designdojo config` in [`backend/src/designdojo/cli.py`](../backend/src/designdojo/cli.py) and `save_user_config()` in [`backend/src/designdojo/config.py`](../backend/src/designdojo/config.py):
+Extend `designdojo config` in [`backend/src/designdojo/cli.py`](../../backend/src/designdojo/cli.py) and `save_user_config()` in [`backend/src/designdojo/config.py`](../../backend/src/designdojo/config.py):
 1. **Add Provider Option `[7] Custom OpenAI-Compatible Endpoint`:** Prompts for `openai_base_url`, `openai_model`, and optional `openai_api_key` (enables vLLM, LiteLLM, LM Studio, or self-hosted Gemma).
 2. **Add Optional OpenJev Verifier Configuration:**
    - Prompt: *"Configure optional OpenJev NLI decision verifier? [y/N]"* (defaults to `N` → `jev_mode = "off"` so `uv` users without an OpenJev server run immediately).
