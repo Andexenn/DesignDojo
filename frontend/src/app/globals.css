@@ -3,13 +3,195 @@
 @tailwind utilities;
 
 :root {
-  --background: #090d16;
-  --foreground: #f8fafc;
+  --bg-obsidian: #080a0f;
+  --bg-tatami: #111622;
+  --bg-elevated: #161d2e;
+  --bg-hover: #1c2539;
+  --border-subtle: rgba(255, 255, 255, 0.07);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --fg-primary: #f8fafc;
+  --fg-muted: #94a3b8;
+  --fg-subtle: #64748b;
+  --accent-torii: #ea580c;
+  --accent-bamboo: #10b981;
+  --accent-katana: #38bdf8;
+  --accent-kumite: #ef4444;
 }
 
+* {
+  box-sizing: border-box;
+}
+
+html,
 body {
-  color: var(--foreground);
-  background: var(--background);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  background-color: var(--bg-obsidian);
+  color: var(--fg-primary);
   min-height: 100vh;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Subtle architectural tatami hairline background (very low contrast, zero noise) */
+.bg-tatami-grid {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.024) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.024) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+
+.bg-sumi-vignette {
+  background:
+    radial-gradient(60% 45% at 50% 0%, rgba(234, 88, 12, 0.055) 0%, transparent 70%),
+    radial-gradient(45% 40% at 85% 15%, rgba(56, 189, 248, 0.04) 0%, transparent 70%),
+    #080a0f;
+}
+
+/* Subtle refined dark scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.16);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.3);
+}
+
+/* Nuanced micro-animations (GPU transform & opacity only — zero layout shift) */
+@keyframes dojo-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes dojo-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes dojo-scale-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes dojo-slide-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes dojo-breathe {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+
+@keyframes dojo-dot-wave {
+  0%,
+  80%,
+  100% {
+    opacity: 0.25;
+    transform: translateY(0);
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-2.5px);
+  }
+}
+
+@keyframes dojo-kumite-border {
+  0%,
+  100% {
+    border-color: rgba(239, 68, 68, 0.28);
+    box-shadow: 0 0 0 rgba(239, 68, 68, 0);
+  }
+  50% {
+    border-color: rgba(239, 68, 68, 0.65);
+    box-shadow: 0 0 20px rgba(239, 68, 68, 0.16);
+  }
+}
+
+.animate-dojo-fade-up {
+  animation: dojo-fade-up 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-dojo-fade-in {
+  animation: dojo-fade-in 180ms ease-out both;
+}
+
+.animate-dojo-scale-in {
+  animation: dojo-scale-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-dojo-slide-right {
+  animation: dojo-slide-in-right 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-dojo-breathe {
+  animation: dojo-breathe 2.4s ease-in-out infinite;
+}
+
+.animate-dojo-dot-1 {
+  animation: dojo-dot-wave 1.2s ease-in-out infinite;
+}
+
+.animate-dojo-dot-2 {
+  animation: dojo-dot-wave 1.2s ease-in-out 0.16s infinite;
+}
+
+.animate-dojo-dot-3 {
+  animation: dojo-dot-wave 1.2s ease-in-out 0.32s infinite;
+}
+
+.animate-kumite-pulse {
+  animation: dojo-kumite-border 2.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-dojo-fade-up,
+  .animate-dojo-fade-in,
+  .animate-dojo-scale-in,
+  .animate-dojo-slide-right,
+  .animate-dojo-breathe,
+  .animate-dojo-dot-1,
+  .animate-dojo-dot-2,
+  .animate-dojo-dot-3,
+  .animate-kumite-pulse {
+    animation: none !important;
+    transition: none !important;
+  }
 }

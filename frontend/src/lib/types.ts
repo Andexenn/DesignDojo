@@ -1,0 +1,163 @@
+export type AgentId = "moderator" | "analyst" | "architect" | "skeptic" | "hiring_manager";
+export type MessageSender = AgentId | "candidate" | "system";
+export type StageKey = "CLARIFYING" | "HIGH_LEVEL" | "DEEP_DIVE" | "WRAP_UP";
+export type TurnAction = "chat" | "request_wrap_up" | "confirm_provisional" | "advance_stage";
+
+export interface ProblemMeta {
+  id: string;
+  title: string;
+  belt: string;
+  floor_belt?: string;
+  ceiling_belt?: string;
+  belt_range?: { floor: string; ceiling: string };
+  difficulty: string;
+  prompt: string;
+}
+
+export interface ChatMessageItem {
+  id: string;
+  sender: MessageSender;
+  text: string;
+  timestamp: string;
+  stage?: StageKey;
+}
+
+export interface RequirementsSnapshot {
+  functional: string[];
+  nonFunctional: string[];
+  scaleEstimates: string[];
+}
+
+export interface GraphNode {
+  id: string;
+  label: string;
+  category: string;
+}
+
+export interface GraphEdge {
+  source: string;
+  target: string;
+  label?: string;
+}
+
+export interface WhiteboardGraph {
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+}
+
+export interface CoverageTopic {
+  topic: string;
+  covered: boolean;
+  turn_covered?: number | null;
+  evidence_quote?: string;
+}
+
+export interface EvidenceItem {
+  rubric: string;
+  quote: string;
+  turn: number;
+}
+
+export interface ScorecardDimension {
+  score: number;
+  weight: number;
+  feedback: string;
+}
+
+export interface ScorecardResult {
+  total_score: number;
+  belt: string;
+  status: string;
+  app_version?: string;
+  problem_hash?: string;
+  dimensions: Record<string, ScorecardDimension>;
+  evidence: EvidenceItem[];
+  strengths: string[];
+  weaknesses: string[];
+}
+
+export interface InterviewStatePayload {
+  problem: string;
+  stage: StageKey;
+  turnCount: number;
+  requirements?: RequirementsSnapshot;
+  whiteboard?: string;
+  whiteboardGraph?: WhiteboardGraph;
+  componentsMentioned?: string[];
+  activeScenario?: string | null;
+  coverage?: Record<string, CoverageTopic>;
+  speakingTurns?: Record<string, number>;
+  finalScorecard?: ScorecardResult | null;
+  lastSpeaker?: AgentId;
+  route?: Record<string, unknown>;
+  target_belt?: string | null;
+  session_belt_floor?: string;
+  session_belt_ceiling?: string | null;
+  exitCriteria?: Record<string, boolean>;
+}
+
+export interface TraceSummary {
+  trace_id: string;
+  session_id: string;
+  turn_number: number;
+  problem_id: string;
+  stage: string;
+  created_at: string;
+  duration_ms: number;
+  status: string;
+  active_speaker: string;
+  model: string;
+  provider: string;
+  total_tokens: number;
+  prompt_tokens: number;
+  completion_tokens: number;
+  user_message: string;
+  response_preview: string;
+}
+
+export interface SpanEvent {
+  timestamp: string;
+  name: string;
+  attributes: Record<string, unknown>;
+}
+
+export interface SpanDetail {
+  span_id: string;
+  trace_id: string;
+  parent_span_id?: string | null;
+  name: string;
+  start_time: string;
+  end_time?: string;
+  duration_ms: number;
+  status: string;
+  error_message?: string;
+  attributes: Record<string, unknown>;
+  events: SpanEvent[];
+}
+
+export interface TraceDetail extends TraceSummary {
+  spans: SpanDetail[];
+  error_message?: string;
+}
+
+export interface TraceStats {
+  total_traces: number;
+  error_count: number;
+  success_rate: number;
+  avg_duration_ms: number;
+  total_tokens: number;
+  total_prompt_tokens: number;
+  total_completion_tokens: number;
+  speakers: Record<string, number>;
+  providers: Record<string, number>;
+  db_location: string;
+}
+
+export interface ProviderConfigState {
+  provider: string;
+  model: string;
+  baseUrl: string;
+  apiKey: string;
+  hasKey: boolean;
+  maskedKey: string;
+}

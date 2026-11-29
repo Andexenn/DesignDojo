@@ -8,15 +8,22 @@ const config: Config = {
   ],
   theme: {
     extend: {
+      fontFamily: {
+        sans: ["var(--font-sans)", "-apple-system", "BlinkMacSystemFont", "sans-serif"],
+        kanji: ["var(--font-kanji)", "Hiragino Sans", "sans-serif"],
+        mono: ["var(--font-mono)", "ui-monospace", "monospace"],
+      },
       colors: {
-        background: "var(--background)",
-        foreground: "var(--foreground)",
-        dojo: {
-          dark: "#0f172a",
-          surface: "#1e293b",
-          border: "#334155",
-          accent: "#38bdf8",
-        },
+        obsidian: "#080A0F",
+        tatami: "#111622",
+        elevated: "#161D2E",
+        torii: "#EA580C",
+        bamboo: "#10B981",
+        katana: "#38BDF8",
+        kumite: "#EF4444",
+      },
+      transitionTimingFunction: {
+        dojo: "cubic-bezier(0.22, 1, 0.36, 1)",
       },
     },
   },
