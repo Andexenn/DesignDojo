@@ -185,7 +185,26 @@ class Settings(BaseSettings):
     langchain_project: str = "designdojo"
 
     use_jev_moderator: bool = False
+    jev_mode: str = "off"  # "off" | "shadow" | "active"
+    jev_strategy: str = "selective"  # "selective" | "always"
+    jev_base_url: str = "http://ryan-a1:8010"
     jev_api_key: str = ""
+    jev_timeout_seconds: float = 45.0
+    jev_early_exit_threshold: float = 0.75
+    jev_advance_threshold: float = 0.80
+    jev_domain_threshold: float = 0.70
+    jev_injection_threshold: float = 0.85
+    jev_stall_threshold: float = 0.70
+
+    @property
+    def resolved_jev_mode(self) -> str:
+        """Returns normalized OpenJev mode ('off' | 'shadow' | 'active')."""
+        raw = (self.jev_mode or "off").strip().lower()
+        if raw in ("shadow", "active"):
+            return raw
+        if self.use_jev_moderator:
+            return "active"
+        return "off"
 
     # ------------------------------------------------------------------
     # Server & Networking

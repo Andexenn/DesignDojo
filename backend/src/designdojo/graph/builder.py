@@ -117,6 +117,7 @@ def process_turn(
                 response_text = result.response_text
                 meta = result.meta
 
+            jev_meta = meta.get("jev") or {}
             span.set_attributes(
                 speaker=speaker,
                 action=action,
@@ -128,6 +129,10 @@ def process_turn(
                 budget_degraded=final_state.budgetDegraded,
                 non_english_detected=non_english_detected,
                 input_translated=input_translated,
+                jev_mode=jev_meta.get("mode", "off"),
+                jev_invoked=bool(jev_meta.get("invoked", False)),
+                jev_latency_ms=jev_meta.get("latency_ms", 0.0),
+                jev_applied=jev_meta.get("applied_changes", []),
             )
 
         # 2. Specialist execution span

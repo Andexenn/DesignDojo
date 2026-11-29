@@ -5,6 +5,7 @@ from designdojo.graph.workers.evidence_recorder import EvidenceRecorderWorker
 from designdojo.graph.workers.extractor import RequirementsExtractorWorker, extractor_worker
 from designdojo.graph.workers.fact_checker import FactCheckerWorker
 from designdojo.graph.workers.graph_builder import GraphBuilderWorker
+from designdojo.graph.workers.jev_decider import OpenJevDecisionWorker, jev_decider
 from designdojo.graph.workers.memory_compactor import MemoryCompactorWorker, memory_worker
 from designdojo.graph.workers.offline_analyzer import analyze_turn_offline
 from designdojo.graph.workers.translator import InputTranslatorWorker, translator_worker
@@ -22,6 +23,7 @@ __all__ = [
     "GraphBuilderWorker",
     "InputTranslatorWorker",
     "MemoryCompactorWorker",
+    "OpenJevDecisionWorker",
     "RequirementsExtractorWorker",
     "TurnAnalyzerWorker",
     "analyze_turn_offline",
@@ -30,6 +32,7 @@ __all__ = [
     "extractor_worker",
     "fact_worker",
     "graph_worker",
+    "jev_decider",
     "memory_worker",
     "translator_worker",
     "turn_analyzer",

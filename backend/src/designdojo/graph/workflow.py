@@ -20,6 +20,7 @@ from designdojo.graph.workers import (
     extractor_worker,
     fact_worker,
     graph_worker,
+    jev_decider,
     memory_worker,
     turn_analyzer,
 )
@@ -165,15 +166,17 @@ def pre_turn_workers_node(gstate: InterviewGraphState) -> InterviewGraphState:
         + len(st.componentsMentioned)
     )
 
-    # 0. Single unified Slot-3 TurnAnalysis (1 live LLM call vs isolated offline fallback)
+    # 0. Single unified Slot-3 TurnAnalysis + optional OpenJev NLI decision verifier
     if gstate.action != "chat" and not msg.strip():
         analysis = TurnAnalysis(intent="normal", source="offline")
     else:
         analysis = turn_analyzer.analyze(st, msg, prob)
+    analysis, jev_report = jev_decider.evaluate(st, msg, analysis)
     gstate.turn_analysis = analysis
     gstate.meta["turn_analysis_source"] = analysis.source
     gstate.meta["turn_analysis_intent"] = analysis.intent
     gstate.meta["turn_analysis_usage"] = analysis.usage
+    gstate.meta["jev"] = jev_report.model_dump()
 
     # Check dedup against PRIOR banked requirements BEFORE extracting new items from this turn
     dedup_skill, dedup_data = extractor_worker.check_dedup(msg, st)
@@ -273,6 +276,7 @@ def moderator_supervisor_node(gstate: InterviewGraphState) -> InterviewGraphStat
         turn_analysis=gstate.turn_analysis,
     )
 
+    jev_meta = gstate.meta.get("jev") or {}
     st.route = {
         "target_agent": decision.next_speaker,
         "reason": decision.reason,
@@ -281,6 +285,7 @@ def moderator_supervisor_node(gstate: InterviewGraphState) -> InterviewGraphStat
         "balance_flag": decision.balance_flag,
         "meta_intent": decision.meta_intent,
         "moderator_skill": decision.skill,
+        **({"jev_scores": jev_meta["scores"]} if jev_meta.get("scores") else {}),
     }
 
     if decision.advance_stage and decision.new_stage:
