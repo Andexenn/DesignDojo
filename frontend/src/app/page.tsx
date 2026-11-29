@@ -18,6 +18,14 @@ import { ScorecardModal } from "@/components/ScorecardModal";
 import { TraceDrawer } from "@/components/TraceDrawer";
 import { WorkspaceDrawer } from "@/components/WorkspaceDrawer";
 import {
+  buildRequestAuthHeaders,
+  clearByokSession,
+  exchangeOpenRouterPkceCode,
+  loadByokSession,
+  saveByokSession,
+  startOpenRouterPkce,
+} from "@/lib/byok-storage";
+import {
   AGENTS,
   apiUrl,
   BELTS,
@@ -30,6 +38,7 @@ import type {
   AgentId,
   ChatMessageItem,
   CoverageTopic,
+  DeploymentCapabilities,
   InterviewStatePayload,
   JevHealthResult,
   MessageSender,
@@ -37,6 +46,8 @@ import type {
   ProviderConfigState,
   RequirementsSnapshot,
   ScorecardResult,
+  SshTunnelConnectPayload,
+  SshTunnelStatus,
   StageKey,
   TraceDetail,
   TraceStats,
@@ -44,6 +55,17 @@ import type {
   TurnAction,
   WhiteboardGraph,
 } from "@/lib/types";
+
+const DEFAULT_CAPABILITIES: DeploymentCapabilities = {
+  mode: "local",
+  config_persistence_allowed: true,
+  ollama_supported: true,
+  ssh_tunnel_supported: true,
+  free_tier_available: true,
+  openrouter_oauth: true,
+  free_tier_turns_per_hour: 20,
+  free_tier_sessions_per_hour: 5,
+};
 
 const EMPTY_REQUIREMENTS: RequirementsSnapshot = {
   functional: [],
@@ -92,11 +114,13 @@ export default function DesignDojoApp() {
   const [selectedTraceDetail, setSelectedTraceDetail] = useState<TraceDetail | null>(null);
   const [isTraceLoading, setIsTraceLoading] = useState<boolean>(false);
 
-  // BYOK config state
+  // BYOK config & deployment capabilities state
+  const [capabilities, setCapabilities] = useState<DeploymentCapabilities>(DEFAULT_CAPABILITIES);
   const [providerDefaults, setProviderDefaults] = useState<
     Record<string, { model: string; base_url: string }>
   >({});
   const [configData, setConfigData] = useState<ProviderConfigState>({
+    credentialMode: "free_tier",
     provider: "openrouter",
     model: "openai/gpt-4o-mini",
     baseUrl: "https://openrouter.ai/api/v1",
@@ -113,6 +137,8 @@ export default function DesignDojoApp() {
   });
   const [configSaved, setConfigSaved] = useState<boolean>(false);
   const [configError, setConfigError] = useState<string | null>(null);
+  const [pkceNotice, setPkceNotice] = useState<string | null>(null);
+  const [sshStatus, setSshStatus] = useState<SshTunnelStatus | null>(null);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const lastTurnPayloadRef = useRef<{
@@ -205,38 +231,106 @@ export default function DesignDojoApp() {
 
   const fetchConfig = useCallback(async () => {
     try {
-      const res = await fetch(apiUrl("/api/config"));
-      if (res.ok) {
-        const data = await res.json();
+      const [cfgRes, capRes] = await Promise.all([
+        fetch(apiUrl("/api/config")),
+        fetch(apiUrl("/api/config/capabilities")),
+      ]);
+
+      let nextCaps: DeploymentCapabilities = DEFAULT_CAPABILITIES;
+      if (capRes.ok) {
+        nextCaps = (await capRes.json()) as DeploymentCapabilities;
+        setCapabilities(nextCaps);
+      }
+
+      if (cfgRes.ok) {
+        const data = await cfgRes.json();
         if (data.provider_defaults && typeof data.provider_defaults === "object") {
           setProviderDefaults(data.provider_defaults);
         }
-        setConfigData((prev) => ({
-          ...prev,
-          provider: data.provider || prev.provider,
-          model: data.model || prev.model,
-          baseUrl: data.base_url || prev.baseUrl,
-          hasKey: Boolean(data.has_key),
-          maskedKey: data.masked_key || "",
-          jevEnabled: Boolean(data.jev_enabled),
-          jevMode:
-            data.jev_mode === "active" || data.jev_mode === "shadow" ? data.jev_mode : "off",
-          jevStrategy: data.jev_strategy === "always" ? "always" : "selective",
-          jevBaseUrl: data.jev_base_url || prev.jevBaseUrl,
-          jevHasKey: Boolean(data.jev_has_key),
-          jevMaskedKey: data.jev_masked_key || "",
-        }));
+
+        if (nextCaps.mode === "cloud") {
+          const tabByok = loadByokSession();
+          setConfigData((prev) => ({
+            ...prev,
+            credentialMode: tabByok?.credentialMode ?? "free_tier",
+            provider: tabByok?.provider || data.provider || "openrouter",
+            model: tabByok?.model || data.model || prev.model,
+            baseUrl: tabByok?.baseUrl || data.base_url || prev.baseUrl,
+            apiKey: tabByok?.apiKey || "",
+            hasKey: Boolean(tabByok?.apiKey || data.has_key),
+            maskedKey: "",
+            jevEnabled: Boolean(tabByok?.jevEnabled),
+            jevMode: tabByok?.jevMode ?? "off",
+            jevStrategy: tabByok?.jevStrategy ?? "selective",
+            jevBaseUrl: tabByok?.jevBaseUrl || "",
+            jevApiKey: tabByok?.jevApiKey || "",
+            jevHasKey: Boolean(tabByok?.jevApiKey),
+            jevMaskedKey: "",
+          }));
+        } else {
+          setConfigData((prev) => ({
+            ...prev,
+            credentialMode: "byok",
+            provider: data.provider || prev.provider,
+            model: data.model || prev.model,
+            baseUrl: data.base_url || prev.baseUrl,
+            hasKey: Boolean(data.has_key),
+            maskedKey: data.masked_key || "",
+            jevEnabled: Boolean(data.jev_enabled),
+            jevMode:
+              data.jev_mode === "active" || data.jev_mode === "shadow" ? data.jev_mode : "off",
+            jevStrategy: data.jev_strategy === "always" ? "always" : "selective",
+            jevBaseUrl: data.jev_base_url || prev.jevBaseUrl,
+            jevHasKey: Boolean(data.jev_has_key),
+            jevMaskedKey: data.jev_masked_key || "",
+          }));
+        }
       }
     } catch {
       // Non-fatal
     }
   }, []);
 
-  // Run initial hydration strictly once on mount (prevents refetch storm)
+  // Run initial hydration strictly once on mount + handle OpenRouter PKCE callback
   useEffect(() => {
     void fetchProblems();
     void fetchConfig();
     void fetchTraces(false);
+
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      const code = params.get("code");
+      if (code) {
+        params.delete("code");
+        const cleanQuery = params.toString();
+        const cleanUrl = `${window.location.pathname}${cleanQuery ? `?${cleanQuery}` : ""}${window.location.hash}`;
+        window.history.replaceState({}, "", cleanUrl);
+
+        exchangeOpenRouterPkceCode(code)
+          .then((scopedKey) => {
+            setConfigData((prev) => {
+              const next: ProviderConfigState = {
+                ...prev,
+                credentialMode: "byok",
+                provider: "openrouter",
+                baseUrl: "https://openrouter.ai/api/v1",
+                apiKey: scopedKey,
+                hasKey: true,
+              };
+              saveByokSession(next);
+              return next;
+            });
+            setPkceNotice("Connected with OpenRouter (budget-capped key stored in tab memory).");
+            setIsConfigOpen(true);
+          })
+          .catch((err) => {
+            setConfigError(
+              err instanceof Error ? err.message : "OpenRouter OAuth exchange failed."
+            );
+            setIsConfigOpen(true);
+          });
+      }
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -318,7 +412,10 @@ export default function DesignDojoApp() {
       const timeout = window.setTimeout(() => controller.abort(), 90_000);
       const res = await fetch(apiUrl("/interview/start"), {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...buildRequestAuthHeaders(configData, capabilities),
+        },
         signal: controller.signal,
         body: JSON.stringify({
           problem: probId,
@@ -328,7 +425,9 @@ export default function DesignDojoApp() {
       window.clearTimeout(timeout);
 
       if (!res.ok) {
-        throw new Error(`Could not start session (HTTP ${res.status})`);
+        const errData = await res.json().catch(() => ({}));
+        const detail = typeof errData.detail === "string" ? errData.detail : null;
+        throw new Error(detail || `Could not start session (HTTP ${res.status})`);
       }
 
       const data = await res.json();
@@ -403,7 +502,10 @@ export default function DesignDojoApp() {
       const timeout = window.setTimeout(() => controller.abort(), 90_000);
       const res = await fetch(apiUrl("/interview/turn"), {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...buildRequestAuthHeaders(configData, capabilities),
+        },
         signal: controller.signal,
         body: JSON.stringify({
           session_id: sessionId,
@@ -416,7 +518,9 @@ export default function DesignDojoApp() {
       window.clearTimeout(timeout);
 
       if (!res.ok) {
-        throw new Error(`Turn failed (HTTP ${res.status})`);
+        const errData = await res.json().catch(() => ({}));
+        const detail = typeof errData.detail === "string" ? errData.detail : null;
+        throw new Error(detail || `Turn failed (HTTP ${res.status})`);
       }
 
       const data = await res.json();
@@ -468,6 +572,16 @@ export default function DesignDojoApp() {
 
   const saveConfig = async () => {
     setConfigError(null);
+    setPkceNotice(null);
+
+    // In cloud mode, persist strictly to browser tab sessionStorage (zero server persistence)
+    if (capabilities.mode === "cloud") {
+      saveByokSession(configData);
+      setConfigSaved(true);
+      setTimeout(() => setConfigSaved(false), 2000);
+      return;
+    }
+
     try {
       const res = await fetch(apiUrl("/api/config"), {
         method: "POST",
@@ -502,6 +616,75 @@ export default function DesignDojoApp() {
     }
   };
 
+  const clearCloudKeys = () => {
+    clearByokSession();
+    setPkceNotice(null);
+    setConfigError(null);
+    setConfigData((prev) => ({
+      ...prev,
+      credentialMode: "free_tier",
+      apiKey: "",
+      hasKey: false,
+      jevEnabled: false,
+      jevMode: "off",
+      jevApiKey: "",
+      jevHasKey: false,
+    }));
+  };
+
+  const handleConnectOpenRouter = async () => {
+    setConfigError(null);
+    try {
+      await startOpenRouterPkce();
+    } catch (err) {
+      setConfigError(
+        err instanceof Error ? err.message : "Could not initiate OpenRouter OAuth PKCE."
+      );
+    }
+  };
+
+  const fetchSshStatus = useCallback(async () => {
+    try {
+      const res = await fetch(apiUrl("/api/config/ssh/status"));
+      if (res.ok) {
+        setSshStatus((await res.json()) as SshTunnelStatus);
+      }
+    } catch {
+      // Non-fatal
+    }
+  }, []);
+
+  const connectSshTunnel = async (
+    payload: SshTunnelConnectPayload
+  ): Promise<SshTunnelStatus> => {
+    const res = await fetch(apiUrl("/api/config/ssh/connect"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(
+        typeof errData.detail === "string"
+          ? errData.detail
+          : `SSH tunnel failed (HTTP ${res.status})`
+      );
+    }
+    const next = (await res.json()) as SshTunnelStatus;
+    setSshStatus(next);
+    return next;
+  };
+
+  const disconnectSshTunnel = async (): Promise<SshTunnelStatus> => {
+    const res = await fetch(apiUrl("/api/config/ssh/disconnect"), { method: "POST" });
+    if (res.ok) {
+      const next = (await res.json()) as SshTunnelStatus;
+      setSshStatus(next);
+      return next;
+    }
+    throw new Error(`Failed to disconnect SSH tunnel (HTTP ${res.status})`);
+  };
+
   const testJevConnection = async (): Promise<JevHealthResult> => {
     try {
       const res = await fetch(apiUrl("/api/config/jev/health"), {
@@ -515,7 +698,13 @@ export default function DesignDojoApp() {
       if (res.ok) {
         return (await res.json()) as JevHealthResult;
       }
-      return { ok: false, status: "error", error: `Health check failed (HTTP ${res.status})` };
+      const errData = await res.json().catch(() => ({}));
+      const detail = typeof errData.detail === "string" ? errData.detail : null;
+      return {
+        ok: false,
+        status: "error",
+        error: detail || `Health check failed (HTTP ${res.status})`,
+      };
     } catch {
       return { ok: false, status: "unreachable", error: "Could not contact backend health proxy." };
     }
@@ -938,7 +1127,9 @@ export default function DesignDojoApp() {
         onClose={() => {
           setIsConfigOpen(false);
           setConfigError(null);
+          setPkceNotice(null);
         }}
+        capabilities={capabilities}
         configData={configData}
         providerDefaults={providerDefaults}
         onChange={(next) => {
@@ -946,9 +1137,16 @@ export default function DesignDojoApp() {
           setConfigData(next);
         }}
         onSave={saveConfig}
+        onClearKeys={clearCloudKeys}
+        onConnectOpenRouter={handleConnectOpenRouter}
         onTestJev={testJevConnection}
+        sshStatus={sshStatus}
+        onRefreshSsh={fetchSshStatus}
+        onConnectSsh={connectSshTunnel}
+        onDisconnectSsh={disconnectSshTunnel}
         saved={configSaved}
         errorMessage={configError}
+        pkceNotice={pkceNotice}
       />
 
       <TraceDrawer

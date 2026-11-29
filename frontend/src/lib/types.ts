@@ -153,7 +153,44 @@ export interface TraceStats {
   db_location: string;
 }
 
+export interface DeploymentCapabilities {
+  mode: "local" | "cloud";
+  config_persistence_allowed: boolean;
+  ollama_supported: boolean;
+  ssh_tunnel_supported: boolean;
+  free_tier_available: boolean;
+  openrouter_oauth: boolean;
+  free_tier_turns_per_hour: number;
+  free_tier_sessions_per_hour: number;
+}
+
+export interface SshTunnelStatus {
+  connected: boolean;
+  pid?: number | null;
+  host: string;
+  user?: string;
+  port?: number | null;
+  identity_file?: string;
+  local_port: number;
+  remote_host: string;
+  remote_port: number;
+  local_base_url: string;
+  local_origin_url: string;
+  error?: string | null;
+  ssh_available: boolean;
+  config_hosts: string[];
+}
+
+export interface SshTunnelConnectPayload {
+  host: string;
+  local_port: number;
+  remote_host: string;
+  remote_port: number;
+  identity_file?: string;
+}
+
 export interface ProviderConfigState {
+  credentialMode: "free_tier" | "byok";
   provider: string;
   model: string;
   baseUrl: string;

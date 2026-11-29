@@ -1,55 +1,130 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { AlertCircle, Check, Key, Loader2, Settings, ShieldCheck, X } from "lucide-react";
-import type { JevHealthResult, ProviderConfigState } from "@/lib/types";
+import {
+  AlertCircle,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  ExternalLink,
+  Key,
+  Loader2,
+  Lock,
+  Network,
+  Settings,
+  ShieldCheck,
+  Sparkles,
+  Terminal,
+  Trash2,
+  X,
+} from "lucide-react";
+import type {
+  DeploymentCapabilities,
+  JevHealthResult,
+  ProviderConfigState,
+  SshTunnelConnectPayload,
+  SshTunnelStatus,
+} from "@/lib/types";
+
+const PRIVATE_OR_LOCAL_URL_RE =
+  /^https?:\/\/(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|[^/:]+\.(local|internal|lan|ts\.net))(?::\d+)?(?:\/|$)/i;
 
 interface ConfigModalProps {
   isOpen: boolean;
   onClose: () => void;
+  capabilities: DeploymentCapabilities;
   configData: ProviderConfigState;
   providerDefaults: Record<string, { model: string; base_url: string }>;
   onChange: (next: ProviderConfigState) => void;
   onSave: () => Promise<void>;
+  onClearKeys: () => void;
+  onConnectOpenRouter: () => Promise<void>;
   onTestJev: () => Promise<JevHealthResult>;
+  sshStatus: SshTunnelStatus | null;
+  onRefreshSsh: () => Promise<void>;
+  onConnectSsh: (payload: SshTunnelConnectPayload) => Promise<SshTunnelStatus>;
+  onDisconnectSsh: () => Promise<SshTunnelStatus>;
   saved: boolean;
   errorMessage: string | null;
+  pkceNotice: string | null;
 }
 
 export function ConfigModal({
   isOpen,
   onClose,
+  capabilities,
   configData,
   providerDefaults,
   onChange,
   onSave,
+  onClearKeys,
+  onConnectOpenRouter,
   onTestJev,
+  sshStatus,
+  onRefreshSsh,
+  onConnectSsh,
+  onDisconnectSsh,
   saved,
   errorMessage,
+  pkceNotice,
 }: ConfigModalProps) {
   const [testingJev, setTestingJev] = useState(false);
   const [jevHealth, setJevHealth] = useState<JevHealthResult | null>(null);
   const [saving, setSaving] = useState(false);
+  const [connectingPkce, setConnectingPkce] = useState(false);
+
+  // Local / VPN SSH tunnel UI state
+  const [sshExpanded, setSshExpanded] = useState(false);
+  const [sshHost, setSshHost] = useState("");
+  const [sshIdentityFile, setSshIdentityFile] = useState("");
+  const [sshLocalPort, setSshLocalPort] = useState("8080");
+  const [sshRemoteHost, setSshRemoteHost] = useState("127.0.0.1");
+  const [sshRemotePort, setSshRemotePort] = useState("8080");
+  const [sshBusy, setSshBusy] = useState(false);
+  const [sshError, setSshError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isOpen) {
       setJevHealth(null);
+      setSshError(null);
       return;
+    }
+    if (capabilities.ssh_tunnel_supported) {
+      void onRefreshSsh();
     }
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, capabilities.ssh_tunnel_supported, onRefreshSsh]);
+
+  useEffect(() => {
+    if (!sshStatus) return;
+    if (sshStatus.host && !sshHost) setSshHost(sshStatus.host);
+    else if (!sshHost && sshStatus.config_hosts.length > 0) setSshHost(sshStatus.config_hosts[0]);
+    if (sshStatus.connected) setSshExpanded(true);
+  }, [sshStatus, sshHost]);
 
   if (!isOpen) return null;
 
-  const missingJevUrl =
-    configData.jevEnabled && !/^https?:\/\/\S+/i.test(configData.jevBaseUrl.trim());
+  const isCloud = capabilities.mode === "cloud";
+  const isCloudByok = isCloud && configData.credentialMode === "byok";
+  const isLocalOrVpnUrl = !isCloud && PRIVATE_OR_LOCAL_URL_RE.test(configData.baseUrl.trim());
+  const urlPattern = isCloud ? /^https:\/\/\S+/i : /^https?:\/\/\S+/i;
+
+  const missingCloudLlmKey = isCloudByok && !configData.apiKey.trim();
+  const invalidCloudLlmUrl =
+    isCloudByok && Boolean(configData.baseUrl.trim()) && !urlPattern.test(configData.baseUrl.trim());
+  const missingJevUrl = configData.jevEnabled && !urlPattern.test(configData.jevBaseUrl.trim());
   const missingJevKey =
-    configData.jevEnabled && !configData.jevApiKey.trim() && !configData.jevHasKey;
-  const canSave = !saving && !missingJevUrl && !missingJevKey;
+    configData.jevEnabled &&
+    !configData.jevApiKey.trim() &&
+    (isCloud || !configData.jevHasKey);
+  const canSave =
+    !saving && !missingCloudLlmKey && !invalidCloudLlmUrl && !missingJevUrl && !missingJevKey;
+
+  const hasStoredTabKey = isCloud && Boolean(configData.apiKey.trim() || configData.jevApiKey.trim());
 
   const handleToggleJev = () => {
     const nextEnabled = !configData.jevEnabled;
@@ -86,6 +161,15 @@ export function ConfigModal({
     }
   };
 
+  const handlePkceClick = async () => {
+    setConnectingPkce(true);
+    try {
+      await onConnectOpenRouter();
+    } finally {
+      setConnectingPkce(false);
+    }
+  };
+
   return (
     <div
       role="dialog"
@@ -104,6 +188,11 @@ export function ConfigModal({
             <h3 id="config-modal-title" className="text-sm font-semibold text-slate-100">
               Provider Settings
             </h3>
+            {isCloud && (
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-katana/15 text-katana border border-katana/30">
+                Cloud
+              </span>
+            )}
           </div>
           <button
             type="button"
@@ -116,75 +205,416 @@ export function ConfigModal({
           </button>
         </div>
 
-        {/* Primary LLM Provider Section */}
-        <div className="space-y-3.5 text-xs">
-          <div>
-            <label className="block text-slate-400 mb-1.5">LLM Provider</label>
-            <select
-              value={configData.provider}
-              onChange={(e) => {
-                const prov = e.target.value;
-                const def = providerDefaults[prov];
-                onChange({
-                  ...configData,
-                  provider: prov,
-                  baseUrl: def?.base_url ?? configData.baseUrl,
-                  model: def?.model ?? configData.model,
-                });
-              }}
-              className="w-full bg-obsidian border border-white/[0.1] focus:border-katana/60 rounded-xl px-3 py-2.5 text-slate-100 focus:outline-none transition-colors"
+        {/* Cloud Mode Segmented Toggle: Included Free Tier vs Bring Your Own Key */}
+        {isCloud && (
+          <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-obsidian border border-white/[0.08] text-xs">
+            <button
+              type="button"
+              onClick={() => onChange({ ...configData, credentialMode: "free_tier" })}
+              className={`py-2 px-3 rounded-lg font-medium flex items-center justify-center gap-1.5 transition-colors ${
+                configData.credentialMode === "free_tier"
+                  ? "bg-white/[0.1] text-white shadow-sm"
+                  : "text-slate-400 hover:text-slate-200"
+              }`}
             >
-              <option value="openrouter">OpenRouter</option>
-              <option value="openai">OpenAI / Compatible</option>
-              <option value="anthropic">Anthropic</option>
-              <option value="gemini">Google Gemini</option>
-              <option value="groq">Groq</option>
-              <option value="ollama">Ollama (Local)</option>
-            </select>
+              <Sparkles className="w-3.5 h-3.5 text-torii" />
+              <span>Free Tier (Included)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onChange({ ...configData, credentialMode: "byok" })}
+              className={`py-2 px-3 rounded-lg font-medium flex items-center justify-center gap-1.5 transition-colors ${
+                configData.credentialMode === "byok"
+                  ? "bg-white/[0.1] text-white shadow-sm"
+                  : "text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              <Key className="w-3.5 h-3.5 text-katana" />
+              <span>Bring Your Own Key</span>
+            </button>
           </div>
+        )}
 
-          <div>
-            <label className="block text-slate-400 mb-1.5">
-              API Key {configData.provider === "ollama" && "(Optional)"}
-            </label>
-            <div className="relative">
-              <input
-                type="password"
-                value={configData.apiKey}
-                onChange={(e) => onChange({ ...configData, apiKey: e.target.value })}
-                placeholder={
-                  configData.maskedKey ? `Saved: ${configData.maskedKey}` : "sk-..."
+        {pkceNotice && (
+          <div className="px-3 py-2 rounded-xl bg-bamboo/10 border border-bamboo/30 text-xs text-bamboo flex items-center gap-2 animate-dojo-fade-in">
+            <Check className="w-3.5 h-3.5 shrink-0" />
+            <span>{pkceNotice}</span>
+          </div>
+        )}
+
+        {/* Primary LLM Provider Section */}
+        {isCloud && configData.credentialMode === "free_tier" ? (
+          <div className="p-3.5 rounded-xl bg-obsidian/70 border border-white/[0.08] space-y-2 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="font-medium text-slate-100">Included Free Tier</span>
+              <span className="text-[11px] font-mono text-bamboo">Ready</span>
+            </div>
+            <p className="text-[11px] text-slate-400 leading-relaxed">
+              Start sparring immediately with no API key required. The included free tier provides{" "}
+              <span className="font-mono text-slate-200">
+                {capabilities.free_tier_turns_per_hour} turns/hr
+              </span>{" "}
+              and{" "}
+              <span className="font-mono text-slate-200">
+                {capabilities.free_tier_sessions_per_hour} sessions/hr
+              </span>{" "}
+              per IP.
+            </p>
+            <p className="text-[11px] text-slate-500 flex items-center gap-1.5 pt-1">
+              <Terminal className="w-3 h-3 shrink-0" />
+              <span>
+                Want local Ollama or offline keys? Run{" "}
+                <code className="font-mono text-slate-300">uvx designdojo serve</code> locally.
+              </span>
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-3.5 text-xs">
+            {isCloudByok && capabilities.openrouter_oauth && (
+              <button
+                type="button"
+                disabled={connectingPkce}
+                onClick={handlePkceClick}
+                className="w-full py-2.5 px-3.5 rounded-xl bg-katana/10 hover:bg-katana/15 border border-katana/30 text-katana font-medium flex items-center justify-center gap-2 transition-colors"
+              >
+                {connectingPkce ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <ExternalLink className="w-3.5 h-3.5" />
+                )}
+                <span>Connect with OpenRouter (Budget-Capped)</span>
+              </button>
+            )}
+
+            <div>
+              <label className="block text-slate-400 mb-1.5">LLM Provider</label>
+              <select
+                value={
+                  !capabilities.ollama_supported && configData.provider === "ollama"
+                    ? "openrouter"
+                    : configData.provider
                 }
-                className="w-full bg-obsidian border border-white/[0.1] focus:border-katana/60 rounded-xl pl-3 pr-9 py-2.5 text-slate-100 placeholder-slate-500 font-mono focus:outline-none transition-colors"
-              />
-              <Key className="w-3.5 h-3.5 text-slate-500 absolute right-3 top-1/2 -translate-y-1/2" />
+                onChange={(e) => {
+                  const prov = e.target.value;
+                  const def = providerDefaults[prov];
+                  onChange({
+                    ...configData,
+                    provider: prov,
+                    baseUrl: def?.base_url ?? configData.baseUrl,
+                    model: def?.model ?? configData.model,
+                  });
+                }}
+                className="w-full bg-obsidian border border-white/[0.1] focus:border-katana/60 rounded-xl px-3 py-2.5 text-slate-100 focus:outline-none transition-colors"
+              >
+                <option value="openrouter">OpenRouter</option>
+                <option value="openai">
+                  {isCloud ? "OpenAI / Compatible" : "OpenAI / Self-Hosted (VPN · llama.cpp · vLLM)"}
+                </option>
+                <option value="anthropic">Anthropic</option>
+                <option value="gemini">Google Gemini</option>
+                <option value="groq">Groq</option>
+                {capabilities.ollama_supported && <option value="ollama">Ollama (Local)</option>}
+              </select>
+              {isLocalOrVpnUrl && (
+                <p className="text-[11px] text-bamboo/90 mt-1.5 flex items-center gap-1.5">
+                  <Network className="w-3 h-3 shrink-0" />
+                  <span>
+                    Private / VPN self-hosted endpoint detected — treated as local (API key optional).
+                  </span>
+                </p>
+              )}
+              {!capabilities.ollama_supported && (
+                <p className="text-[11px] text-slate-500 mt-1.5 flex items-center gap-1.5">
+                  <Terminal className="w-3 h-3 shrink-0" />
+                  <span>
+                    Want to use local Ollama or keep keys offline? Run{" "}
+                    <code className="font-mono text-slate-300">uvx designdojo serve</code> locally.
+                  </span>
+                </p>
+              )}
             </div>
-          </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-slate-400 mb-1.5">Model</label>
-              <input
-                type="text"
-                value={configData.model}
-                onChange={(e) => onChange({ ...configData, model: e.target.value })}
-                placeholder="gemma-4-26b"
-                className="w-full bg-obsidian border border-white/[0.1] focus:border-katana/60 rounded-xl px-3 py-2.5 text-slate-100 placeholder-slate-500 font-mono focus:outline-none transition-colors"
-              />
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-slate-400">
+                  API Key{" "}
+                  {!isCloud &&
+                    (configData.provider === "ollama" || isLocalOrVpnUrl) &&
+                    "(Optional — Local / VPN)"}
+                  {isCloudByok && " *"}
+                </label>
+                {hasStoredTabKey && (
+                  <button
+                    type="button"
+                    onClick={onClearKeys}
+                    className="text-[11px] text-rose-300 hover:text-rose-200 flex items-center gap-1 transition-colors"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>Clear Key</span>
+                  </button>
+                )}
+              </div>
+              <div className="relative">
+                <input
+                  type="password"
+                  value={configData.apiKey}
+                  onChange={(e) => onChange({ ...configData, apiKey: e.target.value })}
+                  placeholder={
+                    !isCloud && configData.maskedKey
+                      ? `Saved: ${configData.maskedKey}`
+                      : "sk-..."
+                  }
+                  className={`w-full bg-obsidian border rounded-xl pl-3 pr-9 py-2.5 text-slate-100 placeholder-slate-500 font-mono focus:outline-none transition-colors ${
+                    missingCloudLlmKey
+                      ? "border-kumite/60 focus:border-kumite"
+                      : "border-white/[0.1] focus:border-katana/60"
+                  }`}
+                />
+                <Key className="w-3.5 h-3.5 text-slate-500 absolute right-3 top-1/2 -translate-y-1/2" />
+              </div>
             </div>
 
-            <div>
-              <label className="block text-slate-400 mb-1.5">Base URL</label>
-              <input
-                type="text"
-                value={configData.baseUrl}
-                onChange={(e) => onChange({ ...configData, baseUrl: e.target.value })}
-                placeholder="https://api.openai.com/v1"
-                className="w-full bg-obsidian border border-white/[0.1] focus:border-katana/60 rounded-xl px-3 py-2.5 text-slate-100 placeholder-slate-500 font-mono focus:outline-none transition-colors"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-slate-400 mb-1.5">Model</label>
+                <input
+                  type="text"
+                  value={configData.model}
+                  onChange={(e) => onChange({ ...configData, model: e.target.value })}
+                  placeholder="openai/gpt-4o-mini"
+                  className="w-full bg-obsidian border border-white/[0.1] focus:border-katana/60 rounded-xl px-3 py-2.5 text-slate-100 placeholder-slate-500 font-mono focus:outline-none transition-colors"
+                />
+              </div>
+
+              <div>
+                <label className="block text-slate-400 mb-1.5">Base URL</label>
+                <input
+                  type="text"
+                  value={configData.baseUrl}
+                  onChange={(e) => onChange({ ...configData, baseUrl: e.target.value })}
+                  placeholder="https://openrouter.ai/api/v1"
+                  className={`w-full bg-obsidian border rounded-xl px-3 py-2.5 text-slate-100 placeholder-slate-500 font-mono focus:outline-none transition-colors ${
+                    invalidCloudLlmUrl
+                      ? "border-kumite/60 focus:border-kumite"
+                      : "border-white/[0.1] focus:border-katana/60"
+                  }`}
+                />
+              </div>
             </div>
+
+            {isCloudByok && (
+              <div className="px-3 py-2 rounded-xl bg-white/[0.03] border border-white/[0.07] text-[11px] text-slate-400 flex items-start gap-2">
+                <Lock className="w-3.5 h-3.5 text-bamboo shrink-0 mt-0.5" />
+                <span>
+                  Stored only in this browser tab (<code className="font-mono">sessionStorage</code>
+                  ). Sent over HTTPS per turn; never saved on our server or logs.
+                </span>
+              </div>
+            )}
           </div>
-        </div>
+        )}
+
+        {/* Local / VPN Managed SSH Tunnel Section (Hidden in Cloud Mode) */}
+        {capabilities.ssh_tunnel_supported && (
+          <div className="pt-4 border-t border-white/[0.08] space-y-3 text-xs">
+            <button
+              type="button"
+              onClick={() => setSshExpanded((prev) => !prev)}
+              className="w-full flex items-center justify-between text-left group"
+            >
+              <div className="flex items-center gap-1.5 min-w-0">
+                {sshExpanded ? (
+                  <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                ) : (
+                  <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                )}
+                <Terminal className="w-3.5 h-3.5 text-katana" />
+                <span className="font-medium text-slate-100">Remote VM SSH Tunnel</span>
+                <span className="text-[10px] font-mono text-slate-500">Local / VPN</span>
+              </div>
+              {sshStatus?.connected && (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-bamboo/15 text-bamboo border border-bamboo/30">
+                  :{sshStatus.local_port} live
+                </span>
+              )}
+            </button>
+
+            {sshExpanded && (
+              <div className="space-y-3 p-3.5 rounded-xl bg-obsidian/70 border border-white/[0.08] animate-dojo-fade-up">
+                <p className="text-[11px] text-slate-400 leading-relaxed">
+                  Forward a remote VM&apos;s LLM or OpenJev port to{" "}
+                  <code className="font-mono text-slate-200">127.0.0.1</code> over SSH. Reads{" "}
+                  <code className="font-mono text-slate-300">~/.ssh/config</code> aliases (e.g.{" "}
+                  <code className="font-mono text-slate-300">counting-server</code>).
+                </p>
+
+                <div>
+                  <label className="block text-slate-400 mb-1.5">SSH Host or Alias *</label>
+                  <input
+                    type="text"
+                    list="ssh-config-hosts"
+                    value={sshHost}
+                    onChange={(e) => {
+                      setSshError(null);
+                      setSshHost(e.target.value);
+                    }}
+                    placeholder="counting-server or counting@192.168.20.166"
+                    className="w-full bg-tatami border border-white/[0.1] focus:border-katana/60 rounded-xl px-3 py-2 text-slate-100 placeholder-slate-500 font-mono focus:outline-none transition-colors"
+                  />
+                  {sshStatus && sshStatus.config_hosts.length > 0 && (
+                    <datalist id="ssh-config-hosts">
+                      {sshStatus.config_hosts.map((h) => (
+                        <option key={h} value={h} />
+                      ))}
+                    </datalist>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <label className="block text-slate-400 text-[11px] mb-1">Local Port</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={65535}
+                      value={sshLocalPort}
+                      onChange={(e) => setSshLocalPort(e.target.value)}
+                      className="w-full bg-tatami border border-white/[0.1] focus:border-katana/60 rounded-lg px-2.5 py-1.5 text-slate-100 font-mono focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-400 text-[11px] mb-1">Remote Host</label>
+                    <input
+                      type="text"
+                      value={sshRemoteHost}
+                      onChange={(e) => setSshRemoteHost(e.target.value)}
+                      className="w-full bg-tatami border border-white/[0.1] focus:border-katana/60 rounded-lg px-2.5 py-1.5 text-slate-100 font-mono focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-400 text-[11px] mb-1">Remote Port</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={65535}
+                      value={sshRemotePort}
+                      onChange={(e) => setSshRemotePort(e.target.value)}
+                      className="w-full bg-tatami border border-white/[0.1] focus:border-katana/60 rounded-lg px-2.5 py-1.5 text-slate-100 font-mono focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-slate-400 text-[11px] mb-1">
+                    Identity File (Optional if set in ~/.ssh/config)
+                  </label>
+                  <input
+                    type="text"
+                    value={sshIdentityFile}
+                    onChange={(e) => setSshIdentityFile(e.target.value)}
+                    placeholder="~/.ssh/id_ed25519_cus"
+                    className="w-full bg-tatami border border-white/[0.1] focus:border-katana/60 rounded-xl px-3 py-1.5 text-slate-100 placeholder-slate-500 font-mono focus:outline-none"
+                  />
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={sshBusy || !sshHost.trim() || sshStatus?.ssh_available === false}
+                    onClick={async () => {
+                      setSshBusy(true);
+                      setSshError(null);
+                      try {
+                        const res = await onConnectSsh({
+                          host: sshHost.trim(),
+                          local_port: Number(sshLocalPort) || 8080,
+                          remote_host: sshRemoteHost.trim() || "127.0.0.1",
+                          remote_port: Number(sshRemotePort) || 8080,
+                          identity_file: sshIdentityFile.trim() || undefined,
+                        });
+                        if (!res.connected && res.error) {
+                          setSshError(res.error);
+                        }
+                      } catch (err) {
+                        setSshError(err instanceof Error ? err.message : "SSH tunnel failed.");
+                      } finally {
+                        setSshBusy(false);
+                      }
+                    }}
+                    className="h-8 px-3 rounded-lg bg-katana/15 hover:bg-katana/25 border border-katana/30 text-katana disabled:opacity-40 font-medium flex items-center gap-1.5 transition-colors"
+                  >
+                    {sshBusy && <Loader2 className="w-3 h-3 animate-spin" />}
+                    <span>{sshStatus?.connected ? "Reconnect" : "Connect Tunnel"}</span>
+                  </button>
+
+                  {sshStatus?.connected && (
+                    <button
+                      type="button"
+                      disabled={sshBusy}
+                      onClick={async () => {
+                        setSshBusy(true);
+                        setSshError(null);
+                        try {
+                          await onDisconnectSsh();
+                        } finally {
+                          setSshBusy(false);
+                        }
+                      }}
+                      className="h-8 px-3 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-slate-300 transition-colors"
+                    >
+                      Disconnect
+                    </button>
+                  )}
+                </div>
+
+                {sshStatus?.connected && sshStatus.local_base_url && (
+                  <div className="p-2.5 rounded-lg bg-bamboo/10 border border-bamboo/30 space-y-2 text-[11px]">
+                    <div className="font-mono text-bamboo">
+                      127.0.0.1:{sshStatus.local_port} → {sshStatus.host} ({sshStatus.remote_host}:
+                      {sshStatus.remote_port})
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onChange({
+                            ...configData,
+                            provider: "openai",
+                            baseUrl: sshStatus.local_base_url,
+                          })
+                        }
+                        className="px-2 py-1 rounded-md bg-white/10 hover:bg-white/15 text-slate-100 font-mono transition-colors"
+                      >
+                        Use for LLM ({sshStatus.local_base_url})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onChange({
+                            ...configData,
+                            jevEnabled: true,
+                            jevMode: configData.jevMode === "shadow" ? "shadow" : "active",
+                            jevBaseUrl: sshStatus.local_origin_url,
+                          })
+                        }
+                        className="px-2 py-1 rounded-md bg-white/10 hover:bg-white/15 text-slate-100 font-mono transition-colors"
+                      >
+                        Use for OpenJev ({sshStatus.local_origin_url})
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {sshError && (
+                  <p className="text-[11px] text-rose-300/90 flex items-center gap-1.5">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>{sshError}</span>
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Dynamic OpenJev NLI Verifier Section */}
         <div className="pt-4 border-t border-white/[0.08] space-y-3.5 text-xs">
@@ -227,7 +657,9 @@ export function ConfigModal({
             <div className="space-y-3 p-3.5 rounded-xl bg-obsidian/70 border border-white/[0.08] animate-dojo-fade-up">
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="text-slate-400">OpenJev Endpoint URL *</label>
+                  <label className="text-slate-400">
+                    OpenJev Endpoint URL {isCloud ? "(HTTPS) *" : "*"}
+                  </label>
                   <button
                     type="button"
                     disabled={testingJev || missingJevUrl}
@@ -245,7 +677,7 @@ export function ConfigModal({
                     setJevHealth(null);
                     onChange({ ...configData, jevBaseUrl: e.target.value });
                   }}
-                  placeholder="http://127.0.0.1:8010"
+                  placeholder={isCloud ? "https://openjev.yourdomain.com" : "http://127.0.0.1:8010"}
                   className={`w-full bg-tatami border rounded-xl px-3 py-2 text-slate-100 placeholder-slate-500 font-mono focus:outline-none transition-colors ${
                     missingJevUrl
                       ? "border-kumite/60 focus:border-kumite"
@@ -264,7 +696,7 @@ export function ConfigModal({
                     value={configData.jevApiKey}
                     onChange={(e) => onChange({ ...configData, jevApiKey: e.target.value })}
                     placeholder={
-                      configData.jevMaskedKey
+                      !isCloud && configData.jevMaskedKey
                         ? `Saved: ${configData.jevMaskedKey}`
                         : "Enter OpenJev access token"
                     }
@@ -341,7 +773,9 @@ export function ConfigModal({
                   <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                   <span>
                     {missingJevUrl
-                      ? "Provide a valid http(s):// OpenJev Endpoint URL."
+                      ? isCloud
+                        ? "Cloud mode requires a valid https:// OpenJev Endpoint URL."
+                        : "Provide a valid http(s):// OpenJev Endpoint URL."
                       : "Provide an OpenJev API Key / Token to allow OpenJev to join."}
                   </span>
                 </p>
@@ -358,7 +792,9 @@ export function ConfigModal({
         )}
 
         <div className="flex items-center justify-between pt-2">
-          <span className="text-[11px] font-mono text-slate-500">~/.designdojo/config.json</span>
+          <span className="text-[11px] font-mono text-slate-500">
+            {isCloud ? "sessionStorage (tab only)" : "~/.designdojo/config.json"}
+          </span>
           <button
             type="button"
             disabled={!canSave}
@@ -366,7 +802,9 @@ export function ConfigModal({
             className="h-9 px-4 rounded-xl bg-torii hover:bg-orange-500 disabled:bg-white/[0.06] disabled:text-slate-500 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors"
           >
             {saved && <Check className="w-3.5 h-3.5" />}
-            <span>{saving ? "Saving..." : saved ? "Saved" : "Save"}</span>
+            <span>
+              {saving ? "Saving..." : saved ? (isCloud ? "Applied" : "Saved") : isCloud ? "Apply" : "Save"}
+            </span>
           </button>
         </div>
       </div>
