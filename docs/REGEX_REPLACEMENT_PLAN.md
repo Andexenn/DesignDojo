@@ -76,47 +76,46 @@ Candidate Turn (user_message, whiteboard, optional action)
 
 ## 3. Phased Execution Roadmap (Zero-Regression)
 
-### Phase 0 — Explicit Control Actions (`TurnRequest.action`)
+### Phase 0 — Explicit Control Actions (`TurnRequest.action`) — ✅ DONE
 - **Goal:** Stop guessing control commands via regex when a UI/CLI button or API flag can state them explicitly.
-- **Files:** `models/state.py`, `services/interview_service.py`, `graph/builder.py`, `graph/moderator.py`, `scripts/cli_interview.py`.
+- **Files:** `models/state.py`, `services/interview_service.py`, `mcp/server.py`, `graph/builder.py`, `graph/workflow.py`, `graph/moderator.py`, `scripts/cli_interview.py`.
 - **Changes:**
-  - Add `action: Literal["chat", "request_wrap_up", "confirm_provisional", "advance_stage"] = "chat"` on `TurnRequest` and `InterviewGraphState`.
-  - Handle explicit actions directly at the top of `ModeratorNode.decide()` before text inspection.
-- **Verification:** Existing 149 tests pass + new tests verifying `action="request_wrap_up"` and `action="confirm_provisional"` work with empty/arbitrary chat text.
+  - Added `TurnAction = Literal["chat", "request_wrap_up", "confirm_provisional", "advance_stage"]` on `TurnRequest`, `candidate_turn` MCP tool, `process_turn()`, and `InterviewGraphState`, plus `/advance`, `/wrap`, `/provisional` CLI commands.
+  - Handled explicit actions deterministically via `ModeratorNode._evaluate_explicit_action()` before text inspection while enforcing pure-code C6 stage gates.
+- **Verification:** Covered in `backend/tests/test_regex_replacement_phases.py` (`request_wrap_up`, `confirm_provisional`, and C6-gated `advance_stage` with empty chat text).
 
-### Phase 1 — Unified `TurnAnalysis` Schema & `prompts/turn_analyzer.md`
+### Phase 1 — Unified `TurnAnalysis` Schema & `prompts/turn_analyzer.md` — ✅ DONE
 - **Goal:** Consolidate `extractor_extract.md` + `extractor_bank_router.md` + intent/domain classification into **1 Slot-3 LLM call** in live mode, and isolate all mock/fallback regexes inside a single dedicated `offline_analyzer.py`.
 - **Files:**
   - New: `prompts/turn_analyzer.md`, `models/analysis.py` (`TurnAnalysis`), `graph/workers/turn_analyzer.py`, `graph/workers/offline_analyzer.py`.
-  - Updated: `graph/workers/extractor.py` (delegates to `TurnAnalyzerWorker`, keeps strict verbatim quote & bank whitelist gates), `prompts/README.md`, `tests/test_prompts.py`.
-  - Deprecate/merge: `extractor_extract.md` and `extractor_bank_router.md` once cutover is verified.
-- **Verification:** Live mode runs **1** Slot-3 LLM call per turn (down from 2); `LLM_PROVIDER=mock` routes through `offline_analyzer.py` with `0` LLM calls; all 149 unit tests + 34 eval cases stay 100% passing.
+  - Updated: `graph/workers/extractor.py` (`apply_turn_analysis`, `resolve_bank_from_analysis`, strict verbatim quote & bank whitelist gates), `graph/workers/__init__.py`, `graph/builder.py` (accumulates `turn_analysis_usage` into `sessionTokensUsed`), `prompts/README.md`, `tests/test_prompts.py`.
+- **Verification:** Live workflow executes strictly **1** Slot-3 LLM call per turn (down from 2); `LLM_PROVIDER=mock`, `budgetDegraded`, and obvious jailbreaks burn `0` LLM calls via `offline_analyzer.py`.
 
-### Phase 2 — Refactor `ModeratorNode` & `workflow.py` to Consume `TurnAnalysis`
+### Phase 2 — Refactor `ModeratorNode` & `workflow.py` to Consume `TurnAnalysis` — ✅ DONE
 - **Goal:** Remove inline NLP regex tables from `moderator.py` and `workflow.py`.
 - **Files:** `graph/moderator.py`, `graph/workflow.py`, `constants/guardrails.py`.
 - **Changes:**
-  - Pass `turn_analysis: TurnAnalysis` into `moderator.decide(...)`.
-  - Replace inline checks for `INJECTION_PATTERNS`, `MANIPULATION_PHRASES`, `OUTSOURCING_PATTERNS`, `advance_patterns`, `architect_patterns`, `skeptic_patterns`, `scale_revision_pat`, `STALL_UTTERANCE_RE`, and `STALL_PHRASES` with clean `match analysis.intent:` / `analysis.speaker_domain` branches.
-  - Keep `MENTION_RE` (`@data`, `@skeptic`, `@hm`, `@analyst`), C6 stage gates, and panel balance 100% pure code.
-  - Slim `constants/guardrails.py` down to **OutputGuard post-LLM fence patterns** + minimal fast pre-checks.
-- **Verification:** Paraphrased injections, stalls, early exits, and domain questions (even without exact regex keywords) route accurately in live mode; mock CI parity stays 100%.
+  - Passed `turn_analysis: TurnAnalysis` from `pre_turn_workers_node` into `moderator.decide(...)` and `hiring_manager_speaker_node`.
+  - Removed inline `INJECTION_PATTERNS`, `MANIPULATION_PHRASES`, `OUTSOURCING_PATTERNS`, `SKIP_TO_SCORECARD_PHRASES`, `EARLY_EXIT_EXACT_RE`, `PROVISIONAL_CONFIRM_RE`, `scale_revision_pat`, `advance_patterns`, `architect_patterns`, `skeptic_patterns`, `wrap_triggers`, `STALL_UTTERANCE_RE`, and `STALL_PHRASES` from `moderator.py` and `workflow.py`.
+  - Kept `MENTION_RE` (`@data`, `@skeptic`, `@hm`, `@analyst`), C6 stage gates, `activeScenario`, and panel balance 100% pure code.
+- **Verification:** Paraphrased injections, stalls, outsourcing, early exits, scale revisions, and domain routing work purely from `TurnAnalysis` with zero regex keywords; mock CI parity stays 100%.
 
-### Phase 3 — Clean Up `analyst.py` & Specialist Hardcoded Dialogue Branches
-- **Goal:** Shrink the ~20 `if "..." in lower:` branches in `analyst.py` (L103–585) and hardcoded substring scripts in `architect_speaker_node` / `skeptic_speaker_node`.
-- **Files:** `graph/analyst.py`, `graph/workflow.py`, `graph/panel_renderer.py`.
+### Phase 3 — Clean Up `analyst.py` & Specialist Hardcoded Dialogue Branches — ✅ DONE
+- **Goal:** Shrink the duplicated bank disclosure and `if "..." in lower:` branches in `analyst.py` and eliminate duplicate Slot-3 extractor calls inside Analyst.
+- **Files:** `graph/analyst.py`, `graph/workers/extractor.py`, `graph/workflow.py`.
 - **Changes:**
-  - Unify all `answer_from_bank` disclosures in `analyst.py` into a single generic bank-disclosure handler driven by `TurnAnalysis.clarification_topics` + `_get_session_bank_answer()` (eliminating duplicate `scale` / `retention` / `custom_aliases` / `analytics` `if` blocks).
-  - Route non-bank Analyst/Architect/Skeptic turns cleanly through `PanelRenderer` + `OutputGuard` (keeping deterministic intent drafts strictly as offline/fallback scripts when `provider == "mock"` or API fails).
-- **Verification:** `analyst.py` shrinks significantly; all 4 katas (`url-shortener`, `notification-service`, `news-feed`, `vietnam-toll-network`) behave consistently with zero kata-specific `if` hacks.
+  - Unified all 6 duplicated/kata-specific `answer_from_bank` branches in `analyst.py` into ONE generic `_record_bank_disclosure_into_state` + `_format_bank_disclosure_reply` path across all katas.
+  - Passed `turn_analysis` into `analyst_node.process(...)` to avoid re-running Slot-3 extraction; live bank disclosures render in persona voice through Slot 1 + `OutputGuard` while `mock`/degraded mode uses verbatim deterministic fallback.
+  - Deduplicated `_BANK_TOPIC_CUES`, `is_self_answered_question`, and `OUT_OF_BANK_INDICATORS` to single sources of truth.
+- **Verification:** `analyst.py` shrank by ~180 net lines; all 4 katas (`url-shortener`, `notification-service`, `news-feed`, `vietnam-toll-network`) share one kata-agnostic bank handler.
 
-### Phase 4 — Semantic Evidence & Problem-Agnostic Collisions (Bridges to Stage 3 `EC-015`)
-- **Goal:** Eliminate brittle keyword-only evidence capture (`RUBRIC_CLUES`) and hardcoded per-problem collision `if` statements (`check_consistency_collision`).
-- **Files:** `graph/workers/evidence_recorder.py`, `graph/workers/extractor.py`, `tools/hiring_tools.py`.
+### Phase 4 — Semantic Evidence & Problem-Agnostic Collisions — ✅ DONE
+- **Goal:** Eliminate brittle keyword-only evidence capture (`RUBRIC_CLUES`) in live mode and hardcoded per-problem collision `if` statements (`check_consistency_collision`).
+- **Files:** `graph/workers/evidence_recorder.py`, `graph/workers/extractor.py`, `graph/workflow.py`, `tools/hiring_tools.py`.
 - **Changes:**
-  - In live mode, `EvidenceRecorderWorker` ingests `TurnAnalysis.rubric_evidence` **only after** `verify_quote(item.quote, state.messages)` passes in pure Python, using `is_articulated_tradeoff` to block buzzword stuffing (`EC-015`).
-  - Pass the active problem's `consistency_collisions` definitions from `session_params` into `turn_analyzer.md` so any new kata (including `news-feed` and future problems) gets collision detection automatically without editing Python `if state.problem == ...` blocks!
-- **Verification:** Buzzword stuffing fails to earn 5/5; `news-feed` collisions trigger automatically; `verify_quote()` remains 100% code-enforced.
+  - In live mode, `EvidenceRecorderWorker` ingests `TurnAnalysis.rubric_evidence` **only after** `verify_quote(item.quote, state.messages)` and `_is_substantive_snippet(...)` pass in pure Python, requiring `is_articulated_tradeoff=True` for trade-off credit (`EC-015`).
+  - `TurnAnalyzerWorker` dynamically injects the active session's `consistency_collisions` into `prompts/turn_analyzer.md` (`collisions_json`), and `extractor_worker.check_consistency_collision` / `check_basis_reconciliation` / `check_stability` consume verified `TurnAnalysis.conflicts` for ANY problem JSON without Python hardcodes.
+- **Verification:** Fabricated quotes and buzzword stuffing are blocked in pure code; custom synthetic problems trigger Architect `probe_consistency` automatically with zero Python edits.
 
 ---
 
