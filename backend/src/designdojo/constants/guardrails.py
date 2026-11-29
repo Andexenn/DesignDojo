@@ -1,4 +1,11 @@
-"""Pre-routing Moderator guardrail patterns and post-LLM OutputGuard contract patterns."""
+"""Offline fallback pre-routing patterns and deterministic post-LLM OutputGuard fences.
+
+Note: Natural-language pre-routing tables (`INJECTION_PATTERNS`..`STALL_PHRASES`) are
+used ONLY by `graph/workers/offline_analyzer.py` (when `LLM_PROVIDER=mock`, degraded,
+or on API fallback). Live turns classify intents semantically via the single Slot-3
+`TurnAnalyzerWorker`. All `OutputGuard` post-LLM contract fences below remain 100%
+pure deterministic code in every mode.
+"""
 
 from __future__ import annotations
 

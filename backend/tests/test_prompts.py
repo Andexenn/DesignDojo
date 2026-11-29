@@ -24,6 +24,7 @@ def test_prompt_registry_loads_all_centralized_templates() -> None:
         "scorecard_narrative",
         "extractor_extract",
         "extractor_bank_router",
+        "turn_analyzer",
         "input_translator",
     } <= prompt_ids
 
@@ -150,6 +151,17 @@ def test_prompt_registry_static_prefix_and_jit_turn_tail_across_all_agents() -> 
     )
     assert '["scale", "identification"]' in router_prompt
     assert "{{" not in router_prompt
+
+    analyzer_prompt = prompt_registry.render(
+        "turn_analyzer",
+        stage="CLARIFYING",
+        awaiting_provisional_confirm="false",
+        valid_topics_json='["scale", "retention"]',
+        collisions_json="[]",
+    )
+    assert '"intent"' in analyzer_prompt
+    assert '["scale", "retention"]' in analyzer_prompt
+    assert "{{" not in analyzer_prompt
 
 
 def test_prompt_registry_fails_fast_on_missing_vars_or_unknown_id() -> None:

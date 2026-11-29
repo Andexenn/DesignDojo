@@ -6,7 +6,9 @@ from designdojo.graph.workers.extractor import RequirementsExtractorWorker, extr
 from designdojo.graph.workers.fact_checker import FactCheckerWorker
 from designdojo.graph.workers.graph_builder import GraphBuilderWorker
 from designdojo.graph.workers.memory_compactor import MemoryCompactorWorker, memory_worker
+from designdojo.graph.workers.offline_analyzer import analyze_turn_offline
 from designdojo.graph.workers.translator import InputTranslatorWorker, translator_worker
+from designdojo.graph.workers.turn_analyzer import TurnAnalyzerWorker, turn_analyzer
 
 evidence_worker = EvidenceRecorderWorker()
 coverage_worker = CoverageTrackerWorker()
@@ -21,6 +23,8 @@ __all__ = [
     "InputTranslatorWorker",
     "MemoryCompactorWorker",
     "RequirementsExtractorWorker",
+    "TurnAnalyzerWorker",
+    "analyze_turn_offline",
     "coverage_worker",
     "evidence_worker",
     "extractor_worker",
@@ -28,4 +32,5 @@ __all__ = [
     "graph_worker",
     "memory_worker",
     "translator_worker",
+    "turn_analyzer",
 ]
