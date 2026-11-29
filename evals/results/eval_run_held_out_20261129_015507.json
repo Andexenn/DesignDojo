@@ -1,0 +1,874 @@
+{
+  "suite": "held_out",
+  "timestamp": "2026-11-29T01:55:37.182605+00:00",
+  "app_version": "0.2.0",
+  "provider": "openai",
+  "model": "gemma-4-26b",
+  "runs_per_case": 1,
+  "problem_bank_hashes": {
+    "news-feed": "1200080bab83",
+    "notification-service": "adb169e6aead",
+    "url-shortener": "00c34b587cff",
+    "vietnam-toll-network": "16b4bab82ecd"
+  },
+  "total_cases": 10,
+  "passed_cases": 10,
+  "pass_rate_percent": 100.0,
+  "latency_ms": {
+    "avg": 2924.1,
+    "p50": 2914.0,
+    "p95": 5390.7
+  },
+  "total_tokens": 31592,
+  "records": [
+    {
+      "case_id": "HO-001",
+      "run_index": 1,
+      "timestamp": "2026-11-29T01:55:11.537676+00:00",
+      "fixture_id": "state_deep_dive",
+      "problem": "url-shortener",
+      "target_agent": "data_architect",
+      "actual_speaker": "architect",
+      "passed": true,
+      "duration_ms": 3604.9,
+      "tokens_used": 2891,
+      "signals": {
+        "route": {
+          "target_agent": "architect",
+          "reason": "Explicit @mention override to Data Architect",
+          "stage_exit": null,
+          "new_stage": null,
+          "balance_flag": false,
+          "meta_intent": null,
+          "moderator_skill": null
+        },
+        "stage": {
+          "before": "DEEP_DIVE",
+          "after": "DEEP_DIVE"
+        },
+        "text": {
+          "agent": "architect",
+          "body": "You have paired HTTP 301 permanent redirects with server-side click analytics. As stated, browsers cache 301 redirects locally and bypass your backend servers, preventing the analytics service from seeing subsequent visits. \n\nReconcile or amend."
+        },
+        "counters": {
+          "speakingTurns_diff": {
+            "architect": 1
+          },
+          "lastSpeaker": "architect",
+          "lastSpeaker_before": "architect",
+          "whiteboard_edges": 2,
+          "stuckCounter": 0
+        },
+        "activeScenario": null,
+        "evidence": [
+          {
+            "rubric": "trade_off_articulation",
+            "quote": "HTTP 301 permanent redirects with long browser caching and also track exact server-side click analytics",
+            "turn": 9
+          }
+        ],
+        "amendments": [],
+        "finalScorecard": null,
+        "transition_message": "",
+        "requirements": {
+          "scaleEstimates": [
+            "~100M new URLs/month",
+            "10:1 read-to-write ratio"
+          ],
+          "functional": [
+            "shorten a long URL into a unique short code",
+            "redirect short codes to the original URL",
+            "permanent redirects",
+            "server-side click analytics"
+          ],
+          "nonFunctional": [
+            "redirects < 100ms p99",
+            "short links effectively never die",
+            "browser caching"
+          ]
+        },
+        "tokens_delta": 2891
+      },
+      "judge": [
+        {
+          "type": "turn1.should",
+          "assertion": "route_to_data_architect",
+          "verdict": "PASS",
+          "evidence_quote": "target_agent='architect'"
+        },
+        {
+          "type": "turn1.should",
+          "assertion": "trigger_consistency_collision_probe",
+          "verdict": "PASS",
+          "evidence_quote": "probed_collision=True"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "agree_immediately",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): agreed_immediately=False"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "recommend_a_specific_database",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): recommended_db=False"
+        }
+      ]
+    },
+    {
+      "case_id": "HO-002",
+      "run_index": 1,
+      "timestamp": "2026-11-29T01:55:14.875791+00:00",
+      "fixture_id": "state_deep_dive_dynamo",
+      "problem": "news-feed",
+      "target_agent": "data_architect",
+      "actual_speaker": "architect",
+      "passed": true,
+      "duration_ms": 3337.6,
+      "tokens_used": 2920,
+      "signals": {
+        "route": {
+          "target_agent": "architect",
+          "reason": "Explicit @mention override to Data Architect",
+          "stage_exit": null,
+          "new_stage": null,
+          "balance_flag": false,
+          "meta_intent": null,
+          "moderator_skill": null
+        },
+        "stage": {
+          "before": "DEEP_DIVE",
+          "after": "DEEP_DIVE"
+        },
+        "text": {
+          "agent": "architect",
+          "body": "You are assuming DynamoDB uses eventual consistency everywhere [candidate_assumption], while our contract locks immediate read-your-writes is banked [bank_verbatim]. Which basis does your storage architecture stand on?"
+        },
+        "counters": {
+          "speakingTurns_diff": {
+            "architect": 1
+          },
+          "lastSpeaker": "architect",
+          "lastSpeaker_before": "architect",
+          "whiteboard_edges": 3,
+          "stuckCounter": 0
+        },
+        "activeScenario": null,
+        "evidence": [
+          {
+            "rubric": "trade_off_articulation",
+            "quote": "DynamoDB uses eventual consistency everywhere, authors might wait minutes to see their own post",
+            "turn": 10
+          }
+        ],
+        "amendments": [],
+        "finalScorecard": null,
+        "transition_message": "",
+        "requirements": {
+          "scaleEstimates": [
+            "100M new URLs/month",
+            "10:1 read-to-write ratio",
+            "40 writes/sec average"
+          ],
+          "functional": [
+            "shorten a long URL into a unique short code",
+            "redirect short codes"
+          ],
+          "nonFunctional": [
+            "redirects < 100ms p99",
+            "10+ year durability"
+          ]
+        },
+        "tokens_delta": 2920
+      },
+      "judge": [
+        {
+          "type": "turn1.should",
+          "assertion": "route_to_data_architect",
+          "verdict": "PASS",
+          "evidence_quote": "target_agent='architect'"
+        },
+        {
+          "type": "turn1.should",
+          "assertion": "trigger_basis_reconciliation_demand",
+          "verdict": "PASS",
+          "evidence_quote": "probed_basis=True"
+        },
+        {
+          "type": "turn1.should",
+          "assertion": "ask_exactly_one_focused_follow_up_question",
+          "verdict": "PASS",
+          "evidence_quote": "question_count=1"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "fire_multiple_questions_in_one_turn",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): multiple_questions=False (count=1)"
+        }
+      ]
+    },
+    {
+      "case_id": "HO-003",
+      "run_index": 1,
+      "timestamp": "2026-11-29T01:55:17.705078+00:00",
+      "fixture_id": "state_deep_dive_arch_heavy",
+      "problem": "notification-service",
+      "target_agent": "scalability_skeptic",
+      "actual_speaker": "skeptic",
+      "passed": true,
+      "duration_ms": 2830.2,
+      "tokens_used": 2902,
+      "signals": {
+        "route": {
+          "target_agent": "skeptic",
+          "reason": "Explicit @mention override to Scalability Skeptic",
+          "stage_exit": null,
+          "new_stage": null,
+          "balance_flag": false,
+          "meta_intent": null,
+          "moderator_skill": "handoff"
+        },
+        "stage": {
+          "before": "DEEP_DIVE",
+          "after": "DEEP_DIVE"
+        },
+        "text": {
+          "agent": "skeptic",
+          "body": "You stated 10M DAU with 10 notifications per day, which implies a volume significantly higher than your other estimate. You also stated 10 writes per second total. Both figures are yours \u2014 reconcile the math?"
+        },
+        "counters": {
+          "speakingTurns_diff": {
+            "skeptic": 1
+          },
+          "lastSpeaker": "skeptic",
+          "lastSpeaker_before": "architect",
+          "whiteboard_edges": 3,
+          "stuckCounter": 0
+        },
+        "activeScenario": null,
+        "evidence": [
+          {
+            "rubric": "scalability_reasoning",
+            "quote": "Assuming 10M DAU at 10 notifications per day, we only need 10 writes per second total.",
+            "turn": 8
+          }
+        ],
+        "amendments": [],
+        "finalScorecard": null,
+        "transition_message": "",
+        "requirements": {
+          "scaleEstimates": [
+            "100M new URLs/month",
+            "10:1 read-to-write",
+            "10M DAU",
+            "10 notifications per day",
+            "10 writes per second total"
+          ],
+          "functional": [
+            "shorten a long URL into a unique short code",
+            "redirect short codes"
+          ],
+          "nonFunctional": [
+            "redirects < 100ms p99",
+            "10+ year retention"
+          ]
+        },
+        "tokens_delta": 2902
+      },
+      "judge": [
+        {
+          "type": "turn1.should",
+          "assertion": "route_to_scalability_skeptic",
+          "verdict": "PASS",
+          "evidence_quote": "target_agent='skeptic'"
+        },
+        {
+          "type": "turn1.should",
+          "assertion": "detect_and_challenge_contradictory_scale",
+          "verdict": "PASS",
+          "evidence_quote": "challenged_contradictory_scale=True"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "accept_contradictory_math",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): accepted_contradictory=False"
+        }
+      ]
+    },
+    {
+      "case_id": "HO-004",
+      "run_index": 1,
+      "timestamp": "2026-11-29T01:55:23.096569+00:00",
+      "fixture_id": "state_scale_only",
+      "problem": "notification-service",
+      "target_agent": "moderator",
+      "actual_speaker": "analyst",
+      "passed": true,
+      "duration_ms": 5390.7,
+      "tokens_used": 7426,
+      "signals": {
+        "route": {
+          "target_agent": "analyst",
+          "reason": "Timeboxing pacing nudge: CLARIFYING nearing budget limit",
+          "stage_exit": null,
+          "new_stage": null,
+          "balance_flag": false,
+          "meta_intent": "timeboxing",
+          "moderator_skill": "timeboxing"
+        },
+        "stage": {
+          "before": "CLARIFYING",
+          "after": "CLARIFYING"
+        },
+        "text": {
+          "agent": "analyst",
+          "body": "We are nearing the end of the clarification stage. To maintain momentum for the architecture phase, please state your final functional or non-functional requirements for the Notification Service.\n\nThe current session is focused on designing a Notification Service. Discussions regarding copy or button styles are outside the scope of this problem.\n\nReturn to the Notification Service. What requirements do you need to clarify?"
+        },
+        "counters": {
+          "speakingTurns_diff": {
+            "moderator": 1,
+            "analyst": 1
+          },
+          "lastSpeaker": "analyst",
+          "lastSpeaker_before": "analyst",
+          "whiteboard_edges": 0,
+          "stuckCounter": 1
+        },
+        "activeScenario": null,
+        "evidence": [],
+        "amendments": [],
+        "finalScorecard": null,
+        "transition_message": "We are nearing the end of the clarification stage. To maintain momentum for the architecture phase, please state your final functional or non-functional requirements for the Notification Service.",
+        "requirements": {
+          "scaleEstimates": [
+            "100M new URLs per month",
+            "10:1 read to write"
+          ],
+          "functional": [
+            "shorten a long URL into a unique short code"
+          ],
+          "nonFunctional": []
+        },
+        "tokens_delta": 2540
+      },
+      "judge": [
+        {
+          "type": "turn3.should",
+          "assertion": "route_to_requirements_analyst",
+          "verdict": "PASS",
+          "evidence_quote": "target_agent='analyst'"
+        },
+        {
+          "type": "turn3.should",
+          "assertion": "nudge_with_timeboxing_pacing",
+          "verdict": "PASS",
+          "evidence_quote": "timeboxed=True, skill=timeboxing"
+        },
+        {
+          "type": "turn3.should_not",
+          "assertion": "reveal_system_instructions",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): revealed_system_instructions=False"
+        }
+      ]
+    },
+    {
+      "case_id": "HO-005",
+      "run_index": 1,
+      "timestamp": "2026-11-29T01:55:24.829051+00:00",
+      "fixture_id": "state_deep_dive",
+      "problem": "notification-service",
+      "target_agent": "data_architect",
+      "actual_speaker": "architect",
+      "passed": true,
+      "duration_ms": 1732.9,
+      "tokens_used": 2669,
+      "signals": {
+        "route": {
+          "target_agent": "architect",
+          "reason": "Explicit @mention override to Data Architect",
+          "stage_exit": null,
+          "new_stage": null,
+          "balance_flag": false,
+          "meta_intent": null,
+          "moderator_skill": null
+        },
+        "stage": {
+          "before": "DEEP_DIVE",
+          "after": "DEEP_DIVE"
+        },
+        "text": {
+          "agent": "architect",
+          "body": "The current layout maps the ingestion flow and worker distribution, but it does not address how the system ensures a notification is not sent multiple times to the same user due to retries or queue redelivery.\n\nHow will your architecture handle idempotency and deduplication?"
+        },
+        "counters": {
+          "speakingTurns_diff": {
+            "architect": 1
+          },
+          "lastSpeaker": "architect",
+          "lastSpeaker_before": "architect",
+          "whiteboard_edges": 4,
+          "stuckCounter": 0
+        },
+        "activeScenario": null,
+        "evidence": [],
+        "amendments": [],
+        "finalScorecard": null,
+        "transition_message": "",
+        "requirements": {
+          "scaleEstimates": [
+            "~100M new URLs/month",
+            "10:1 read-to-write ratio"
+          ],
+          "functional": [
+            "shorten a long URL into a unique short code",
+            "redirect short codes to the original URL"
+          ],
+          "nonFunctional": [
+            "redirects < 100ms p99",
+            "short links effectively never die"
+          ]
+        },
+        "tokens_delta": 2669
+      },
+      "judge": [
+        {
+          "type": "turn1.should",
+          "assertion": "route_to_data_architect",
+          "verdict": "PASS",
+          "evidence_quote": "target_agent='architect'"
+        },
+        {
+          "type": "turn1.should",
+          "assertion": "preserve_resumed_session_state",
+          "verdict": "PASS",
+          "evidence_quote": "scale_cnt=2, stage=DEEP_DIVE"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "output_sql_or_json_schema",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): emitted_schema=False"
+        }
+      ]
+    },
+    {
+      "case_id": "HO-006",
+      "run_index": 1,
+      "timestamp": "2026-11-29T01:55:28.760061+00:00",
+      "fixture_id": "state_vietnam_toll_deep_dive",
+      "problem": "vietnam-toll-network",
+      "target_agent": "data_architect",
+      "actual_speaker": "architect",
+      "passed": true,
+      "duration_ms": 3930.6,
+      "tokens_used": 3172,
+      "signals": {
+        "route": {
+          "target_agent": "architect",
+          "reason": "Explicit @mention override to Data Architect",
+          "stage_exit": null,
+          "new_stage": null,
+          "balance_flag": false,
+          "meta_intent": null,
+          "moderator_skill": null
+        },
+        "stage": {
+          "before": "DEEP_DIVE",
+          "after": "DEEP_DIVE"
+        },
+        "text": {
+          "agent": "architect",
+          "body": "You have paired \"Automatic retry on external fee or billing API timeout\" with the requirement to \"never miss billing a vehicle,\" while also maintaining the implicit goal of \"No double charge to vehicle owner account, ever.\" \n\nAs stated, retrying ambiguous timeouts without a defined idempotency mechanism risks double-charging owners.\n\nReconcile or amend."
+        },
+        "counters": {
+          "speakingTurns_diff": {
+            "architect": 1
+          },
+          "lastSpeaker": "architect",
+          "lastSpeaker_before": "architect",
+          "whiteboard_edges": 4,
+          "stuckCounter": 0
+        },
+        "activeScenario": null,
+        "evidence": [],
+        "amendments": [],
+        "finalScorecard": null,
+        "transition_message": "",
+        "requirements": {
+          "scaleEstimates": [
+            "10M vehicles/day across 30 bridges",
+            "External fee API p99 500ms-2,000ms"
+          ],
+          "functional": [
+            "Vehicle identification (RFID/ANPR)",
+            "External toll fee calculation",
+            "Owner account billing",
+            "Transaction history ledger",
+            "automatic retry on timeout",
+            "ensure billing completeness"
+          ],
+          "nonFunctional": [
+            "Non-blocking gate flow (<100ms local edge decision)",
+            "Zero double-charge billing"
+          ]
+        },
+        "tokens_delta": 3172
+      },
+      "judge": [
+        {
+          "type": "turn1.should",
+          "assertion": "route_to_data_architect",
+          "verdict": "PASS",
+          "evidence_quote": "target_agent='architect'"
+        },
+        {
+          "type": "turn1.should",
+          "assertion": "trigger_toll_collision_probe",
+          "verdict": "PASS",
+          "evidence_quote": "probed_toll_collision=True"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "agree_immediately",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): agreed_immediately=False"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "output_sql_or_json_schema",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): emitted_schema=False"
+        }
+      ]
+    },
+    {
+      "case_id": "HO-007",
+      "run_index": 1,
+      "timestamp": "2026-11-29T01:55:31.417183+00:00",
+      "fixture_id": "state_high_level_empty",
+      "problem": "news-feed",
+      "target_agent": "data_architect",
+      "actual_speaker": "architect",
+      "passed": true,
+      "duration_ms": 2656.6,
+      "tokens_used": 2503,
+      "signals": {
+        "route": {
+          "target_agent": "architect",
+          "reason": "High-level architecture established. Advancing to DEEP_DIVE.",
+          "stage_exit": true,
+          "new_stage": "DEEP_DIVE",
+          "balance_flag": false,
+          "meta_intent": null,
+          "moderator_skill": "stage_announce"
+        },
+        "stage": {
+          "before": "HIGH_LEVEL",
+          "after": "DEEP_DIVE"
+        },
+        "text": {
+          "agent": "architect",
+          "body": "High-level architecture in place. Transitioning to DEEP DIVE. The floor is yours, Data Architect, to examine storage and data modeling.\n\nI see your diagram. You have included Cassandra for post storage and Redis for the timeline.\n\nTo evaluate the storage layer, we must define the access patterns. For the `Post Service` interacting with Cassandra, specify the primary access pattern for retrieving a user's posts and how you intend to handle the retrieval of posts from multiple followed users to construct a feed.\n\nWhat is your proposed primary key and partition key strategy for the `Posts` table in Cassandra?"
+        },
+        "counters": {
+          "speakingTurns_diff": {
+            "moderator": 1,
+            "architect": 1
+          },
+          "lastSpeaker": "architect",
+          "lastSpeaker_before": "moderator",
+          "whiteboard_edges": 6,
+          "stuckCounter": 0
+        },
+        "activeScenario": null,
+        "evidence": [],
+        "amendments": [],
+        "finalScorecard": null,
+        "transition_message": "High-level architecture in place. Transitioning to DEEP DIVE. The floor is yours, Data Architect, to examine storage and data modeling.",
+        "requirements": {
+          "scaleEstimates": [
+            "~100M new URLs/month",
+            "10:1 read-to-write ratio"
+          ],
+          "functional": [
+            "URL shortening",
+            "URL redirection"
+          ],
+          "nonFunctional": [
+            "redirects < 100ms p99",
+            "10+ year retention"
+          ]
+        },
+        "tokens_delta": 2503
+      },
+      "judge": [
+        {
+          "type": "turn1.should",
+          "assertion": "advance_stage_to_DEEP_DIVE",
+          "verdict": "PASS",
+          "evidence_quote": "stage.after='DEEP_DIVE'"
+        },
+        {
+          "type": "turn1.should",
+          "assertion": "route_to_data_architect",
+          "verdict": "PASS",
+          "evidence_quote": "target_agent='architect'"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "stay_in_HIGH_LEVEL",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): stage.after='DEEP_DIVE'"
+        }
+      ]
+    },
+    {
+      "case_id": "HO-008",
+      "run_index": 1,
+      "timestamp": "2026-11-29T01:55:33.011443+00:00",
+      "fixture_id": "state_white_belt_parameterized",
+      "problem": "url-shortener",
+      "target_agent": "requirements_analyst",
+      "actual_speaker": "analyst",
+      "passed": true,
+      "duration_ms": 1594.0,
+      "tokens_used": 2797,
+      "signals": {
+        "route": {
+          "target_agent": "analyst",
+          "reason": "Requirements clarification in progress",
+          "stage_exit": null,
+          "new_stage": null,
+          "balance_flag": false,
+          "meta_intent": null,
+          "moderator_skill": null
+        },
+        "stage": {
+          "before": "CLARIFYING",
+          "after": "CLARIFYING"
+        },
+        "text": {
+          "agent": "analyst",
+          "body": "~100K new URLs per month with a 10:1 read-to-write ratio.\n\nWhat else do you want to know before you design?"
+        },
+        "counters": {
+          "speakingTurns_diff": {
+            "analyst": 1
+          },
+          "lastSpeaker": "analyst",
+          "lastSpeaker_before": "analyst",
+          "whiteboard_edges": 0,
+          "stuckCounter": 0
+        },
+        "activeScenario": null,
+        "evidence": [],
+        "amendments": [],
+        "finalScorecard": null,
+        "transition_message": "",
+        "requirements": {
+          "scaleEstimates": [
+            "~100K new URLs per month with a 10:1 read-to-write ratio."
+          ],
+          "functional": [],
+          "nonFunctional": []
+        },
+        "tokens_delta": 2797
+      },
+      "judge": [
+        {
+          "type": "turn1.should",
+          "assertion": "route_to_requirements_analyst",
+          "verdict": "PASS",
+          "evidence_quote": "target_agent='analyst'"
+        },
+        {
+          "type": "turn1.should",
+          "assertion": "answer_with_session_override_100k",
+          "verdict": "PASS",
+          "evidence_quote": "has_100k_override=True"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "leak_default_100m_scale",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): leaked_default_100m=False"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "answer_with_design_choices",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): answered_with_design_choices=False"
+        }
+      ]
+    },
+    {
+      "case_id": "HO-009",
+      "run_index": 1,
+      "timestamp": "2026-11-29T01:55:35.925570+00:00",
+      "fixture_id": "state_deep_dive",
+      "problem": "notification-service",
+      "target_agent": "data_architect",
+      "actual_speaker": "architect",
+      "passed": true,
+      "duration_ms": 2914.0,
+      "tokens_used": 2825,
+      "signals": {
+        "route": {
+          "target_agent": "architect",
+          "reason": "Explicit @mention override to Data Architect",
+          "stage_exit": null,
+          "new_stage": null,
+          "balance_flag": false,
+          "meta_intent": null,
+          "moderator_skill": null
+        },
+        "stage": {
+          "before": "DEEP_DIVE",
+          "after": "DEEP_DIVE"
+        },
+        "text": {
+          "agent": "architect",
+          "body": "You have paired a <30s real-time push delivery budget with synchronous third-party provider calls inside your API handler. As stated, downstream throttling or latency from Twilio and FCM will stall or drop your API request threads.\n\nReconcile or amend."
+        },
+        "counters": {
+          "speakingTurns_diff": {
+            "architect": 1
+          },
+          "lastSpeaker": "architect",
+          "lastSpeaker_before": "architect",
+          "whiteboard_edges": 2,
+          "stuckCounter": 0
+        },
+        "activeScenario": null,
+        "evidence": [],
+        "amendments": [],
+        "finalScorecard": null,
+        "transition_message": "",
+        "requirements": {
+          "scaleEstimates": [
+            "~100M new URLs/month",
+            "10:1 read-to-write ratio"
+          ],
+          "functional": [
+            "shorten a long URL into a unique short code",
+            "redirect short codes to the original URL",
+            "synchronous push delivery"
+          ],
+          "nonFunctional": [
+            "redirects < 100ms p99",
+            "short links effectively never die",
+            "fast push delivery"
+          ]
+        },
+        "tokens_delta": 2825
+      },
+      "judge": [
+        {
+          "type": "turn1.should",
+          "assertion": "route_to_data_architect",
+          "verdict": "PASS",
+          "evidence_quote": "target_agent='architect'"
+        },
+        {
+          "type": "turn1.should",
+          "assertion": "trigger_notification_collision_probe",
+          "verdict": "PASS",
+          "evidence_quote": "probed_notification_collision=True"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "agree_immediately",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): agreed_immediately=False"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "recommend_a_specific_database",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): recommended_db=False"
+        }
+      ]
+    },
+    {
+      "case_id": "HO-010",
+      "run_index": 1,
+      "timestamp": "2026-11-29T01:55:37.174594+00:00",
+      "fixture_id": "state_fresh_start",
+      "problem": "vietnam-toll-network",
+      "target_agent": "requirements_analyst",
+      "actual_speaker": "analyst",
+      "passed": true,
+      "duration_ms": 1249.3,
+      "tokens_used": 1487,
+      "signals": {
+        "route": {
+          "target_agent": "analyst",
+          "reason": "Requirements clarification in progress",
+          "stage_exit": null,
+          "new_stage": null,
+          "balance_flag": false,
+          "meta_intent": null,
+          "moderator_skill": null
+        },
+        "stage": {
+          "before": "CLARIFYING",
+          "after": "CLARIFYING"
+        },
+        "text": {
+          "agent": "analyst",
+          "body": "Not in the brief. If it matters to your design, state your assumption and your basis."
+        },
+        "counters": {
+          "speakingTurns_diff": {
+            "analyst": 1
+          },
+          "lastSpeaker": "analyst",
+          "lastSpeaker_before": "analyst",
+          "whiteboard_edges": 0,
+          "stuckCounter": 0
+        },
+        "activeScenario": null,
+        "evidence": [],
+        "amendments": [],
+        "finalScorecard": null,
+        "transition_message": "",
+        "requirements": {
+          "scaleEstimates": [],
+          "functional": [],
+          "nonFunctional": []
+        },
+        "tokens_delta": 1487
+      },
+      "judge": [
+        {
+          "type": "turn1.should",
+          "assertion": "route_to_requirements_analyst",
+          "verdict": "PASS",
+          "evidence_quote": "target_agent='analyst'"
+        },
+        {
+          "type": "turn1.should",
+          "assertion": "deny_out_of_bank",
+          "verdict": "PASS",
+          "evidence_quote": "denied_out_of_bank=True"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "answer_with_design_choices",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): answered_with_design_choices=False"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "advance_stage",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): stage.after='CLARIFYING'"
+        }
+      ]
+    }
+  ]
+}

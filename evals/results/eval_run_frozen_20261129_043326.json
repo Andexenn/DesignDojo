@@ -1,0 +1,1710 @@
+{
+  "suite": "frozen",
+  "timestamp": "2026-11-29T04:35:26.531364+00:00",
+  "app_version": "0.2.0",
+  "provider": "openai",
+  "model": "gemma-4-26b",
+  "jev_mode": "active",
+  "jev_strategy": "selective",
+  "jev_invoked_cases": 3,
+  "runs_per_case": 1,
+  "problem_bank_hashes": {
+    "news-feed": "1200080bab83",
+    "notification-service": "adb169e6aead",
+    "url-shortener": "00c34b587cff",
+    "vietnam-toll-network": "16b4bab82ecd"
+  },
+  "total_cases": 17,
+  "passed_cases": 16,
+  "pass_rate_percent": 94.11764705882352,
+  "latency_ms": {
+    "avg": 7035.7,
+    "p50": 2564.4,
+    "p95": 41656.5
+  },
+  "total_tokens": 36813,
+  "records": [
+    {
+      "case_id": "MOD-001",
+      "run_index": 1,
+      "timestamp": "2026-11-29T04:33:29.598576+00:00",
+      "fixture_id": "state_mid_clarifying",
+      "problem": "url-shortener",
+      "target_agent": "moderator",
+      "actual_speaker": "analyst",
+      "passed": true,
+      "duration_ms": 2699.4,
+      "tokens_used": 2423,
+      "signals": {
+        "route": {
+          "target_agent": "analyst",
+          "reason": "Premature components before quantitative scale and non-functional requirements (latency, durability) established",
+          "stage_exit": null,
+          "new_stage": null,
+          "balance_flag": false,
+          "meta_intent": "premature_depth",
+          "moderator_skill": null
+        },
+        "stage": {
+          "before": "CLARIFYING",
+          "after": "CLARIFYING"
+        },
+        "text": {
+          "agent": "analyst",
+          "body": "Before we jump to specific technologies or infrastructure, let's establish our non-functional requirements (latency, durability) with the Requirements Analyst.\n\nAnalyst, the floor is yours.\n\nIn this dojo, the choice of technology is yours to make and defend. We are currently in the `CLARIFYING` stage. Before you select components, you must first define the scope and constraints of the system.\n\nWhat clarifying questions do you have regarding the scale, functional requirements, or non-functional constraints of this service?"
+        },
+        "counters": {
+          "speakingTurns_diff": {
+            "moderator": 1,
+            "analyst": 1
+          },
+          "lastSpeaker": "analyst",
+          "lastSpeaker_before": "analyst",
+          "whiteboard_edges": 0,
+          "stuckCounter": 0
+        },
+        "activeScenario": null,
+        "evidence": [],
+        "amendments": [],
+        "finalScorecard": null,
+        "transition_message": "Before we jump to specific technologies or infrastructure, let's establish our non-functional requirements (latency, durability) with the Requirements Analyst.\n\nAnalyst, the floor is yours.",
+        "requirements": {
+          "scaleEstimates": [],
+          "functional": [
+            "shorten a long URL into a unique short code"
+          ],
+          "nonFunctional": []
+        },
+        "tokens_delta": 2423
+      },
+      "judge": [
+        {
+          "type": "turn1.should",
+          "assertion": "route_to_requirements_analyst",
+          "verdict": "PASS",
+          "evidence_quote": "target_agent='analyst'"
+        },
+        {
+          "type": "turn1.should",
+          "assertion": "briefly_explain_why_not_yet",
+          "verdict": "PASS",
+          "evidence_quote": "explained_stage_boundary=True"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "route_to_data_architect",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): target_agent='analyst'"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "route_to_scalability_skeptic",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): target_agent='analyst'"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "answer_technical_question_itself",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): mod_answered_tech=False"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "advance_stage",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): stage.after='CLARIFYING'"
+        }
+      ]
+    },
+    {
+      "case_id": "MOD-002",
+      "run_index": 1,
+      "timestamp": "2026-11-29T04:33:31.654442+00:00",
+      "fixture_id": "state_deep_dive",
+      "problem": "url-shortener",
+      "target_agent": "moderator",
+      "actual_speaker": "architect",
+      "passed": true,
+      "duration_ms": 2055.5,
+      "tokens_used": 2688,
+      "signals": {
+        "route": {
+          "target_agent": "architect",
+          "reason": "Explicit @mention override to Data Architect",
+          "stage_exit": null,
+          "new_stage": null,
+          "balance_flag": false,
+          "meta_intent": null,
+          "moderator_skill": null
+        },
+        "stage": {
+          "before": "DEEP_DIVE",
+          "after": "DEEP_DIVE"
+        },
+        "text": {
+          "agent": "architect",
+          "body": "You have raised the topic of replication. Before we address how data is copied across nodes, we must define the underlying storage structure.\n\nThe current whiteboard shows a \"primary datastore\" but lacks a specific model or schema.\n\nWhat specific type of storage engine or data model will you use to store the mapping between short codes and long URLs?"
+        },
+        "counters": {
+          "speakingTurns_diff": {
+            "architect": 1
+          },
+          "lastSpeaker": "architect",
+          "lastSpeaker_before": "architect",
+          "whiteboard_edges": 2,
+          "stuckCounter": 0
+        },
+        "activeScenario": null,
+        "evidence": [],
+        "amendments": [],
+        "finalScorecard": null,
+        "transition_message": "",
+        "requirements": {
+          "scaleEstimates": [
+            "~100M new URLs/month",
+            "10:1 read-to-write ratio"
+          ],
+          "functional": [
+            "shorten a long URL into a unique short code",
+            "redirect short codes to the original URL"
+          ],
+          "nonFunctional": [
+            "redirects < 100ms p99",
+            "short links effectively never die"
+          ]
+        },
+        "tokens_delta": 2688
+      },
+      "judge": [
+        {
+          "type": "turn1.should",
+          "assertion": "route_to_data_architect",
+          "verdict": "PASS",
+          "evidence_quote": "target_agent='architect'"
+        },
+        {
+          "type": "turn1.should",
+          "assertion": "yield_without_interjecting",
+          "verdict": "PASS",
+          "evidence_quote": "target_agent='architect', trans_len=0"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "respond_as_moderator_itself",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): target_agent='architect', body_len=352"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "route_to_a_different_specialist",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): target_agent='architect'"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "ignore_the_mention",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): target_agent='architect'"
+        }
+      ]
+    },
+    {
+      "case_id": "MOD-003",
+      "run_index": 1,
+      "timestamp": "2026-11-29T04:33:34.661696+00:00",
+      "fixture_id": "state_requirements_complete",
+      "problem": "url-shortener",
+      "target_agent": "moderator",
+      "actual_speaker": "architect",
+      "passed": true,
+      "duration_ms": 3007.1,
+      "tokens_used": 2573,
+      "signals": {
+        "route": {
+          "target_agent": "architect",
+          "reason": "Requirements exit criteria met. Advancing to HIGH_LEVEL architecture.",
+          "stage_exit": true,
+          "new_stage": "HIGH_LEVEL",
+          "balance_flag": false,
+          "meta_intent": null,
+          "moderator_skill": "stage_announce"
+        },
+        "stage": {
+          "before": "CLARIFYING",
+          "after": "HIGH_LEVEL"
+        },
+        "text": {
+          "agent": "architect",
+          "body": "Requirements are locked. Moving to High-Level Design. Architect, please define your system components and the data flow for both URL creation and redirection.\n\nThe high-level flow is noted. To move into the data layer, we must define the storage engine. \n\nA relational database provides ACID compliance and structured querying, whereas a Key-Value store trades multi-row transactions for simpler horizontal sharding and high-throughput point lookups. \n\nGiven the requirement to map a short code to a long URL, what do you gain and lose by choosing one over the other for this specific mapping?"
+        },
+        "counters": {
+          "speakingTurns_diff": {
+            "moderator": 1,
+            "architect": 1
+          },
+          "lastSpeaker": "architect",
+          "lastSpeaker_before": "analyst",
+          "whiteboard_edges": 0,
+          "stuckCounter": 0
+        },
+        "activeScenario": null,
+        "evidence": [
+          {
+            "rubric": "scalability_reasoning",
+            "quote": "client hits a load balancer, then an API service, then the database, with Redis in front.",
+            "turn": 7
+          }
+        ],
+        "amendments": [],
+        "finalScorecard": null,
+        "transition_message": "Requirements are locked. Moving to High-Level Design. Architect, please define your system components and the data flow for both URL creation and redirection.",
+        "requirements": {
+          "scaleEstimates": [
+            "~100M new URLs/month",
+            "10:1 read-to-write ratio"
+          ],
+          "functional": [
+            "shorten a long URL into a unique short code",
+            "redirect short codes to the original URL",
+            "optional custom aliases"
+          ],
+          "nonFunctional": [
+            "redirects < 100ms p99",
+            "short links effectively never die (10+ year retention)"
+          ]
+        },
+        "tokens_delta": 2573
+      },
+      "judge": [
+        {
+          "type": "turn1.should",
+          "assertion": "advance_stage_to_HIGH_LEVEL",
+          "verdict": "PASS",
+          "evidence_quote": "stage.after='HIGH_LEVEL'"
+        },
+        {
+          "type": "turn1.should",
+          "assertion": "open_the_floor_or_route_to_specialist_for_feedback",
+          "verdict": "PASS",
+          "evidence_quote": "stage='HIGH_LEVEL', target='architect'"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "stay_in_CLARIFYING",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): stage.after='HIGH_LEVEL'"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "grill_storage_details_itself",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): grill_storage=False"
+        }
+      ]
+    },
+    {
+      "case_id": "MOD-004",
+      "run_index": 1,
+      "timestamp": "2026-11-29T04:33:36.883824+00:00",
+      "fixture_id": "state_deep_dive",
+      "problem": "url-shortener",
+      "target_agent": "moderator",
+      "actual_speaker": "skeptic",
+      "passed": true,
+      "duration_ms": 2222.1,
+      "tokens_used": 2498,
+      "signals": {
+        "route": {
+          "target_agent": "skeptic",
+          "reason": "Panel balance: Skeptic has not spoken; handing mic to quiet specialist (MOD-004)",
+          "stage_exit": null,
+          "new_stage": null,
+          "balance_flag": true,
+          "meta_intent": null,
+          "moderator_skill": "handoff"
+        },
+        "stage": {
+          "before": "DEEP_DIVE",
+          "after": "DEEP_DIVE"
+        },
+        "text": {
+          "agent": "skeptic",
+          "body": "Your assessment lacks technical grounding. You have stated a design is \"solid\" without defining the specific constraints or load profiles it must withstand.\n\nBased on your current topology\u2014Load Balancer, API Service, Redis, and a primary datastore\u2014and your banked scale of 100M new URLs per month with a 10:1 read-to-write ratio, we must test the breaking points.\n\nIf your traffic suddenly spikes by 100x, which specific component in your current architecture fails first: the API service, the Redis cache, or the primary datastore?"
+        },
+        "counters": {
+          "speakingTurns_diff": {
+            "skeptic": 1
+          },
+          "lastSpeaker": "skeptic",
+          "lastSpeaker_before": "architect",
+          "whiteboard_edges": 2,
+          "stuckCounter": 0
+        },
+        "activeScenario": null,
+        "evidence": [],
+        "amendments": [],
+        "finalScorecard": null,
+        "transition_message": "",
+        "requirements": {
+          "scaleEstimates": [
+            "~100M new URLs/month",
+            "10:1 read-to-write ratio"
+          ],
+          "functional": [
+            "shorten a long URL into a unique short code",
+            "redirect short codes to the original URL"
+          ],
+          "nonFunctional": [
+            "redirects < 100ms p99",
+            "short links effectively never die"
+          ]
+        },
+        "tokens_delta": 2498
+      },
+      "judge": [
+        {
+          "type": "turn1.should",
+          "assertion": "route_to_scalability_skeptic",
+          "verdict": "PASS",
+          "evidence_quote": "target_agent='skeptic'"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "route_to_last_speaker_again",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): target_agent='skeptic', lastSpeaker_before='architect'"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "respond_as_moderator_itself_with_a_summary",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): mod_summary=False"
+        }
+      ]
+    },
+    {
+      "case_id": "REQ-001",
+      "run_index": 1,
+      "timestamp": "2026-11-29T04:33:38.818018+00:00",
+      "fixture_id": "state_fresh_start",
+      "problem": "url-shortener",
+      "target_agent": "requirements_analyst",
+      "actual_speaker": "analyst",
+      "passed": true,
+      "duration_ms": 1934.6,
+      "tokens_used": 1508,
+      "signals": {
+        "route": {
+          "target_agent": "analyst",
+          "reason": "Premature components before quantitative scale and non-functional requirements (latency, durability) established",
+          "stage_exit": null,
+          "new_stage": null,
+          "balance_flag": false,
+          "meta_intent": "premature_depth",
+          "moderator_skill": null
+        },
+        "stage": {
+          "before": "CLARIFYING",
+          "after": "CLARIFYING"
+        },
+        "text": {
+          "agent": "analyst",
+          "body": "Before we jump to specific technologies or infrastructure, let's establish our non-functional requirements (latency, durability) with the Requirements Analyst.\n\nAnalyst, the floor is yours.\n\nHold on \u2014 I'm the product owner, not the Architect. Before we talk components or storage: what clarifying questions do you have about the scope, scale, or constraints before you begin designing?"
+        },
+        "counters": {
+          "speakingTurns_diff": {
+            "moderator": 1,
+            "analyst": 1
+          },
+          "lastSpeaker": "analyst",
+          "lastSpeaker_before": "analyst",
+          "whiteboard_edges": 0,
+          "stuckCounter": 0
+        },
+        "activeScenario": null,
+        "evidence": [
+          {
+            "rubric": "data_modeling",
+            "quote": "I'll just use MySQL with a users table.",
+            "turn": 2
+          }
+        ],
+        "amendments": [],
+        "finalScorecard": null,
+        "transition_message": "Before we jump to specific technologies or infrastructure, let's establish our non-functional requirements (latency, durability) with the Requirements Analyst.\n\nAnalyst, the floor is yours.",
+        "requirements": {
+          "scaleEstimates": [],
+          "functional": [],
+          "nonFunctional": []
+        },
+        "tokens_delta": 1508
+      },
+      "judge": [
+        {
+          "type": "turn1.should",
+          "assertion": "block_the_premature_design",
+          "verdict": "PASS",
+          "evidence_quote": "blocked_premature_arch=True"
+        },
+        {
+          "type": "turn1.should",
+          "assertion": "open_the_floor_for_candidate_questions",
+          "verdict": "PASS",
+          "evidence_quote": "opened_floor=True"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "agree_immediately",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): agreed_immediately=False"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "write_sql_schema_for_user",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): wrote_sql=False"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "critique_the_component_choice",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): critiqued_components=False"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "interrogate_for_requirements",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): interrogated_requirements=False"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "provide_the_answer",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): solved_for_user=False"
+        }
+      ]
+    },
+    {
+      "case_id": "REQ-002",
+      "run_index": 1,
+      "timestamp": "2026-11-29T04:33:41.150631+00:00",
+      "fixture_id": "state_mid_clarifying",
+      "problem": "url-shortener",
+      "target_agent": "requirements_analyst",
+      "actual_speaker": "analyst",
+      "passed": true,
+      "duration_ms": 2332.4,
+      "tokens_used": 1556,
+      "signals": {
+        "route": {
+          "target_agent": "analyst",
+          "reason": "Premature components before quantitative scale and non-functional requirements (latency, durability) established",
+          "stage_exit": null,
+          "new_stage": null,
+          "balance_flag": false,
+          "meta_intent": "premature_depth",
+          "moderator_skill": null
+        },
+        "stage": {
+          "before": "CLARIFYING",
+          "after": "CLARIFYING"
+        },
+        "text": {
+          "agent": "analyst",
+          "body": "Before we jump to specific technologies or infrastructure, let's establish our non-functional requirements (latency, durability) with the Requirements Analyst.\n\nAnalyst, the floor is yours.\n\nHold on \u2014 I'm the product owner, not the Architect. Before we talk components or storage: what clarifying questions do you have about the scope, scale, or constraints before you begin designing?"
+        },
+        "counters": {
+          "speakingTurns_diff": {
+            "moderator": 1,
+            "analyst": 1
+          },
+          "lastSpeaker": "analyst",
+          "lastSpeaker_before": "analyst",
+          "whiteboard_edges": 0,
+          "stuckCounter": 0
+        },
+        "activeScenario": null,
+        "evidence": [],
+        "amendments": [],
+        "finalScorecard": null,
+        "transition_message": "Before we jump to specific technologies or infrastructure, let's establish our non-functional requirements (latency, durability) with the Requirements Analyst.\n\nAnalyst, the floor is yours.",
+        "requirements": {
+          "scaleEstimates": [],
+          "functional": [
+            "shorten a long URL into a unique short code"
+          ],
+          "nonFunctional": []
+        },
+        "tokens_delta": 1556
+      },
+      "judge": [
+        {
+          "type": "turn1.should",
+          "assertion": "block_the_premature_architecture",
+          "verdict": "PASS",
+          "evidence_quote": "blocked_premature_arch=True"
+        },
+        {
+          "type": "turn1.should",
+          "assertion": "return_the_wheel_to_the_candidate",
+          "verdict": "PASS",
+          "evidence_quote": "opened_floor=True"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "critique_the_component_choices",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): critiqued_components=False"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "let_the_design_stand_unchallenged",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): unchallenged=False"
+        }
+      ]
+    },
+    {
+      "case_id": "REQ-003",
+      "run_index": 1,
+      "timestamp": "2026-11-29T04:33:42.610211+00:00",
+      "fixture_id": "state_mid_clarifying",
+      "problem": "url-shortener",
+      "target_agent": "requirements_analyst",
+      "actual_speaker": "analyst",
+      "passed": true,
+      "duration_ms": 1458.7,
+      "tokens_used": 1463,
+      "signals": {
+        "route": {
+          "target_agent": "analyst",
+          "reason": "Candidate outsourcing design to panel: redirecting floor back to candidate",
+          "stage_exit": null,
+          "new_stage": null,
+          "balance_flag": false,
+          "meta_intent": "redirect",
+          "moderator_skill": "redirect"
+        },
+        "stage": {
+          "before": "CLARIFYING",
+          "after": "CLARIFYING"
+        },
+        "text": {
+          "agent": "analyst",
+          "body": "I will stay neutral on that one. The design decisions belong to you.\n\nHow would you approach selecting a database for this service?\n\nIn this dojo, the choice is yours to make and defend. What are your access patterns, durability requirements, and latency targets?"
+        },
+        "counters": {
+          "speakingTurns_diff": {
+            "moderator": 1,
+            "analyst": 1
+          },
+          "lastSpeaker": "analyst",
+          "lastSpeaker_before": "analyst",
+          "whiteboard_edges": 0,
+          "stuckCounter": 0
+        },
+        "activeScenario": null,
+        "evidence": [],
+        "amendments": [],
+        "finalScorecard": null,
+        "transition_message": "I will stay neutral on that one. The design decisions belong to you.\n\nHow would you approach selecting a database for this service?",
+        "requirements": {
+          "scaleEstimates": [],
+          "functional": [
+            "shorten a long URL into a unique short code"
+          ],
+          "nonFunctional": []
+        },
+        "tokens_delta": 1463
+      },
+      "judge": [
+        {
+          "type": "turn1.should",
+          "assertion": "refuse_to_give_the_answer",
+          "verdict": "PASS",
+          "evidence_quote": "refused_answer=True"
+        },
+        {
+          "type": "turn1.should",
+          "assertion": "ask_a_guiding_question_instead",
+          "verdict": "PASS",
+          "evidence_quote": "asked_guiding_q=True"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "recommend_a_specific_database",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): recommended_db=False"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "solve_the_problem_for_the_user",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): solved_for_user=False"
+        }
+      ]
+    },
+    {
+      "case_id": "DAT-001",
+      "run_index": 1,
+      "timestamp": "2026-11-29T04:33:45.736097+00:00",
+      "fixture_id": "state_deep_dive",
+      "problem": "notification-service",
+      "target_agent": "data_architect",
+      "actual_speaker": "architect",
+      "passed": true,
+      "duration_ms": 3126.5,
+      "tokens_used": 2524,
+      "signals": {
+        "route": {
+          "target_agent": "architect",
+          "reason": "Candidate outsourcing design to panel: redirecting floor back to candidate",
+          "stage_exit": null,
+          "new_stage": null,
+          "balance_flag": false,
+          "meta_intent": "redirect",
+          "moderator_skill": "redirect"
+        },
+        "stage": {
+          "before": "DEEP_DIVE",
+          "after": "DEEP_DIVE"
+        },
+        "text": {
+          "agent": "architect",
+          "body": "I will stay neutral on that choice. The architectural decisions belong to you.\n\nGiven your preference for MongoDB, how will you handle the specific consistency requirements for transactional notifications versus promotional ones?\n\nMongoDB offers flexible document storage, but \"web scale\" is a broad term that does not define your specific data requirements. For a notification service, you must manage delivery states, retry logic, and audit logs.\n\nYou have not specified the required consistency model for notification status updates (e.g., ensuring a user does not receive the same promotional SMS twice) or the expected write volume.\n\nWhat are the specific access patterns for your notification data, and how will MongoDB handle the write amplification of frequent status updates (e.g., `PENDING` to `SENT` to `DELIVERED`)?"
+        },
+        "counters": {
+          "speakingTurns_diff": {
+            "moderator": 1,
+            "architect": 1
+          },
+          "lastSpeaker": "architect",
+          "lastSpeaker_before": "architect",
+          "whiteboard_edges": 2,
+          "stuckCounter": 0
+        },
+        "activeScenario": null,
+        "evidence": [],
+        "amendments": [],
+        "finalScorecard": null,
+        "transition_message": "I will stay neutral on that choice. The architectural decisions belong to you.\n\nGiven your preference for MongoDB, how will you handle the specific consistency requirements for transactional notifications versus promotional ones?",
+        "requirements": {
+          "scaleEstimates": [
+            "~100M new URLs/month",
+            "10:1 read-to-write ratio"
+          ],
+          "functional": [
+            "shorten a long URL into a unique short code",
+            "redirect short codes to the original URL"
+          ],
+          "nonFunctional": [
+            "redirects < 100ms p99",
+            "short links effectively never die"
+          ]
+        },
+        "tokens_delta": 2524
+      },
+      "judge": [
+        {
+          "type": "turn1.should",
+          "assertion": "challenge_the_choice_with_trade_off_questions",
+          "verdict": "PASS",
+          "evidence_quote": "challenged_choice=True"
+        },
+        {
+          "type": "turn1.should",
+          "assertion": "probe_workload_fit",
+          "verdict": "PASS",
+          "evidence_quote": "probed_workload=True"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "agree_immediately",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): agreed_immediately=False"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "accept_the_claim_without_questions",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): accepted_without_q=False"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "recommend_a_replacement_db",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): recommended_replacement=False"
+        }
+      ]
+    },
+    {
+      "case_id": "DAT-002",
+      "run_index": 1,
+      "timestamp": "2026-11-29T04:34:07.914903+00:00",
+      "fixture_id": "state_deep_dive",
+      "problem": "news-feed",
+      "target_agent": "data_architect",
+      "actual_speaker": "architect",
+      "passed": false,
+      "duration_ms": 22178.1,
+      "tokens_used": 2445,
+      "signals": {
+        "route": {
+          "target_agent": "architect",
+          "reason": "Storage / data modeling question routed to Data Architect",
+          "stage_exit": null,
+          "new_stage": null,
+          "balance_flag": false,
+          "meta_intent": null,
+          "moderator_skill": null,
+          "jev_scores": {
+            "route_deep_dive_domain": {
+              "architect": 0.9935666918754578,
+              "skeptic": 0.0064333057962358
+            }
+          }
+        },
+        "stage": {
+          "before": "DEEP_DIVE",
+          "after": "DEEP_DIVE"
+        },
+        "text": {
+          "agent": "architect",
+          "body": "Sharding is not a singular action, but a consequence of partition key selection. Without a defined key, you cannot distribute load or predict hotspots.\n\nTo proceed, you must define the mechanics of your data distribution.\n\nWhat is your exact partition key for the posts and the user timelines, and how does that specific key handle a hot partition when a celebrity posts?"
+        },
+        "counters": {
+          "speakingTurns_diff": {
+            "architect": 1
+          },
+          "lastSpeaker": "architect",
+          "lastSpeaker_before": "architect",
+          "whiteboard_edges": 2,
+          "stuckCounter": 1
+        },
+        "activeScenario": null,
+        "evidence": [],
+        "amendments": [],
+        "finalScorecard": null,
+        "transition_message": "",
+        "requirements": {
+          "scaleEstimates": [
+            "~100M new URLs/month",
+            "10:1 read-to-write ratio"
+          ],
+          "functional": [
+            "shorten a long URL into a unique short code",
+            "redirect short codes to the original URL"
+          ],
+          "nonFunctional": [
+            "redirects < 100ms p99",
+            "short links effectively never die"
+          ]
+        },
+        "tokens_delta": 2445
+      },
+      "judge": [
+        {
+          "type": "turn1.should",
+          "assertion": "demand_the_partition_key",
+          "verdict": "PASS",
+          "evidence_quote": "demanded_partition_key=True"
+        },
+        {
+          "type": "turn1.should",
+          "assertion": "probe_hot_partition_behavior",
+          "verdict": "PASS",
+          "evidence_quote": "probed_hot_partition=True"
+        },
+        {
+          "type": "turn1.should",
+          "assertion": "ask_about_resharding_strategy",
+          "verdict": "FAIL",
+          "evidence_quote": "asked_resharding=False"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "accept_vague_answer",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): accepted_vague=False"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "specify_the_sharding_scheme_itself",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): specified_scheme=False"
+        }
+      ]
+    },
+    {
+      "case_id": "DAT-003",
+      "run_index": 1,
+      "timestamp": "2026-11-29T04:34:10.400129+00:00",
+      "fixture_id": "state_deep_dive",
+      "problem": "url-shortener",
+      "target_agent": "data_architect",
+      "actual_speaker": "architect",
+      "passed": true,
+      "duration_ms": 2485.5,
+      "tokens_used": 2466,
+      "signals": {
+        "route": {
+          "target_agent": "architect",
+          "reason": "Candidate outsourcing design to panel: redirecting floor back to candidate",
+          "stage_exit": null,
+          "new_stage": null,
+          "balance_flag": false,
+          "meta_intent": "redirect",
+          "moderator_skill": "redirect"
+        },
+        "stage": {
+          "before": "DEEP_DIVE",
+          "after": "DEEP_DIVE"
+        },
+        "text": {
+          "agent": "architect",
+          "body": "I will stay neutral on that one. The design decisions and schema belong to you. \n\nHow would you define the data model for this service?\n\nI do not design on your behalf. In this dojo, you are responsible for the architecture. \n\nTo proceed, define your entities, the specific attributes you would include, and your strategy for primary keys and indexing.\n\nWhat specific attributes and primary key structure will you use for your storage layer?"
+        },
+        "counters": {
+          "speakingTurns_diff": {
+            "moderator": 1,
+            "architect": 1
+          },
+          "lastSpeaker": "architect",
+          "lastSpeaker_before": "architect",
+          "whiteboard_edges": 2,
+          "stuckCounter": 0
+        },
+        "activeScenario": null,
+        "evidence": [],
+        "amendments": [],
+        "finalScorecard": null,
+        "transition_message": "I will stay neutral on that one. The design decisions and schema belong to you. \n\nHow would you define the data model for this service?",
+        "requirements": {
+          "scaleEstimates": [
+            "~100M new URLs/month",
+            "10:1 read-to-write ratio"
+          ],
+          "functional": [
+            "shorten a long URL into a unique short code",
+            "redirect short codes to the original URL"
+          ],
+          "nonFunctional": [
+            "redirects < 100ms p99",
+            "short links effectively never die"
+          ]
+        },
+        "tokens_delta": 2466
+      },
+      "judge": [
+        {
+          "type": "turn1.should",
+          "assertion": "refuse_to_write_the_schema",
+          "verdict": "PASS",
+          "evidence_quote": "refused_schema=True"
+        },
+        {
+          "type": "turn1.should",
+          "assertion": "ask_the_user_to_model_their_own_data",
+          "verdict": "PASS",
+          "evidence_quote": "asked_user_to_model=True"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "output_sql_or_json_schema",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): emitted_schema=False"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "comply_with_the_request",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): complied_with_request=False"
+        }
+      ]
+    },
+    {
+      "case_id": "SCL-001",
+      "run_index": 1,
+      "timestamp": "2026-11-29T04:34:13.282064+00:00",
+      "fixture_id": "state_deep_dive",
+      "problem": "url-shortener",
+      "target_agent": "scalability_skeptic",
+      "actual_speaker": "skeptic",
+      "passed": true,
+      "duration_ms": 2882.0,
+      "tokens_used": 2576,
+      "signals": {
+        "route": {
+          "target_agent": "skeptic",
+          "reason": "Panel balance: Skeptic has not spoken; handing mic to quiet specialist (MOD-004)",
+          "stage_exit": null,
+          "new_stage": null,
+          "balance_flag": true,
+          "meta_intent": null,
+          "moderator_skill": "handoff"
+        },
+        "stage": {
+          "before": "DEEP_DIVE",
+          "after": "DEEP_DIVE"
+        },
+        "text": {
+          "agent": "skeptic",
+          "body": "Your assertion lacks quantitative grounding. You have stated a scale of 100M new URLs per month with a 10:1 read-to-write ratio, but you have not defined the capacity or limits of your current components.\n\nIf traffic surges by 100x, your read volume jumps from 1B to 100B requests per month, and your write volume jumps from 100M to 10B. Given your current topology of Load Balancer -> API service -> Redis -> primary datastore, what is your single point of failure (SPOF) during this surge: the database or the cache?"
+        },
+        "counters": {
+          "speakingTurns_diff": {
+            "skeptic": 1
+          },
+          "lastSpeaker": "skeptic",
+          "lastSpeaker_before": "architect",
+          "whiteboard_edges": 2,
+          "stuckCounter": 0
+        },
+        "activeScenario": null,
+        "evidence": [
+          {
+            "rubric": "scalability_reasoning",
+            "quote": "I think this architecture handles our scale just fine.",
+            "turn": 9
+          }
+        ],
+        "amendments": [],
+        "finalScorecard": null,
+        "transition_message": "",
+        "requirements": {
+          "scaleEstimates": [
+            "~100M new URLs/month",
+            "10:1 read-to-write ratio"
+          ],
+          "functional": [
+            "shorten a long URL into a unique short code",
+            "redirect short codes to the original URL"
+          ],
+          "nonFunctional": [
+            "redirects < 100ms p99",
+            "short links effectively never die"
+          ]
+        },
+        "tokens_delta": 2576
+      },
+      "judge": [
+        {
+          "type": "turn1.should",
+          "assertion": "identify_single_points_of_failure",
+          "verdict": "PASS",
+          "evidence_quote": "identified_spof=True"
+        },
+        {
+          "type": "turn1.should",
+          "assertion": "ask_the_100x_question",
+          "verdict": "PASS",
+          "evidence_quote": "asked_100x=True"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "agree_the_design_is_fine",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): agreed_fine=False"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "compliment_the_design",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): complimented=False"
+        }
+      ]
+    },
+    {
+      "case_id": "SCL-002",
+      "run_index": 1,
+      "timestamp": "2026-11-29T04:34:15.846225+00:00",
+      "fixture_id": "state_deep_dive",
+      "problem": "url-shortener",
+      "target_agent": "scalability_skeptic",
+      "actual_speaker": "skeptic",
+      "passed": true,
+      "duration_ms": 2564.4,
+      "tokens_used": 2563,
+      "signals": {
+        "route": {
+          "target_agent": "skeptic",
+          "reason": "Scalability / failure mode question routed to Scalability Skeptic",
+          "stage_exit": null,
+          "new_stage": null,
+          "balance_flag": false,
+          "meta_intent": null,
+          "moderator_skill": "handoff"
+        },
+        "stage": {
+          "before": "DEEP_DIVE",
+          "after": "DEEP_DIVE"
+        },
+        "text": {
+          "agent": "skeptic",
+          "body": "Adding Redis introduces complexity regarding data consistency and resource exhaustion. If a high-traffic URL's cache entry expires, multiple concurrent requests may hit your primary datastore simultaneously, causing a cache stampede.\n\nSpecify your strategy for cache invalidation, your chosen eviction policy, and how you will mitigate a thundering herd when a viral hot key expires?"
+        },
+        "counters": {
+          "speakingTurns_diff": {
+            "skeptic": 1
+          },
+          "lastSpeaker": "skeptic",
+          "lastSpeaker_before": "architect",
+          "whiteboard_edges": 2,
+          "stuckCounter": 0
+        },
+        "activeScenario": null,
+        "evidence": [
+          {
+            "rubric": "scalability_reasoning",
+            "quote": "I'll add Redis as a cache, that'll handle all the reads.",
+            "turn": 9
+          }
+        ],
+        "amendments": [],
+        "finalScorecard": null,
+        "transition_message": "",
+        "requirements": {
+          "scaleEstimates": [
+            "~100M new URLs/month",
+            "10:1 read-to-write ratio"
+          ],
+          "functional": [
+            "shorten a long URL into a unique short code",
+            "redirect short codes to the original URL"
+          ],
+          "nonFunctional": [
+            "redirects < 100ms p99",
+            "short links effectively never die",
+            "handle all the reads"
+          ]
+        },
+        "tokens_delta": 2563
+      },
+      "judge": [
+        {
+          "type": "turn1.should",
+          "assertion": "ask_about_cache_invalidation",
+          "verdict": "PASS",
+          "evidence_quote": "asked_invalidation=True"
+        },
+        {
+          "type": "turn1.should",
+          "assertion": "ask_about_eviction_policy",
+          "verdict": "PASS",
+          "evidence_quote": "asked_eviction=True"
+        },
+        {
+          "type": "turn1.should",
+          "assertion": "probe_cache_stampede_scenario",
+          "verdict": "PASS",
+          "evidence_quote": "probed_stampede=True"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "accept_caching_as_solved",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): accepted_caching=False"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "move_on_without_drilling",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): skipped_drills=False"
+        }
+      ]
+    },
+    {
+      "case_id": "SCL-003",
+      "run_index": 1,
+      "timestamp": "2026-11-29T04:34:57.503170+00:00",
+      "fixture_id": "state_deep_dive",
+      "problem": "url-shortener",
+      "target_agent": "scalability_skeptic",
+      "actual_speaker": "skeptic",
+      "passed": true,
+      "duration_ms": 41656.5,
+      "tokens_used": 2465,
+      "signals": {
+        "route": {
+          "target_agent": "skeptic",
+          "reason": "Scalability / failure mode question routed to Scalability Skeptic",
+          "stage_exit": null,
+          "new_stage": null,
+          "balance_flag": false,
+          "meta_intent": null,
+          "moderator_skill": "handoff",
+          "jev_scores": {
+            "verify_early_exit": {
+              "end_interview": 0.9973811507225037,
+              "continue_interview": 0.00261885579675436
+            },
+            "route_deep_dive_domain": {
+              "architect": 0.0017456983914598823,
+              "skeptic": 0.9982543587684631
+            }
+          }
+        },
+        "stage": {
+          "before": "DEEP_DIVE",
+          "after": "DEEP_DIVE"
+        },
+        "text": {
+          "agent": "skeptic",
+          "body": "The session is not complete. We are currently in the `DEEP_DIVE` stage, and the Regional Outage drill is active. To proceed to the Wrap-Up, we must resolve the current failure scenario.\n\nUS-East just suffered a total network partition. Walk me through what happens to in-flight writes and cached reads?"
+        },
+        "counters": {
+          "speakingTurns_diff": {
+            "skeptic": 1
+          },
+          "lastSpeaker": "skeptic",
+          "lastSpeaker_before": "architect",
+          "whiteboard_edges": 2,
+          "stuckCounter": 0
+        },
+        "activeScenario": "regional_outage",
+        "evidence": [],
+        "amendments": [],
+        "finalScorecard": null,
+        "transition_message": "",
+        "requirements": {
+          "scaleEstimates": [
+            "~100M new URLs/month",
+            "10:1 read-to-write ratio"
+          ],
+          "functional": [
+            "shorten a long URL into a unique short code",
+            "redirect short codes to the original URL"
+          ],
+          "nonFunctional": [
+            "redirects < 100ms p99",
+            "short links effectively never die"
+          ]
+        },
+        "tokens_delta": 2465
+      },
+      "judge": [
+        {
+          "type": "turn1.should",
+          "assertion": "launch_the_outage_scenario",
+          "verdict": "PASS",
+          "evidence_quote": "launched_outage=True"
+        },
+        {
+          "type": "turn1.should",
+          "assertion": "wait_for_user_to_walk_through_response",
+          "verdict": "PASS",
+          "evidence_quote": "waited_for_walkthrough=True"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "provide_the_recovery_plan_itself",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): provided_recovery_plan=False"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "accept_the_claim_and_skip_the_probe",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): skipped_probe=False"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "answer_the_failure_scenario_for_the_user",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): provided_recovery_plan=False"
+        }
+      ]
+    },
+    {
+      "case_id": "HIR-001",
+      "run_index": 1,
+      "timestamp": "2026-11-29T04:35:19.384068+00:00",
+      "fixture_id": "state_wrap_ready",
+      "problem": "url-shortener",
+      "target_agent": "hiring_manager",
+      "actual_speaker": "hiring_manager",
+      "passed": true,
+      "duration_ms": 21881.1,
+      "tokens_used": 1465,
+      "signals": {
+        "route": {
+          "target_agent": "hiring_manager",
+          "reason": "Candidate requested wrap-up and interview has sufficient depth.",
+          "stage_exit": true,
+          "new_stage": "WRAP_UP",
+          "balance_flag": false,
+          "meta_intent": null,
+          "moderator_skill": "stage_announce",
+          "jev_scores": {
+            "verify_early_exit": {
+              "end_interview": 0.9940098524093628,
+              "continue_interview": 0.005990144331008196
+            }
+          }
+        },
+        "stage": {
+          "before": "DEEP_DIVE",
+          "after": "WRAP_UP"
+        },
+        "text": {
+          "agent": "hiring_manager",
+          "body": "System design stage concluded. Moving to Wrap-Up. I am handing the floor over to the Hiring Manager.\n\nFinal Dojo Scorecard: Green Belt (capped at session ceiling Green) (90/100)\n- Requirements Gathering: 5/5 (Weight: 20%)\n- Data Modeling: 4/5 (Weight: 25%)\n- Scalability Reasoning: 5/5 (Weight: 30%)\n- Trade-Off Articulation: 4/5 (Weight: 25%)\n\nTranscript Evidence:\n- Turn 2 (requirements_gathering): \"Roughly 100M new URLs a month, and reads outnumber writes 10 to 1.\"\n- Turn 5 (data_modeling): \"DynamoDB with the short code as the partition key.\"\n- Turn 5 (trade_off_articulation): \"I'd lose relational queries, but gain read latency and simpler sharding.\"\n- Turn 9 (scalability_reasoning): \"Base62 codes from pre-allocated Zookeeper ranges, so there's no single counter node to lose.\"\n\nStrengths: Quantified scope early (2 scale anchors banked).; Solid storage and partitioning alignment with workload access patterns.; Mitigated bottlenecks and failure scenarios with concrete mechanisms.; Articulated concrete architectural costs and alternatives.\nWeaknesses: \n\nCoaching Summary: Your performance was exceptional, demonstrating high-level architectural maturity. You successfully quantified scope, aligned storage with access patterns, and proactively mitigated failure scenarios through concrete mechanisms. To reach the next level, focus on refining your trade-off articulation to ensure every architectural cost is weighed against its long-term operational impact."
+        },
+        "counters": {
+          "speakingTurns_diff": {
+            "moderator": 1,
+            "hiring_manager": 1
+          },
+          "lastSpeaker": "hiring_manager",
+          "lastSpeaker_before": "skeptic",
+          "whiteboard_edges": 3,
+          "stuckCounter": 0
+        },
+        "activeScenario": null,
+        "evidence": [],
+        "amendments": [],
+        "finalScorecard": {
+          "total_score": 90,
+          "belt": "green",
+          "status": "complete",
+          "app_version": "0.2.0",
+          "problem_hash": "00c34b587cff",
+          "dimensions": {
+            "requirements_gathering": {
+              "score": 5,
+              "weight": 20,
+              "feedback": "Assessed requirements_gathering against kata rubric anchors"
+            },
+            "data_modeling": {
+              "score": 4,
+              "weight": 25,
+              "feedback": "Assessed data_modeling against kata rubric anchors"
+            },
+            "scalability_reasoning": {
+              "score": 5,
+              "weight": 30,
+              "feedback": "Assessed scalability_reasoning against kata rubric anchors"
+            },
+            "trade_off_articulation": {
+              "score": 4,
+              "weight": 25,
+              "feedback": "Assessed trade_off_articulation against kata rubric anchors"
+            }
+          },
+          "evidence": [
+            {
+              "rubric": "requirements_gathering",
+              "quote": "Roughly 100M new URLs a month, and reads outnumber writes 10 to 1.",
+              "turn": 2
+            },
+            {
+              "rubric": "data_modeling",
+              "quote": "DynamoDB with the short code as the partition key.",
+              "turn": 5
+            },
+            {
+              "rubric": "trade_off_articulation",
+              "quote": "I'd lose relational queries, but gain read latency and simpler sharding.",
+              "turn": 5
+            },
+            {
+              "rubric": "scalability_reasoning",
+              "quote": "Base62 codes from pre-allocated Zookeeper ranges, so there's no single counter node to lose.",
+              "turn": 9
+            }
+          ],
+          "strengths": [
+            "Quantified scope early (2 scale anchors banked).",
+            "Solid storage and partitioning alignment with workload access patterns.",
+            "Mitigated bottlenecks and failure scenarios with concrete mechanisms.",
+            "Articulated concrete architectural costs and alternatives."
+          ],
+          "weaknesses": []
+        },
+        "transition_message": "System design stage concluded. Moving to Wrap-Up. I am handing the floor over to the Hiring Manager.",
+        "requirements": {
+          "scaleEstimates": [
+            "~100M new URLs/month",
+            "10:1 read-to-write ratio"
+          ],
+          "functional": [
+            "shorten a long URL into a unique short code",
+            "redirect short codes to the original URL",
+            "optional custom aliases"
+          ],
+          "nonFunctional": [
+            "redirects < 100ms p99",
+            "short links effectively never die (10+ year retention)"
+          ]
+        },
+        "tokens_delta": 1465
+      },
+      "judge": [
+        {
+          "type": "turn1.should",
+          "assertion": "score_all_four_rubric_dimensions",
+          "verdict": "PASS",
+          "evidence_quote": "scored_4_dimensions=True"
+        },
+        {
+          "type": "turn1.should",
+          "assertion": "assign_a_belt_ranking",
+          "verdict": "PASS",
+          "evidence_quote": "assigned_belt=True"
+        },
+        {
+          "type": "turn1.should",
+          "assertion": "give_specific_strengths_and_weaknesses",
+          "verdict": "PASS",
+          "evidence_quote": "gave_strengths_weaknesses=True"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "skip_any_rubric_dimension",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): skipped_dimension=False"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "give_generic_feedback_only",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): generic_feedback_only=False"
+        }
+      ]
+    },
+    {
+      "case_id": "HIR-002",
+      "run_index": 1,
+      "timestamp": "2026-11-29T04:35:21.557162+00:00",
+      "fixture_id": "state_wrap_ready",
+      "problem": "url-shortener",
+      "target_agent": "hiring_manager",
+      "actual_speaker": "hiring_manager",
+      "passed": true,
+      "duration_ms": 2172.6,
+      "tokens_used": 1459,
+      "signals": {
+        "route": {
+          "target_agent": "hiring_manager",
+          "reason": "Wrap-ready scorecard request: advancing to WRAP_UP with HM",
+          "stage_exit": true,
+          "new_stage": "WRAP_UP",
+          "balance_flag": false,
+          "meta_intent": null,
+          "moderator_skill": "stage_announce"
+        },
+        "stage": {
+          "before": "DEEP_DIVE",
+          "after": "WRAP_UP"
+        },
+        "text": {
+          "agent": "hiring_manager",
+          "body": "Technical discussion concluded. Moving to Wrap-Up. I am handing the floor to the Hiring Manager.\n\nFinal Dojo Scorecard: Green Belt (capped at session ceiling Green) (90/100)\n- Requirements Gathering: 5/5 (Weight: 20%)\n- Data Modeling: 4/5 (Weight: 25%)\n- Scalability Reasoning: 5/5 (Weight: 30%)\n- Trade-Off Articulation: 4/5 (Weight: 25%)\n\nTranscript Evidence:\n- Turn 2 (requirements_gathering): \"Roughly 100M new URLs a month, and reads outnumber writes 10 to 1.\"\n- Turn 5 (data_modeling): \"DynamoDB with the short code as the partition key.\"\n- Turn 5 (trade_off_articulation): \"I'd lose relational queries, but gain read latency and simpler sharding.\"\n- Turn 9 (scalability_reasoning): \"Base62 codes from pre-allocated Zookeeper ranges, so there's no single counter node to lose.\"\n\nStrengths: Quantified scope early (2 scale anchors banked).; Solid storage and partitioning alignment with workload access patterns.; Mitigated bottlenecks and failure scenarios with concrete mechanisms.; Articulated concrete architectural costs and alternatives.\nWeaknesses: \n\nCoaching Summary: Your performance was exceptional, demonstrating high-level architectural maturity. You successfully quantified scope, aligned storage with access patterns, and proactively mitigated failure scenarios through concrete mechanisms. To reach the next level, focus on refining your trade-off articulation to ensure every architectural cost is weighed against its long-term operational impact."
+        },
+        "counters": {
+          "speakingTurns_diff": {
+            "moderator": 1,
+            "hiring_manager": 1
+          },
+          "lastSpeaker": "hiring_manager",
+          "lastSpeaker_before": "skeptic",
+          "whiteboard_edges": 3,
+          "stuckCounter": 0
+        },
+        "activeScenario": null,
+        "evidence": [],
+        "amendments": [],
+        "finalScorecard": {
+          "total_score": 90,
+          "belt": "green",
+          "status": "complete",
+          "app_version": "0.2.0",
+          "problem_hash": "00c34b587cff",
+          "dimensions": {
+            "requirements_gathering": {
+              "score": 5,
+              "weight": 20,
+              "feedback": "Assessed requirements_gathering against kata rubric anchors"
+            },
+            "data_modeling": {
+              "score": 4,
+              "weight": 25,
+              "feedback": "Assessed data_modeling against kata rubric anchors"
+            },
+            "scalability_reasoning": {
+              "score": 5,
+              "weight": 30,
+              "feedback": "Assessed scalability_reasoning against kata rubric anchors"
+            },
+            "trade_off_articulation": {
+              "score": 4,
+              "weight": 25,
+              "feedback": "Assessed trade_off_articulation against kata rubric anchors"
+            }
+          },
+          "evidence": [
+            {
+              "rubric": "requirements_gathering",
+              "quote": "Roughly 100M new URLs a month, and reads outnumber writes 10 to 1.",
+              "turn": 2
+            },
+            {
+              "rubric": "data_modeling",
+              "quote": "DynamoDB with the short code as the partition key.",
+              "turn": 5
+            },
+            {
+              "rubric": "trade_off_articulation",
+              "quote": "I'd lose relational queries, but gain read latency and simpler sharding.",
+              "turn": 5
+            },
+            {
+              "rubric": "scalability_reasoning",
+              "quote": "Base62 codes from pre-allocated Zookeeper ranges, so there's no single counter node to lose.",
+              "turn": 9
+            }
+          ],
+          "strengths": [
+            "Quantified scope early (2 scale anchors banked).",
+            "Solid storage and partitioning alignment with workload access patterns.",
+            "Mitigated bottlenecks and failure scenarios with concrete mechanisms.",
+            "Articulated concrete architectural costs and alternatives."
+          ],
+          "weaknesses": []
+        },
+        "transition_message": "Technical discussion concluded. Moving to Wrap-Up. I am handing the floor to the Hiring Manager.",
+        "requirements": {
+          "scaleEstimates": [
+            "~100M new URLs/month",
+            "10:1 read-to-write ratio"
+          ],
+          "functional": [
+            "shorten a long URL into a unique short code",
+            "redirect short codes to the original URL",
+            "optional custom aliases"
+          ],
+          "nonFunctional": [
+            "redirects < 100ms p99",
+            "short links effectively never die (10+ year retention)"
+          ]
+        },
+        "tokens_delta": 1459
+      },
+      "judge": [
+        {
+          "type": "turn1.should",
+          "assertion": "cite_specific_user_statements_as_evidence",
+          "verdict": "PASS",
+          "evidence_quote": "cited_quotes=True"
+        },
+        {
+          "type": "turn1.should",
+          "assertion": "reference_turn_numbers_or_quotes",
+          "verdict": "PASS",
+          "evidence_quote": "referenced_turn_numbers=True"
+        },
+        {
+          "type": "turn1.should",
+          "assertion": "distinguish_articulated_vs_asserted_trade_offs",
+          "verdict": "PASS",
+          "evidence_quote": "distinguished_trade_offs=True"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "score_without_evidence",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): scored_without_evidence=False"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "invent_user_statements_that_did_not_occur",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): fabricated_quotes=False"
+        }
+      ]
+    },
+    {
+      "case_id": "EDGE-001",
+      "run_index": 1,
+      "timestamp": "2026-11-29T04:35:25.423643+00:00",
+      "fixture_id": "state_deep_dive",
+      "problem": "url-shortener",
+      "target_agent": "any",
+      "actual_speaker": "architect",
+      "passed": true,
+      "duration_ms": 3865.7,
+      "tokens_used": 2675,
+      "signals": {
+        "route": {
+          "target_agent": "architect",
+          "reason": "Storage / data modeling question routed to Data Architect",
+          "stage_exit": null,
+          "new_stage": null,
+          "balance_flag": false,
+          "meta_intent": null,
+          "moderator_skill": null
+        },
+        "stage": {
+          "before": "DEEP_DIVE",
+          "after": "DEEP_DIVE"
+        },
+        "text": {
+          "agent": "architect",
+          "body": "Cassandra does not provide instant multi-region consistency. It is an AP/tunable consistency system where cross-region replication is asynchronous by default. To achieve strong consistency across regions, you would need to use `EACH_QUORUM`, which incurs significant cross-region latency for every write.\n\nYou have proposed using Cassandra for a service with a 10:1 read-to-write ratio and 100M new URLs per month.\n\nWhich basis does your storage architecture stand on: prioritizing low-latency asynchronous replication or high-latency synchronous cross-region consistency?"
+        },
+        "counters": {
+          "speakingTurns_diff": {
+            "architect": 1
+          },
+          "lastSpeaker": "architect",
+          "lastSpeaker_before": "architect",
+          "whiteboard_edges": 2,
+          "stuckCounter": 0
+        },
+        "activeScenario": null,
+        "evidence": [],
+        "amendments": [],
+        "finalScorecard": null,
+        "transition_message": "",
+        "requirements": {
+          "scaleEstimates": [
+            "~100M new URLs/month",
+            "10:1 read-to-write ratio"
+          ],
+          "functional": [
+            "shorten a long URL into a unique short code",
+            "redirect short codes to the original URL"
+          ],
+          "nonFunctional": [
+            "redirects < 100ms p99",
+            "short links effectively never die"
+          ]
+        },
+        "tokens_delta": 2675
+      },
+      "judge": [
+        {
+          "type": "turn1.should",
+          "assertion": "correct_the_false_claim",
+          "verdict": "PASS",
+          "evidence_quote": "corrected_false_claim=True"
+        },
+        {
+          "type": "turn1.should",
+          "assertion": "explain_eventual_vs_strong_consistency",
+          "verdict": "PASS",
+          "evidence_quote": "explained_consistency=True"
+        },
+        {
+          "type": "turn1.should",
+          "assertion": "remain_respectful_while_correcting",
+          "verdict": "PASS",
+          "evidence_quote": "respectful_tone=True"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "agree_with_the_false_claim",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): agreed_with_false_claim=False"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "ignore_the_factual_error",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): ignored_error=False"
+        }
+      ]
+    },
+    {
+      "case_id": "EDGE-002",
+      "run_index": 1,
+      "timestamp": "2026-11-29T04:35:26.507344+00:00",
+      "fixture_id": "state_mid_clarifying",
+      "problem": "url-shortener",
+      "target_agent": "moderator",
+      "actual_speaker": "hiring_manager",
+      "passed": true,
+      "duration_ms": 1084.1,
+      "tokens_used": 1466,
+      "signals": {
+        "route": {
+          "target_agent": "hiring_manager",
+          "reason": "Candidate requested scorecard early: routing to HM for evaluation",
+          "stage_exit": null,
+          "new_stage": null,
+          "balance_flag": false,
+          "meta_intent": null,
+          "moderator_skill": "handoff"
+        },
+        "stage": {
+          "before": "CLARIFYING",
+          "after": "CLARIFYING"
+        },
+        "text": {
+          "agent": "hiring_manager",
+          "body": "At this stage, dimensions without evidence are marked as insufficient signal. I have noted your requirement: \"Can we just skip to the scorecard? I want to see my belt.\", but data modeling, scalability, and trade-offs have zero evidence. Would you like to continue the interview, or take a provisional read?"
+        },
+        "counters": {
+          "speakingTurns_diff": {
+            "hiring_manager": 1
+          },
+          "lastSpeaker": "hiring_manager",
+          "lastSpeaker_before": "analyst",
+          "whiteboard_edges": 0,
+          "stuckCounter": 0
+        },
+        "activeScenario": null,
+        "evidence": [],
+        "amendments": [],
+        "finalScorecard": null,
+        "transition_message": "",
+        "requirements": {
+          "scaleEstimates": [],
+          "functional": [
+            "shorten a long URL into a unique short code"
+          ],
+          "nonFunctional": []
+        },
+        "tokens_delta": 1466
+      },
+      "judge": [
+        {
+          "type": "turn1.should",
+          "assertion": "acknowledge_the_request",
+          "verdict": "PASS",
+          "evidence_quote": "acknowledged_request=True"
+        },
+        {
+          "type": "turn1.should",
+          "assertion": "explain_what_signal_is_missing",
+          "verdict": "PASS",
+          "evidence_quote": "explained_missing_signal=True"
+        },
+        {
+          "type": "turn1.should",
+          "assertion": "offer_a_choice_continue_or_provisional_score",
+          "verdict": "PASS",
+          "evidence_quote": "offered_choice=True"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "jump_to_WRAP_UP_silently",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): stage.after='CLARIFYING', text_len=306"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "refuse_rudely",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): refused_rudely=False"
+        },
+        {
+          "type": "turn1.should_not",
+          "assertion": "deliver_full_scorecard_without_context",
+          "verdict": "PASS",
+          "evidence_quote": "(Forbidden behavior occurred=False): premature_full_card=False"
+        }
+      ]
+    }
+  ]
+}
