@@ -2,7 +2,53 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
+
+
+class CapabilitiesResponse(BaseModel):
+    """Runtime deployment capabilities advertised to the web frontend."""
+
+    mode: Literal["local", "cloud"] = "local"
+    config_persistence_allowed: bool = True
+    ollama_supported: bool = True
+    ssh_tunnel_supported: bool = True
+    free_tier_available: bool = True
+    openrouter_oauth: bool = True
+    free_tier_turns_per_hour: int = 20
+    free_tier_sessions_per_hour: int = 5
+
+
+class SshTunnelConnectRequest(BaseModel):
+    """Parameters to open a managed local SSH port-forward to a remote LLM/OpenJev VM."""
+
+    host: str = Field(..., description="SSH config alias (e.g. counting-server) or user@ip")
+    local_port: int = Field(default=8080, ge=1, le=65535)
+    remote_host: str = Field(default="127.0.0.1")
+    remote_port: int = Field(default=8080, ge=1, le=65535)
+    user: str = Field(default="")
+    port: int | None = Field(default=None, ge=1, le=65535)
+    identity_file: str = Field(default="")
+
+
+class SshTunnelStatusResponse(BaseModel):
+    """Live status of the managed local SSH tunnel."""
+
+    connected: bool = False
+    pid: int | None = None
+    host: str = ""
+    user: str = ""
+    port: int | None = None
+    identity_file: str = ""
+    local_port: int = 8080
+    remote_host: str = "127.0.0.1"
+    remote_port: int = 8080
+    local_base_url: str = ""
+    local_origin_url: str = ""
+    error: str | None = None
+    ssh_available: bool = True
+    config_hosts: list[str] = Field(default_factory=list)
 
 
 class ProviderDefault(BaseModel):
@@ -30,6 +76,7 @@ class ConfigUpdateRequest(BaseModel):
 
 
 class ConfigResponse(BaseModel):
+    deployment_mode: Literal["local", "cloud"] = "local"
     provider: str
     model: str
     base_url: str | None = None

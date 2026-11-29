@@ -13,14 +13,20 @@ from designdojo.config import (
     get_user_config_path,
     save_user_config,
 )
+from designdojo.core.sanitizer import redact_secrets
+from designdojo.core.ssh_tunnel import SshTunnelConfig, ssh_tunnel_manager
+from designdojo.core.url_guard import is_private_or_local_url, validate_outbound_url
 from designdojo.llm.openjev_client import OpenJevClient, openjev_client
 from designdojo.schemas.config import (
+    CapabilitiesResponse,
     ConfigResponse,
     ConfigUpdateRequest,
     ConfigUpdateResponse,
     JevHealthCheckRequest,
     JevHealthCheckResponse,
     ProviderDefault,
+    SshTunnelConnectRequest,
+    SshTunnelStatusResponse,
 )
 
 
@@ -50,6 +56,12 @@ class ConfigService:
         if resolved == "mock":
             return False, ""
         key = self.settings.get_provider_api_key(resolved)
+        if not key and self.settings.deployment_mode != "cloud":
+            base_url = self.settings.get_provider_base_url(resolved)
+            if is_private_or_local_url(
+                base_url, trusted_hosts=self.settings.trusted_private_hosts_set
+            ):
+                return True, "local / VPN (no key required)"
         return bool(key), _mask_key(key)
 
     def _jev_status(self) -> tuple[bool, str, bool, str]:
@@ -58,40 +70,70 @@ class ConfigService:
         jev_key = (self.settings.jev_api_key or "").strip()
         return enabled, mode, bool(jev_key), _mask_key(jev_key)
 
+    def get_capabilities(self) -> CapabilitiesResponse:
+        """Advertises deployment mode, BYOK persistence rules, and free-tier quotas to the UI."""
+        is_cloud = self.settings.deployment_mode == "cloud"
+        has_key, _ = self._active_key_status()
+        free_tier_available = bool(has_key or self.settings.resolve_provider() == "mock")
+        return CapabilitiesResponse(
+            mode=self.settings.deployment_mode,
+            config_persistence_allowed=not is_cloud,
+            ollama_supported=not is_cloud,
+            ssh_tunnel_supported=not is_cloud,
+            free_tier_available=free_tier_available,
+            openrouter_oauth=bool(self.settings.openrouter_oauth_enabled),
+            free_tier_turns_per_hour=self.settings.free_tier_turns_per_hour,
+            free_tier_sessions_per_hour=self.settings.free_tier_sessions_per_hour,
+        )
+
     def get_config_status(self) -> ConfigResponse:
         """Returns the currently active LLM provider, OpenJev status, and defaults."""
+        is_cloud = self.settings.deployment_mode == "cloud"
         has_key, masked = self._active_key_status()
         jev_enabled, jev_mode, jev_has_key, jev_masked_key = self._jev_status()
         defaults = {
             name: ProviderDefault(**vals)
             for name, vals in PROVIDER_DEFAULTS.items()
-            if name != "mock"
+            if name != "mock" and (not is_cloud or name != "ollama")
         }
 
+        resolved_provider = self.settings.resolve_provider()
+        public_base_url = (
+            PROVIDER_DEFAULTS.get(resolved_provider, {}).get("base_url", "")
+            if is_cloud
+            else self.settings.get_provider_base_url()
+        )
+
         return ConfigResponse(
-            provider=self.settings.llm_provider,
+            deployment_mode=self.settings.deployment_mode,
+            provider=resolved_provider if is_cloud else self.settings.llm_provider,
             model=self.settings.get_provider_model(),
-            base_url=self.settings.get_provider_base_url(),
+            base_url=public_base_url,
             has_key=has_key,
-            masked_key=masked,
+            masked_key="" if is_cloud else masked,
             provider_defaults=defaults,
             jev_enabled=jev_enabled,
             jev_mode=jev_mode,
             jev_strategy=(self.settings.jev_strategy or "selective").strip().lower(),
-            jev_base_url=self.settings.jev_base_url,
+            jev_base_url="" if is_cloud else self.settings.jev_base_url,
             jev_has_key=jev_has_key,
-            jev_masked_key=jev_masked_key,
+            jev_masked_key="" if is_cloud else jev_masked_key,
         )
 
     def update_config(self, payload: ConfigUpdateRequest) -> ConfigUpdateResponse:
         """Updates in-memory LLM & OpenJev settings and persists to disk.
 
-        Enforces strict credentials when OpenJev is enabled: if `jev_enabled=True`
-        (or `jev_mode` is `active`/`shadow`), a valid `http(s)://` endpoint URL and
-        an API key/token (either newly supplied or already stored) are required.
-        When `jev_enabled=False`, OpenJev is cleanly disabled (`off`) and decisions
-        fall back to the configured LLM.
+        Disabled in `DEPLOYMENT_MODE=cloud` (HTTP 403) so public users cannot
+        mutate shared server state or exfiltrate server keys.
         """
+        if self.settings.deployment_mode == "cloud":
+            raise HTTPException(
+                status_code=403,
+                detail=(
+                    "Server-side config persistence is disabled in cloud mode. "
+                    "Store your key in browser sessionStorage and send per-request BYOK headers."
+                ),
+            )
         wants_jev_on = payload.jev_enabled is True or (
             payload.jev_enabled is None
             and (payload.jev_mode or "").strip().lower() in ("active", "shadow")
@@ -158,14 +200,31 @@ class ConfigService:
             jev_has_key=jev_has_key,
         )
 
-    def check_jev_health(self, payload: JevHealthCheckRequest) -> JevHealthCheckResponse:
-        """Probes an OpenJev endpoint's `/health` route with supplied or stored credentials."""
+    def _resolve_jev_probe_target(self, payload: JevHealthCheckRequest) -> tuple[str, str]:
+        """Resolves and anti-SSRF-validates an OpenJev health probe target."""
+        is_cloud = self.settings.deployment_mode == "cloud"
+        if is_cloud:
+            raw_url = (payload.jev_base_url or "").strip()
+            eff_key = (payload.jev_api_key or "").strip()
+            if not raw_url:
+                raise HTTPException(
+                    status_code=422,
+                    detail="An https:// OpenJev Endpoint URL is required in cloud mode.",
+                )
+            eff_url = validate_outbound_url(raw_url, deployment_mode="cloud", kind="jev")
+            return eff_url, eff_key
+
         eff_url = (payload.jev_base_url or self.settings.jev_base_url or "").strip()
         eff_key = (
             payload.jev_api_key
             if payload.jev_api_key is not None and payload.jev_api_key.strip()
             else self.settings.jev_api_key
         ).strip()
+        return eff_url, eff_key
+
+    def check_jev_health(self, payload: JevHealthCheckRequest) -> JevHealthCheckResponse:
+        """Probes an OpenJev endpoint's `/health` route with supplied or stored credentials."""
+        eff_url, eff_key = self._resolve_jev_probe_target(payload)
         if not _is_valid_http_url(eff_url):
             return JevHealthCheckResponse(
                 ok=False,
@@ -191,17 +250,12 @@ class ConfigService:
             return JevHealthCheckResponse(
                 ok=False,
                 status="unreachable",
-                error=str(exc),
+                error=redact_secrets(exc),
             )
 
     async def acheck_jev_health(self, payload: JevHealthCheckRequest) -> JevHealthCheckResponse:
         """Asynchronously probes an OpenJev `/health` endpoint without blocking the event loop."""
-        eff_url = (payload.jev_base_url or self.settings.jev_base_url or "").strip()
-        eff_key = (
-            payload.jev_api_key
-            if payload.jev_api_key is not None and payload.jev_api_key.strip()
-            else self.settings.jev_api_key
-        ).strip()
+        eff_url, eff_key = self._resolve_jev_probe_target(payload)
         if not _is_valid_http_url(eff_url):
             return JevHealthCheckResponse(
                 ok=False,
@@ -227,5 +281,36 @@ class ConfigService:
             return JevHealthCheckResponse(
                 ok=False,
                 status="unreachable",
-                error=str(exc),
+                error=redact_secrets(exc),
             )
+
+    def _require_local_ssh_mode(self) -> None:
+        if self.settings.deployment_mode == "cloud":
+            raise HTTPException(
+                status_code=403,
+                detail="Managed SSH tunnels are available only in local / VPN deployment mode.",
+            )
+
+    def get_ssh_tunnel_status(self) -> SshTunnelStatusResponse:
+        """Returns live managed SSH tunnel state and `~/.ssh/config` host aliases."""
+        self._require_local_ssh_mode()
+        return SshTunnelStatusResponse(**ssh_tunnel_manager.status())
+
+    def connect_ssh_tunnel(self, payload: SshTunnelConnectRequest) -> SshTunnelStatusResponse:
+        """Opens a managed local SSH port-forward to a remote LLM or OpenJev VM."""
+        self._require_local_ssh_mode()
+        cfg = SshTunnelConfig(
+            host=payload.host,
+            local_port=payload.local_port,
+            remote_host=payload.remote_host,
+            remote_port=payload.remote_port,
+            user=payload.user,
+            port=payload.port,
+            identity_file=payload.identity_file,
+        )
+        return SshTunnelStatusResponse(**ssh_tunnel_manager.connect(cfg))
+
+    def disconnect_ssh_tunnel(self) -> SshTunnelStatusResponse:
+        """Closes the managed local SSH tunnel if active."""
+        self._require_local_ssh_mode()
+        return SshTunnelStatusResponse(**ssh_tunnel_manager.disconnect())

@@ -6,6 +6,7 @@ and serves static web UI assets.
 
 from __future__ import annotations
 
+import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -15,19 +16,42 @@ from fastapi.staticfiles import StaticFiles
 
 from designdojo.api.router import api_router
 from designdojo.config import Settings, settings
+from designdojo.core.ssh_tunnel import SshTunnelConfig, ssh_tunnel_manager
 from designdojo.graph.checkpointer import checkpointer
 from designdojo.llm.http_pool import shutdown_http_pools, startup_http_pools
 from designdojo.services.interview_service import InterviewService
 
+logger = logging.getLogger("designdojo.main")
+
 
 @asynccontextmanager
 async def lifespan(application: FastAPI):
-    """Manages shared HTTP connection pools and app-scoped service singletons."""
+    """Manages shared HTTP pools, optional local SSH tunnel, and app-scoped singletons."""
     await startup_http_pools()
     application.state.interview_service = InterviewService(checkpointer=checkpointer)
+    if (
+        settings.deployment_mode == "local"
+        and settings.ssh_tunnel_enabled
+        and settings.ssh_tunnel_host.strip()
+    ):
+        try:
+            ssh_tunnel_manager.connect(
+                SshTunnelConfig(
+                    host=settings.ssh_tunnel_host,
+                    local_port=settings.ssh_tunnel_local_port,
+                    remote_host=settings.ssh_tunnel_remote_host,
+                    remote_port=settings.ssh_tunnel_remote_port,
+                    user=settings.ssh_tunnel_user,
+                    port=settings.ssh_tunnel_port,
+                    identity_file=settings.ssh_tunnel_identity_file,
+                )
+            )
+        except Exception as exc:
+            logger.warning("Startup SSH tunnel failed (continuing without tunnel): %s", exc)
     try:
         yield
     finally:
+        ssh_tunnel_manager.disconnect()
         await shutdown_http_pools()
 
 
@@ -43,11 +67,13 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
     )
     application.state.interview_service = InterviewService(checkpointer=checkpointer)
 
-    # CORS configuration allowing frontend origin
+    # CORS configuration (never pair wildcard '*' with allow_credentials=True per Fetch/CORS spec)
+    cors_origins = cfg.cors_origins_list or ["*"]
+    is_wildcard_cors = cors_origins == ["*"]
     application.add_middleware(
         CORSMiddleware,
-        allow_origins=cfg.cors_origins_list or ["*"],
-        allow_credentials=True,
+        allow_origins=cors_origins,
+        allow_credentials=not is_wildcard_cors,
         allow_methods=["*"],
         allow_headers=["*"],
     )
