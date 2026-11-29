@@ -8,7 +8,12 @@ from pathlib import Path
 from typing import Any
 
 from designdojo.config import settings
-from designdojo.core.sanitizer import sanitize_str, sanitize_unicode
+from designdojo.core.sanitizer import (
+    redact_secrets,
+    redact_secrets_in_obj,
+    sanitize_str,
+    sanitize_unicode,
+)
 from designdojo.observability.models import Trace
 
 logger = logging.getLogger("designdojo.observability")
@@ -119,9 +124,9 @@ class LocalTraceStore:
                     trace.total_tokens,
                     trace.prompt_tokens,
                     trace.completion_tokens,
-                    sanitize_str(trace.user_message),
-                    sanitize_str(preview),
-                    sanitize_str(trace_json),
+                    redact_secrets(trace.user_message),
+                    redact_secrets(preview),
+                    redact_secrets(trace_json),
                 ),
             )
             conn.commit()
@@ -133,9 +138,9 @@ class LocalTraceStore:
     def save_trace(self, trace: Trace) -> None:
         """Persists a complete execution trace into SQLite."""
         try:
-            clean_dump = sanitize_unicode(trace.model_dump())
+            clean_dump = redact_secrets_in_obj(sanitize_unicode(trace.model_dump()))
             trace_json = json.dumps(clean_dump)
-            preview = sanitize_str(
+            preview = redact_secrets(
                 trace.response_preview or (trace.user_message[:100] if trace.user_message else "")
             )
 

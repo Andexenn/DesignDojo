@@ -2,9 +2,16 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 
-from designdojo.core.dependencies import get_interview_service
+from designdojo.config import Settings
+from designdojo.core.credentials import RequestCredentials
+from designdojo.core.dependencies import (
+    get_interview_service,
+    get_request_credentials,
+    get_settings,
+)
+from designdojo.core.rate_limiter import extract_client_ip, free_tier_rate_limiter
 from designdojo.models.state import (
     StartInterviewRequest,
     StartInterviewResponse,
@@ -20,19 +27,37 @@ router = APIRouter(prefix="/interview", tags=["Interview"])
 @router.post("/start", response_model=StartInterviewResponse)
 async def start_interview(
     payload: StartInterviewRequest,
+    request: Request,
     service: InterviewService = Depends(get_interview_service),
+    cfg_settings: Settings = Depends(get_settings),
+    credentials: RequestCredentials | None = Depends(get_request_credentials),
 ) -> StartInterviewResponse:
     """Initializes a new interview session and checkpoints the opening state."""
+    if cfg_settings.deployment_mode == "cloud" and not (credentials and credentials.use_byok):
+        free_tier_rate_limiter.check_and_record(
+            bucket="sessions",
+            client_ip=extract_client_ip(request),
+            limit_per_hour=cfg_settings.free_tier_sessions_per_hour,
+        )
     return await service.astart_interview(payload.problem, target_belt=payload.target_belt)
 
 
 @router.post("/turn", response_model=TurnResponse)
 async def submit_turn(
     payload: TurnRequest,
+    request: Request,
     service: InterviewService = Depends(get_interview_service),
+    cfg_settings: Settings = Depends(get_settings),
+    credentials: RequestCredentials | None = Depends(get_request_credentials),
 ) -> TurnResponse:
-    """Processes a user turn off the event loop and saves the new checkpoint."""
-    return await service.asubmit_turn(payload)
+    """Processes a user turn off the event loop with request-scoped BYOK credentials."""
+    if cfg_settings.deployment_mode == "cloud" and not (credentials and credentials.use_byok):
+        free_tier_rate_limiter.check_and_record(
+            bucket="turns",
+            client_ip=extract_client_ip(request),
+            limit_per_hour=cfg_settings.free_tier_turns_per_hour,
+        )
+    return await service.asubmit_turn(payload, credentials=credentials)
 
 
 @router.get("/{session_id}", response_model=InterviewSessionResponse)

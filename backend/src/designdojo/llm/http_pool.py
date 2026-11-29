@@ -25,7 +25,8 @@ def get_sync_http_client() -> httpx.Client:
     if _sync_client is None or _sync_client.is_closed:
         with _sync_lock:
             if _sync_client is None or _sync_client.is_closed:
-                _sync_client = httpx.Client(limits=_POOL_LIMITS)
+                # follow_redirects=False blocks 302-redirect SSRF pivots
+                _sync_client = httpx.Client(limits=_POOL_LIMITS, follow_redirects=False)
     return _sync_client
 
 
@@ -38,7 +39,7 @@ def get_async_http_client() -> httpx.AsyncClient:
         loop_id = None
 
     if _async_client is None or _async_client.is_closed or _async_loop_id != loop_id:
-        _async_client = httpx.AsyncClient(limits=_POOL_LIMITS)
+        _async_client = httpx.AsyncClient(limits=_POOL_LIMITS, follow_redirects=False)
         _async_loop_id = loop_id
     return _async_client
 

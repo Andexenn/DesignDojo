@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Any
 
-from designdojo.core.sanitizer import sanitize_str
+from designdojo.core.sanitizer import redact_secrets, redact_secrets_in_obj
 from designdojo.observability.models import Span, SpanEvent, Trace
 from designdojo.observability.store import trace_store
 
@@ -19,17 +19,19 @@ class ActiveSpan:
         self._start_perf = time.perf_counter()
 
     def set_attribute(self, key: str, value: Any) -> None:
-        self.span.attributes[key] = value
+        self.span.attributes[key] = redact_secrets_in_obj(value)
 
     def set_attributes(self, **kwargs: Any) -> None:
         for k, v in kwargs.items():
-            self.span.attributes[k] = v
+            self.span.attributes[k] = redact_secrets_in_obj(v)
 
     def add_event(self, name: str, attributes: dict[str, Any] | None = None) -> None:
-        self.span.events.append(SpanEvent(name=name, attributes=attributes or {}))
+        self.span.events.append(
+            SpanEvent(name=name, attributes=redact_secrets_in_obj(attributes or {}))
+        )
 
     def record_error(self, err: str | Exception) -> None:
-        clean_err = sanitize_str(err)
+        clean_err = redact_secrets(err)
         self.span.status = "ERROR"
         self.span.error_message = clean_err
         self.add_event("exception", {"error": clean_err})
@@ -62,7 +64,7 @@ class ActiveTrace:
         try:
             yield active
         except Exception as exc:
-            clean_exc = sanitize_str(exc)
+            clean_exc = redact_secrets(exc)
             active.record_error(clean_exc)
             self.trace.status = "ERROR"
             self.trace.error_message = clean_exc
@@ -122,7 +124,7 @@ def trace_turn(
     try:
         yield active_trace
     except Exception as exc:
-        clean_exc = sanitize_str(exc)
+        clean_exc = redact_secrets(exc)
         active_trace.trace.status = "ERROR"
         active_trace.trace.error_message = clean_exc
         raise

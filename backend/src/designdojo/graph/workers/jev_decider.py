@@ -147,7 +147,14 @@ class OpenJevDecisionWorker:
 
     @property
     def client(self) -> OpenJevClient:
-        return self._client_override if self._client_override is not None else openjev_client
+        if self._client_override is not None:
+            return self._client_override
+        from designdojo.core.credentials import get_active_request_credentials
+
+        creds = get_active_request_credentials()
+        if creds is not None and creds.jev_override and creds.jev_enabled and creds.jev_base_url:
+            return OpenJevClient(base_url=creds.jev_base_url, api_key=creds.jev_api_key or "")
+        return openjev_client
 
     @client.setter
     def client(self, value: OpenJevClient | None) -> None:
@@ -190,8 +197,15 @@ class OpenJevDecisionWorker:
         strategy: str | None = None,
     ) -> tuple[TurnAnalysis, JevTurnReport]:
         """Evaluates selective OpenJev verification gates against a TurnAnalysis."""
-        eff_mode = (mode or settings.resolved_jev_mode).strip().lower()
-        eff_strategy = (strategy or settings.jev_strategy or "selective").strip().lower()
+        from designdojo.core.credentials import get_active_request_credentials
+
+        creds = get_active_request_credentials()
+        if creds is not None and creds.jev_override and mode is None:
+            eff_mode = (creds.jev_mode if creds.jev_enabled else "off").strip().lower()
+            eff_strategy = (strategy or creds.jev_strategy or "selective").strip().lower()
+        else:
+            eff_mode = (mode or settings.resolved_jev_mode).strip().lower()
+            eff_strategy = (strategy or settings.jev_strategy or "selective").strip().lower()
         report = JevTurnReport(mode=eff_mode, strategy=eff_strategy)
 
         if (

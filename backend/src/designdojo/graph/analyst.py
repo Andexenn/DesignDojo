@@ -164,8 +164,18 @@ class RequirementsAnalystNode:
     """
 
     def __init__(self) -> None:
-        self.llm = get_llm_client()
+        self._llm_override: Any | None = None
         self.last_response_meta: dict[str, Any] = {}
+
+    @property
+    def llm(self) -> Any:
+        if self._llm_override is not None:
+            return self._llm_override
+        return get_llm_client()
+
+    @llm.setter
+    def llm(self, value: Any) -> None:
+        self._llm_override = value
 
     def _wrap_guardrail(
         self,

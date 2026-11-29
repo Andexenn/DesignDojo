@@ -12,6 +12,7 @@ from typing import cast
 from fastapi import HTTPException
 
 from designdojo.constants.interview import make_speaking_turns
+from designdojo.core.credentials import RequestCredentials, scoped_request_credentials
 from designdojo.graph.builder import process_turn
 from designdojo.graph.checkpointer import InterviewCheckpointer, SessionConcurrencyError
 from designdojo.loaders.session_sampler import session_sampler
@@ -118,9 +119,14 @@ class InterviewService:
             state=initial_state,
         )
 
-    def submit_turn(self, payload: TurnRequest) -> TurnResponse:
+    def submit_turn(
+        self,
+        payload: TurnRequest,
+        *,
+        credentials: RequestCredentials | None = None,
+    ) -> TurnResponse:
         """Processes an interview turn under a per-session lock with optional idempotency."""
-        with self._get_session_lock(payload.session_id):
+        with self._get_session_lock(payload.session_id), scoped_request_credentials(credentials):
             if payload.client_turn_id:
                 cached = self.checkpointer.get_idempotent_turn(
                     payload.session_id, payload.client_turn_id
@@ -283,10 +289,15 @@ class InterviewService:
         """Non-blocking async wrapper for session initialization."""
         return await asyncio.to_thread(self.start_interview, problem_id, target_belt)
 
-    async def asubmit_turn(self, payload: TurnRequest) -> TurnResponse:
+    async def asubmit_turn(
+        self,
+        payload: TurnRequest,
+        *,
+        credentials: RequestCredentials | None = None,
+    ) -> TurnResponse:
         """Processes an interview turn off the event loop under an async per-session lock."""
         async with self._acquire_async_lock(payload.session_id):
-            return await asyncio.to_thread(self.submit_turn, payload)
+            return await asyncio.to_thread(self.submit_turn, payload, credentials=credentials)
 
     async def aget_interview_session(self, session_id: str) -> InterviewSessionResponse:
         """Non-blocking async wrapper for checkpoint retrieval."""

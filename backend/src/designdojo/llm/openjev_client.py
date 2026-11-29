@@ -15,6 +15,7 @@ import httpx
 from pydantic import BaseModel, Field
 
 from designdojo.config import settings
+from designdojo.core.sanitizer import redact_secrets
 from designdojo.llm.http_pool import get_async_http_client, get_sync_http_client
 
 logger = logging.getLogger("designdojo.openjev")
@@ -118,13 +119,15 @@ class OpenJevClient:
                 "OpenJev circuit breaker opened for %.0fs after %d failures (%s).",
                 self._cooldown_seconds,
                 self._consecutive_failures,
-                exc,
+                redact_secrets(exc),
             )
 
     def _post_sync(self, path: str, payload: dict[str, Any], timeout: float | None = None) -> Any:
         eff_timeout = self.timeout if timeout is None else timeout
         if self._transport is not None:
-            with httpx.Client(timeout=eff_timeout, transport=self._transport) as client:
+            with httpx.Client(
+                timeout=eff_timeout, transport=self._transport, follow_redirects=False
+            ) as client:
                 resp = client.post(f"{self.base_url}{path}", headers=self._headers(), json=payload)
                 resp.raise_for_status()
                 return resp.json()
@@ -144,7 +147,7 @@ class OpenJevClient:
         eff_timeout = self.timeout if timeout is None else timeout
         if self._async_transport is not None:
             async with httpx.AsyncClient(
-                timeout=eff_timeout, transport=self._async_transport
+                timeout=eff_timeout, transport=self._async_transport, follow_redirects=False
             ) as client:
                 resp = await client.post(
                     f"{self.base_url}{path}", headers=self._headers(), json=payload
@@ -165,7 +168,9 @@ class OpenJevClient:
         """Checks OpenJev readiness and resident memory via `GET /health`."""
         t0 = time.perf_counter()
         if self._transport is not None:
-            with httpx.Client(timeout=timeout, transport=self._transport) as client:
+            with httpx.Client(
+                timeout=timeout, transport=self._transport, follow_redirects=False
+            ) as client:
                 resp = client.get(f"{self.base_url}/health", headers=self._headers())
                 resp.raise_for_status()
                 data = resp.json()
@@ -184,7 +189,7 @@ class OpenJevClient:
         t0 = time.perf_counter()
         if self._async_transport is not None:
             async with httpx.AsyncClient(
-                timeout=timeout, transport=self._async_transport
+                timeout=timeout, transport=self._async_transport, follow_redirects=False
             ) as client:
                 resp = await client.get(f"{self.base_url}/health", headers=self._headers())
                 resp.raise_for_status()

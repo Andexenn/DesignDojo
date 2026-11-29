@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import AliasChoices, Field
 from pydantic.fields import FieldInfo
@@ -55,6 +55,10 @@ def save_user_config(
     payload = {**load_user_config(config_file), **data} if merge else dict(data)
     with open(config_file, "w", encoding="utf-8") as f:
         json.dump(payload, f, indent=2)
+    try:
+        config_file.chmod(0o600)
+    except Exception:
+        pass
     return config_file
 
 
@@ -125,6 +129,25 @@ class Settings(BaseSettings):
         )
 
     # ------------------------------------------------------------------
+    # Deployment Mode, Multi-User BYOK & Free Tier Rate Limits
+    # ------------------------------------------------------------------
+    deployment_mode: Literal["local", "cloud"] = "local"
+    openrouter_oauth_enabled: bool = True
+    free_tier_turns_per_hour: int = 20
+    free_tier_sessions_per_hour: int = 5
+    trusted_private_hosts: str = ""
+
+    # Optional managed SSH tunnel for local/VPN mode (connects to LLM/OpenJev on a remote VM)
+    ssh_tunnel_enabled: bool = False
+    ssh_tunnel_host: str = ""
+    ssh_tunnel_user: str = ""
+    ssh_tunnel_port: int | None = None
+    ssh_tunnel_identity_file: str = ""
+    ssh_tunnel_local_port: int = 8080
+    ssh_tunnel_remote_host: str = "127.0.0.1"
+    ssh_tunnel_remote_port: int = 8080
+
+    # ------------------------------------------------------------------
     # LLM API Keys, Providers & Model Defaults
     # ------------------------------------------------------------------
     # Options: "auto", "openrouter", "openai", "anthropic", "gemini", "groq", "ollama", "mock"
@@ -159,6 +182,7 @@ class Settings(BaseSettings):
     llm_default_temperature: float = 0.4
     llm_default_max_tokens: int = 500
     llm_enable_prompt_caching: bool = True
+    llm_disable_thinking: bool = True
 
     moderator_model: str = "claude-3-5-haiku-20241022"
     moderator_temperature: float = 0.0
@@ -187,7 +211,7 @@ class Settings(BaseSettings):
     use_jev_moderator: bool = False
     jev_mode: str = "off"  # "off" | "shadow" | "active"
     jev_strategy: str = "selective"  # "selective" | "always"
-    jev_base_url: str = "http://ryan-a1:8010"
+    jev_base_url: str = "http://127.0.0.1:8010"
     jev_api_key: str = ""
     jev_timeout_seconds: float = 45.0
     jev_early_exit_threshold: float = 0.75
@@ -265,6 +289,12 @@ class Settings(BaseSettings):
     @property
     def cors_origins_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @property
+    def trusted_private_hosts_set(self) -> frozenset[str]:
+        return frozenset(
+            h.strip().lower() for h in self.trusted_private_hosts.split(",") if h.strip()
+        )
 
     @property
     def resolved_traces_fallback_path(self) -> Path:

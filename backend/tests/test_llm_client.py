@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import pytest
-from designdojo.llm.client import UniversalLLMClient, _normalize_usage
+from designdojo.llm.client import UniversalLLMClient, _normalize_usage, _strip_thinking_blocks
 
 
 def test_normalize_usage_openai_format():
@@ -32,8 +32,12 @@ def test_universal_llm_client_mock_explicit_opt_in():
 
 
 def test_universal_llm_client_raises_on_missing_key_for_real_provider():
-    """Claude Review Bug 1: Real providers must raise, never silently fall back to mock."""
-    client = UniversalLLMClient(provider="openai", api_key="")
+    """Claude Review Bug 1: Real cloud providers must raise, never silently fall back to mock."""
+    client = UniversalLLMClient(
+        provider="openai",
+        api_key="",
+        base_url="https://api.openai.com/v1",
+    )
     with pytest.raises(ValueError, match="API key missing"):
         client.generate([{"role": "user", "content": "Hello"}])
 
@@ -107,3 +111,31 @@ def test_mock_response_unwraps_candidate_message_from_volatile_turn_tail():
     )
     resp = client.generate([{"role": "user", "content": wrapped}])
     assert "established" in resp.content.lower() or "high-level" in resp.content.lower()
+
+
+def test_strip_thinking_blocks_and_qwen3_disable_thinking_payload():
+    """Qwen3/Qwen3.5 on self-hosted llama-server disables thinking and strips <think> tags."""
+    assert _strip_thinking_blocks("<think>internal plan</think>\nFinal answer.") == "Final answer."
+    assert _strip_thinking_blocks("<think>truncated reasoning") == ""
+
+    self_hosted = UniversalLLMClient(
+        provider="openai",
+        api_key="dummy",
+        base_url="http://192.168.20.166:8080/v1",
+        model="qwen3.5:4b",
+    )
+    _, _, payload_self = self_hosted._build_openai_request(
+        [{"role": "user", "content": "hi"}], temperature=0.0, max_tokens=100
+    )
+    assert payload_self.get("chat_template_kwargs") == {"enable_thinking": False}
+
+    official_openai = UniversalLLMClient(
+        provider="openai",
+        api_key="sk-test",
+        base_url="https://api.openai.com/v1",
+        model="gpt-4o-mini",
+    )
+    _, _, payload_official = official_openai._build_openai_request(
+        [{"role": "user", "content": "hi"}], temperature=0.0, max_tokens=100
+    )
+    assert "chat_template_kwargs" not in payload_official

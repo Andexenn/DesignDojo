@@ -1,17 +1,42 @@
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 from pydantic import BaseModel, Field
 
 from designdojo.config import settings
 from designdojo.core.sanitizer import sanitize_unicode
+from designdojo.core.url_guard import is_private_or_local_url
 from designdojo.llm.http_pool import get_async_http_client, get_sync_http_client
 
 logger = logging.getLogger("designdojo.llm")
 _ORIG_HTTPX_CLIENT = httpx.Client
+
+_THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.IGNORECASE | re.DOTALL)
+_UNCLOSED_THINK_RE = re.compile(r"<think>.*$", re.IGNORECASE | re.DOTALL)
+_STRICT_OPENAI_HOSTS: frozenset[str] = frozenset({"api.openai.com", "api.groq.com"})
+
+
+def _strip_thinking_blocks(text: str) -> str:
+    """Removes inline `<think>...</think>` reasoning blocks emitted by thinking models."""
+    cleaned = _THINK_BLOCK_RE.sub("", text or "")
+    cleaned = _UNCLOSED_THINK_RE.sub("", cleaned)
+    return cleaned.strip()
+
+
+def _should_disable_thinking(model: str, base_url: str) -> bool:
+    """Returns True when `chat_template_kwargs.enable_thinking=False` should be sent."""
+    if not settings.llm_disable_thinking:
+        return False
+    m = (model or "").lower()
+    if "qwen3" not in m and "qwen-3" not in m:
+        return False
+    host = (urlparse(base_url or "").hostname or "").lower()
+    return host not in _STRICT_OPENAI_HOSTS
 
 
 def _normalize_usage(data_usage: dict[str, Any]) -> dict[str, int]:
@@ -72,6 +97,15 @@ class UniversalLLMClient:
             self.base_url = base_url or settings.get_provider_base_url(
                 self.provider, for_openai_compat=True
             )
+            # Treat localhost, LAN/VPN VMs, and SSH-tunneled OpenAI-compatible servers as local
+            if (
+                not self.api_key
+                and self.provider in ("openai", "openrouter", "groq")
+                and is_private_or_local_url(
+                    self.base_url, trusted_hosts=settings.trusted_private_hosts_set
+                )
+            ):
+                self.api_key = "local"
 
         # Validate credential requirements
         if self.provider not in ("mock", "ollama") and not self.api_key:
@@ -141,19 +175,21 @@ class UniversalLLMClient:
             "HTTP-Referer": "https://github.com/Andexenn/DesignDojo",
             "X-Title": "DesignDojo",
         }
-        payload = sanitize_unicode(
-            {
-                "model": self.model,
-                "messages": messages,
-                "temperature": temperature,
-                "max_tokens": max_tokens,
-            }
-        )
+        raw_payload: dict[str, Any] = {
+            "model": self.model,
+            "messages": messages,
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+        }
+        if _should_disable_thinking(self.model, self.base_url):
+            raw_payload["chat_template_kwargs"] = {"enable_thinking": False}
+        payload = sanitize_unicode(raw_payload)
         return endpoint, headers, payload
 
     def _parse_openai_response(self, data: dict[str, Any]) -> LLMResponse:
         choice = data["choices"][0]
-        content = (choice.get("message", {}).get("content") or "").strip()
+        raw_content = choice.get("message", {}).get("content") or ""
+        content = _strip_thinking_blocks(raw_content)
         return LLMResponse(
             content=content,
             model=data.get("model", self.model),
@@ -169,7 +205,7 @@ class UniversalLLMClient:
     ) -> Any:
         # Respect unit tests that monkeypatch httpx.Client without poisoning the shared pool.
         if httpx.Client is not _ORIG_HTTPX_CLIENT:
-            with httpx.Client(timeout=self.timeout) as client:
+            with httpx.Client(timeout=self.timeout, follow_redirects=False) as client:
                 return client.post(endpoint, headers=headers, json=payload)
         client = get_sync_http_client()
         return client.post(endpoint, headers=headers, json=payload, timeout=self.timeout)
@@ -444,4 +480,16 @@ class UniversalLLMClient:
 
 
 def get_llm_client(provider: str | None = None) -> UniversalLLMClient:
+    """Returns an LLM client, preferring request-scoped stateless BYOK credentials if bound."""
+    from designdojo.core.credentials import get_active_request_credentials
+
+    creds = get_active_request_credentials()
+    if creds is not None and creds.use_byok:
+        eff_provider = provider or creds.llm_provider
+        return UniversalLLMClient(
+            provider=eff_provider,
+            api_key=creds.llm_api_key,
+            base_url=creds.llm_base_url,
+            model=creds.llm_model,
+        )
     return UniversalLLMClient(provider=provider)
