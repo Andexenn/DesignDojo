@@ -160,4 +160,20 @@ export interface ProviderConfigState {
   apiKey: string;
   hasKey: boolean;
   maskedKey: string;
+  jevEnabled: boolean;
+  jevMode: "off" | "active" | "shadow";
+  jevStrategy: "selective" | "always";
+  jevBaseUrl: string;
+  jevApiKey: string;
+  jevHasKey: boolean;
+  jevMaskedKey: string;
+}
+
+export interface JevHealthResult {
+  ok: boolean;
+  status: string;
+  device?: string;
+  rss_gib?: number | null;
+  duration_ms?: number;
+  error?: string | null;
 }

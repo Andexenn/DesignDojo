@@ -59,7 +59,54 @@ def test_get_and_update_config(tmp_path: Path):
         assert post_data["status"] == "updated"
         assert post_data["provider"] == "openrouter"
         assert post_data["model"] == "openai/gpt-4o-mini"
+        assert post_data["jev_enabled"] is False
+        assert post_data["jev_mode"] == "off"
         assert (tmp_path / "config.json").exists()
+
+        # Enabling OpenJev without credentials must fail with 422
+        missing_key_res = client.post(
+            "/api/config",
+            json={
+                "jev_enabled": True,
+                "jev_base_url": "http://127.0.0.1:8010",
+            },
+        )
+        assert missing_key_res.status_code == 422
+
+        # Enabling OpenJev with invalid URL must fail with 422
+        bad_url_res = client.post(
+            "/api/config",
+            json={
+                "jev_enabled": True,
+                "jev_base_url": "not-a-url",
+                "jev_api_key": "jev-secret-token",
+            },
+        )
+        assert bad_url_res.status_code == 422
+
+        # Enabling OpenJev with valid URL + API key activates Jev cleanly
+        enable_jev_res = client.post(
+            "/api/config",
+            json={
+                "jev_enabled": True,
+                "jev_mode": "active",
+                "jev_strategy": "selective",
+                "jev_base_url": "http://127.0.0.1:8010",
+                "jev_api_key": "jev-secret-token-1234",
+            },
+        )
+        assert enable_jev_res.status_code == 200
+        jev_on = enable_jev_res.json()
+        assert jev_on["jev_enabled"] is True
+        assert jev_on["jev_mode"] == "active"
+        assert jev_on["jev_has_key"] is True
+
+        # Toggling OpenJev back to False falls back cleanly to LLM (mode="off")
+        disable_jev_res = client.post("/api/config", json={"jev_enabled": False})
+        assert disable_jev_res.status_code == 200
+        jev_off = disable_jev_res.json()
+        assert jev_off["jev_enabled"] is False
+        assert jev_off["jev_mode"] == "off"
     finally:
         app.dependency_overrides.pop(get_config_service, None)
 

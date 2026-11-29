@@ -427,4 +427,55 @@ class Settings(BaseSettings):
         return updates
 
 
+    def apply_jev_update(
+        self,
+        *,
+        jev_enabled: bool | None = None,
+        jev_mode: str | None = None,
+        jev_strategy: str | None = None,
+        jev_base_url: str | None = None,
+        jev_api_key: str | None = None,
+    ) -> dict[str, str]:
+        """Updates OpenJev verifier settings in-memory and returns persisted key/value delta."""
+        updates: dict[str, str] = {}
+
+        if jev_enabled is False:
+            self.jev_mode = "off"
+            self.use_jev_moderator = False
+            updates["jev_mode"] = "off"
+            updates["use_jev_moderator"] = "false"
+        elif jev_enabled is True:
+            requested_mode = (jev_mode or "").strip().lower()
+            next_mode = requested_mode if requested_mode in ("active", "shadow") else "active"
+            self.jev_mode = next_mode
+            self.use_jev_moderator = next_mode == "active"
+            updates["jev_mode"] = next_mode
+            updates["use_jev_moderator"] = "true" if next_mode == "active" else "false"
+        elif jev_mode is not None:
+            norm = jev_mode.strip().lower()
+            if norm in ("off", "shadow", "active"):
+                self.jev_mode = norm
+                self.use_jev_moderator = norm == "active"
+                updates["jev_mode"] = norm
+                updates["use_jev_moderator"] = "true" if norm == "active" else "false"
+
+        if jev_strategy is not None:
+            strat = jev_strategy.strip().lower()
+            if strat in ("selective", "always"):
+                self.jev_strategy = strat
+                updates["jev_strategy"] = strat
+
+        if jev_base_url is not None:
+            clean_url = jev_base_url.strip().rstrip("/")
+            self.jev_base_url = clean_url
+            updates["jev_base_url"] = clean_url
+
+        if jev_api_key is not None and jev_api_key.strip():
+            clean_key = jev_api_key.strip()
+            self.jev_api_key = clean_key
+            updates["jev_api_key"] = clean_key
+
+        return updates
+
+
 settings = Settings()

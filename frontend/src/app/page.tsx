@@ -31,6 +31,7 @@ import type {
   ChatMessageItem,
   CoverageTopic,
   InterviewStatePayload,
+  JevHealthResult,
   MessageSender,
   ProblemMeta,
   ProviderConfigState,
@@ -102,8 +103,16 @@ export default function DesignDojoApp() {
     apiKey: "",
     hasKey: false,
     maskedKey: "",
+    jevEnabled: false,
+    jevMode: "off",
+    jevStrategy: "selective",
+    jevBaseUrl: "http://127.0.0.1:8010",
+    jevApiKey: "",
+    jevHasKey: false,
+    jevMaskedKey: "",
   });
   const [configSaved, setConfigSaved] = useState<boolean>(false);
+  const [configError, setConfigError] = useState<string | null>(null);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const lastTurnPayloadRef = useRef<{ text: string; action: TurnAction } | null>(null);
@@ -190,6 +199,13 @@ export default function DesignDojoApp() {
           baseUrl: data.base_url || prev.baseUrl,
           hasKey: Boolean(data.has_key),
           maskedKey: data.masked_key || "",
+          jevEnabled: Boolean(data.jev_enabled),
+          jevMode:
+            data.jev_mode === "active" || data.jev_mode === "shadow" ? data.jev_mode : "off",
+          jevStrategy: data.jev_strategy === "always" ? "always" : "selective",
+          jevBaseUrl: data.jev_base_url || prev.jevBaseUrl,
+          jevHasKey: Boolean(data.jev_has_key),
+          jevMaskedKey: data.jev_masked_key || "",
         }));
       }
     } catch {
@@ -409,6 +425,7 @@ export default function DesignDojoApp() {
   };
 
   const saveConfig = async () => {
+    setConfigError(null);
     try {
       const res = await fetch(apiUrl("/api/config"), {
         method: "POST",
@@ -418,15 +435,47 @@ export default function DesignDojoApp() {
           api_key: configData.apiKey || undefined,
           model: configData.model,
           base_url: configData.baseUrl,
+          jev_enabled: configData.jevEnabled,
+          jev_mode: configData.jevEnabled ? configData.jevMode : "off",
+          jev_strategy: configData.jevStrategy,
+          jev_base_url: configData.jevBaseUrl.trim() || undefined,
+          jev_api_key: configData.jevApiKey.trim() || undefined,
         }),
       });
       if (res.ok) {
         setConfigSaved(true);
+        setConfigData((prev) => ({ ...prev, apiKey: "", jevApiKey: "" }));
         setTimeout(() => setConfigSaved(false), 2000);
         fetchConfig();
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        setConfigError(
+          typeof errData.detail === "string"
+            ? errData.detail
+            : `Failed to save settings (HTTP ${res.status})`
+        );
       }
     } catch {
-      // Non-fatal
+      setConfigError("Could not reach the backend to save settings.");
+    }
+  };
+
+  const testJevConnection = async (): Promise<JevHealthResult> => {
+    try {
+      const res = await fetch(apiUrl("/api/config/jev/health"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jev_base_url: configData.jevBaseUrl.trim() || undefined,
+          jev_api_key: configData.jevApiKey.trim() || undefined,
+        }),
+      });
+      if (res.ok) {
+        return (await res.json()) as JevHealthResult;
+      }
+      return { ok: false, status: "error", error: `Health check failed (HTTP ${res.status})` };
+    } catch {
+      return { ok: false, status: "unreachable", error: "Could not contact backend health proxy." };
     }
   };
 
@@ -463,6 +512,7 @@ export default function DesignDojoApp() {
           onEnterDojo={(probId, belt) => startInterview(probId, belt)}
           isStarting={isLoading}
           providerLabel={configData.provider}
+          jevEnabled={configData.jevEnabled}
           traceCount={traces.length}
           onOpenConfig={() => setIsConfigOpen(true)}
           onOpenTraces={() => {
@@ -588,10 +638,18 @@ export default function DesignDojoApp() {
               <button
                 type="button"
                 onClick={() => setIsConfigOpen(true)}
-                className="w-8 h-8 rounded-lg border border-white/[0.07] hover:bg-white/[0.05] text-slate-400 hover:text-slate-200 flex items-center justify-center transition-colors"
-                title="Provider Settings"
+                aria-label="Provider and OpenJev settings"
+                className="relative w-8 h-8 rounded-lg border border-white/[0.07] hover:bg-white/[0.05] text-slate-400 hover:text-slate-200 flex items-center justify-center transition-colors"
+                title={
+                  configData.jevEnabled
+                    ? `Settings (OpenJev ${configData.jevMode})`
+                    : "Provider Settings (LLM only)"
+                }
               >
                 <Settings className="w-3.5 h-3.5" />
+                {configData.jevEnabled && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-bamboo absolute -top-0.5 -right-0.5" />
+                )}
               </button>
 
               <button
@@ -737,8 +795,8 @@ export default function DesignDojoApp() {
                           <span className="w-1.5 h-1.5 rounded-full bg-slate-400 animate-dojo-dot-3" />
                         </span>
                         <span>
-                          {elapsedSeconds >= 5
-                            ? "Verifying decision gate..."
+                          {elapsedSeconds >= 5 && configData.jevEnabled
+                            ? "Verifying decision gate with OpenJev..."
                             : `${ActiveAgentMeta.shortName} is thinking`}
                         </span>
                         {elapsedSeconds >= 2 && (
@@ -831,12 +889,20 @@ export default function DesignDojoApp() {
       {/* Modals & Drawers */}
       <ConfigModal
         isOpen={isConfigOpen}
-        onClose={() => setIsConfigOpen(false)}
+        onClose={() => {
+          setIsConfigOpen(false);
+          setConfigError(null);
+        }}
         configData={configData}
         providerDefaults={providerDefaults}
-        onChange={setConfigData}
+        onChange={(next) => {
+          setConfigError(null);
+          setConfigData(next);
+        }}
         onSave={saveConfig}
+        onTestJev={testJevConnection}
         saved={configSaved}
+        errorMessage={configError}
       />
 
       <TraceDrawer

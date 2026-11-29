@@ -20,6 +20,7 @@ interface DojoLobbyProps {
   onEnterDojo: (problemId: string, belt: string) => void;
   isStarting: boolean;
   providerLabel: string;
+  jevEnabled: boolean;
   traceCount: number;
   onOpenConfig: () => void;
   onOpenTraces: () => void;
@@ -36,6 +37,7 @@ export function DojoLobby({
   onEnterDojo,
   isStarting,
   providerLabel,
+  jevEnabled,
   traceCount,
   onOpenConfig,
   onOpenTraces,
@@ -76,12 +78,17 @@ export function DojoLobby({
             type="button"
             onClick={onOpenConfig}
             className="h-9 px-3 rounded-lg bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.07] text-xs text-slate-400 hover:text-slate-200 flex items-center gap-2 transition-colors duration-150"
-            title="Configure LLM provider"
+            title="Configure LLM provider & OpenJev verifier"
           >
             <span className="w-1.5 h-1.5 rounded-full bg-bamboo" />
             <span className="font-mono text-[11px] hidden sm:inline">
               {formatProviderName(providerLabel)}
             </span>
+            {jevEnabled && (
+              <span className="hidden sm:inline px-1.5 py-0.5 rounded bg-bamboo/15 text-bamboo font-mono text-[10px]">
+                +Jev
+              </span>
+            )}
             <Settings className="w-3.5 h-3.5" />
           </button>
         </div>
