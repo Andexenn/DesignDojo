@@ -127,6 +127,7 @@ class InterviewService:
                 user_message=payload.user_message,
                 whiteboard=payload.whiteboard,
                 session_id=payload.session_id,
+                action=payload.action,
             )
 
             try:

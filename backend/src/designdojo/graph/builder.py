@@ -8,15 +8,16 @@ from designdojo.core.sanitizer import sanitize_str
 from designdojo.graph.workers import translator_worker
 from designdojo.graph.workflow import InterviewGraphState, interview_workflow
 from designdojo.loaders.problem_loader import ProblemLoader
-from designdojo.models.state import AgentId, ChatMessage, InterviewState
+from designdojo.models.state import AgentId, ChatMessage, InterviewState, TurnAction
 from designdojo.observability.tracer import trace_turn
 
 
 def process_turn(
     state: InterviewState,
-    user_message: str,
+    user_message: str = "",
     whiteboard: str | None = None,
     session_id: str | None = None,
+    action: TurnAction = "chat",
 ) -> tuple[AgentId, str, InterviewState]:
     """Processes an interview turn using the compiled LangGraph Supervisor workflow.
 
@@ -95,10 +96,12 @@ def process_turn(
             graph_input = InterviewGraphState(
                 state=updated_state,
                 user_message=effective_message,
+                action=action,
                 problem_data=problem_data,
                 meta={
                     "non_english_detected": non_english_detected,
                     "input_translated": input_translated,
+                    "action": action,
                 },
             )
             result = interview_workflow.invoke(graph_input)
@@ -116,6 +119,7 @@ def process_turn(
 
             span.set_attributes(
                 speaker=speaker,
+                action=action,
                 tool_calls_count=len(final_state.toolCalls),
                 coverage_count=len(final_state.coverage),
                 stage=final_state.stage,
@@ -136,14 +140,31 @@ def process_turn(
 
         # Record summary metrics & accumulate session token budget (EC-019)
         usage = meta.get("usage", {})
-        prompt_tokens = int(usage.get("prompt_tokens", 0)) + translation_usage["prompt_tokens"]
-        completion_tokens = (
-            int(usage.get("completion_tokens", 0)) + translation_usage["completion_tokens"]
+        analysis_usage = meta.get("turn_analysis_usage", {})
+        prompt_tokens = (
+            int(usage.get("prompt_tokens", 0))
+            + int(analysis_usage.get("prompt_tokens", 0))
+            + translation_usage["prompt_tokens"]
         )
-        turn_total_tokens = int(
-            usage.get("total_tokens")
-            or (int(usage.get("prompt_tokens", 0)) + int(usage.get("completion_tokens", 0)))
-        ) + translation_usage["total_tokens"]
+        completion_tokens = (
+            int(usage.get("completion_tokens", 0))
+            + int(analysis_usage.get("completion_tokens", 0))
+            + translation_usage["completion_tokens"]
+        )
+        turn_total_tokens = (
+            int(
+                usage.get("total_tokens")
+                or (int(usage.get("prompt_tokens", 0)) + int(usage.get("completion_tokens", 0)))
+            )
+            + int(
+                analysis_usage.get("total_tokens")
+                or (
+                    int(analysis_usage.get("prompt_tokens", 0))
+                    + int(analysis_usage.get("completion_tokens", 0))
+                )
+            )
+            + translation_usage["total_tokens"]
+        )
         final_state.sessionTokensUsed += turn_total_tokens
         if final_state.sessionTokensUsed >= max(1000, int(settings.max_session_tokens)):
             final_state.budgetDegraded = True

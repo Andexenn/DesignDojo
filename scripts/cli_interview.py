@@ -37,7 +37,7 @@ from designdojo.core.sanitizer import sanitize_str  # noqa: E402
 from designdojo.graph.builder import process_turn  # noqa: E402
 from designdojo.graph.checkpointer import checkpointer  # noqa: E402
 from designdojo.loaders.problem_loader import ProblemLoader  # noqa: E402
-from designdojo.models.state import ChatMessage, InterviewState  # noqa: E402
+from designdojo.models.state import ChatMessage, InterviewState, TurnAction  # noqa: E402
 
 # ANSI Color Codes for Terminal Dojo Aesthetic
 COLOR_RESET = "\033[0m"
@@ -77,7 +77,10 @@ def print_banner(problem_title: str, belt: str, prompt: str) -> None:
     print(f"  {COLOR_BOLD}Problem:{COLOR_RESET} {problem_title} {belt_tag}")
     print(f"  {COLOR_DIM}Prompt:{COLOR_RESET}  {prompt}")
     print(f"{COLOR_GRAY}{'-' * 68}{COLOR_RESET}")
-    cmd_help = "Commands: Type '@agent' to speak directly. Type 'exit' to quit."
+    cmd_help = (
+        "Commands: '@agent' to address a specialist | "
+        "'/advance', '/wrap', '/provisional' for stage controls | 'exit' to quit."
+    )
     print(f"  {COLOR_DIM}{cmd_help}{COLOR_RESET}\n")
 
 
@@ -151,10 +154,24 @@ def main() -> None:
                 print(f"\n{COLOR_AMBER}{end_msg}{COLOR_RESET}\n")
                 break
 
+            action: TurnAction = "chat"
+            message_body = user_input
+            lower_cmd = user_input.lower()
+            if lower_cmd == "/wrap" or lower_cmd.startswith("/wrap "):
+                action = "request_wrap_up"
+                message_body = user_input[5:].strip()
+            elif lower_cmd == "/provisional" or lower_cmd.startswith("/provisional "):
+                action = "confirm_provisional"
+                message_body = user_input[12:].strip()
+            elif lower_cmd == "/advance" or lower_cmd.startswith("/advance "):
+                action = "advance_stage"
+                message_body = user_input[8:].strip()
+
             # Process turn through Moderator supervisor and panel
             speaker, response_text, state = process_turn(
                 state=state,
-                user_message=user_input,
+                user_message=message_body,
+                action=action,
             )
             checkpointer.save_state(session_id, state)
 

@@ -16,7 +16,7 @@ from designdojo.graph.checkpointer import checkpointer
 from designdojo.graph.workers.memory_compactor import refetch_tool_call
 from designdojo.loaders.problem_loader import ProblemLoader
 from designdojo.loaders.session_sampler import derive_brief_labels, get_brief_belt_range
-from designdojo.models.state import TurnRequest
+from designdojo.models.state import TurnAction, TurnRequest
 from designdojo.services.interview_service import InterviewService
 
 # Initialize the MCP Server instance
@@ -87,8 +87,9 @@ def start_interview(
 @mcp_server.tool()
 def candidate_turn(
     session_id: str,
-    user_message: str,
+    user_message: str = "",
     whiteboard: str | None = None,
+    action: TurnAction = "chat",
 ) -> dict[str, Any]:
     """Executes one turn in the interview panel where candidate speaks or updates whiteboard.
 
@@ -96,8 +97,15 @@ def candidate_turn(
         session_id: The unique interview session ID returned by start_interview.
         user_message: What the candidate says to the interview panel.
         whiteboard: Optional updated whiteboard architecture text or diagram notes.
+        action: Optional explicit UI/protocol control action
+            ('chat', 'request_wrap_up', 'confirm_provisional', 'advance_stage').
     """
-    req = TurnRequest(session_id=session_id, user_message=user_message, whiteboard=whiteboard)
+    req = TurnRequest(
+        session_id=session_id,
+        user_message=user_message,
+        whiteboard=whiteboard,
+        action=action,
+    )
     res = interview_service.submit_turn(req)
     return {
         "session_id": res.session_id,

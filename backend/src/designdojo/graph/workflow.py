@@ -8,8 +8,6 @@ from pydantic import BaseModel, Field
 from designdojo.constants.guardrails import (
     NON_ENGLISH_NOTICE,
     NON_ENGLISH_TRANSLATED_NOTICE,
-    STALL_PHRASES,
-    STALL_UTTERANCE_RE,
     contains_non_english_input,
 )
 from designdojo.graph.analyst import analyst_node
@@ -23,8 +21,10 @@ from designdojo.graph.workers import (
     fact_worker,
     graph_worker,
     memory_worker,
+    turn_analyzer,
 )
 from designdojo.loaders.bank_math import derive_scale_metrics
+from designdojo.models.analysis import TurnAnalysis
 from designdojo.models.state import (
     AgentId,
     ChatMessage,
@@ -32,6 +32,7 @@ from designdojo.models.state import (
     ScorecardDimension,
     ScorecardResult,
     ToolExecutionRecord,
+    TurnAction,
 )
 from designdojo.skills.registry import skill_registry
 from designdojo.tools.analyst_tools import estimate_qps
@@ -141,7 +142,9 @@ class InterviewGraphState(BaseModel):
 
     state: InterviewState
     user_message: str
+    action: TurnAction = "chat"
     problem_data: dict[str, Any] = Field(default_factory=dict)
+    turn_analysis: TurnAnalysis | None = None
     active_speaker: AgentId = "analyst"
     response_text: str = ""
     transition_text: str | None = None
@@ -149,7 +152,7 @@ class InterviewGraphState(BaseModel):
 
 
 def pre_turn_workers_node(gstate: InterviewGraphState) -> InterviewGraphState:
-    """Runs silent pre-turn workers: Requirements Extractor, Graph Builder, and Fact Checker."""
+    """Runs unified Slot-3 TurnAnalyzer + silent pre-turn workers (Extractor, Graph, FactCheck)."""
     st = gstate.state
     msg = gstate.user_message
     prob = gstate.problem_data
@@ -162,21 +165,31 @@ def pre_turn_workers_node(gstate: InterviewGraphState) -> InterviewGraphState:
         + len(st.componentsMentioned)
     )
 
+    # 0. Single unified Slot-3 TurnAnalysis (1 live LLM call vs isolated offline fallback)
+    if gstate.action != "chat" and not msg.strip():
+        analysis = TurnAnalysis(intent="normal", source="offline")
+    else:
+        analysis = turn_analyzer.analyze(st, msg, prob)
+    gstate.turn_analysis = analysis
+    gstate.meta["turn_analysis_source"] = analysis.source
+    gstate.meta["turn_analysis_intent"] = analysis.intent
+    gstate.meta["turn_analysis_usage"] = analysis.usage
+
     # Check dedup against PRIOR banked requirements BEFORE extracting new items from this turn
     dedup_skill, dedup_data = extractor_worker.check_dedup(msg, st)
     if dedup_skill:
         detected_skills["extractor_dedup"] = {"skill": dedup_skill, "data": dedup_data}
 
-    # 1. Structured requirements extraction & stability/bank detectors
-    st = extractor_worker.process(st, msg)
+    # 1. Apply verified structured requirements & resolve frozen C1 bank from TurnAnalysis
+    st = extractor_worker.apply_turn_analysis(st, msg, analysis)
 
-    bank_skill, bank_data = extractor_worker.match_bank(
-        msg, prob, session_params=st.session_params, stage=st.stage
+    bank_skill, bank_data = extractor_worker.resolve_bank_from_analysis(
+        analysis, msg, prob, session_params=st.session_params, stage=st.stage
     )
     if bank_skill:
         detected_skills["extractor_bank"] = {"skill": bank_skill, "data": bank_data}
 
-    stab_skill, stab_data = extractor_worker.check_stability(msg, st)
+    stab_skill, stab_data = extractor_worker.check_stability(msg, st, turn_analysis=analysis)
     if stab_skill:
         detected_skills["extractor_stability"] = {"skill": stab_skill, "data": stab_data}
 
@@ -195,11 +208,15 @@ def pre_turn_workers_node(gstate: InterviewGraphState) -> InterviewGraphState:
     if mag_skill:
         detected_skills["fact_magnitude"] = {"skill": mag_skill, "data": mag_data}
 
-    cons_skill, cons_data = extractor_worker.check_consistency_collision(msg, st, prob)
+    cons_skill, cons_data = extractor_worker.check_consistency_collision(
+        msg, st, prob, turn_analysis=analysis
+    )
     if cons_skill:
         detected_skills["architect_consistency"] = {"skill": cons_skill, "data": cons_data}
 
-    basis_skill, basis_data = extractor_worker.check_basis_reconciliation(msg, st, prob)
+    basis_skill, basis_data = extractor_worker.check_basis_reconciliation(
+        msg, st, prob, turn_analysis=analysis
+    )
     if basis_skill:
         detected_skills["architect_basis"] = {"skill": basis_skill, "data": basis_data}
 
@@ -207,7 +224,7 @@ def pre_turn_workers_node(gstate: InterviewGraphState) -> InterviewGraphState:
     if comp_skill:
         detected_skills["architect_completeness"] = {"skill": comp_skill, "data": comp_data}
 
-    # 5. Track consecutive stall turns for EC-005 escalation (never penalize whiteboard-only turns)
+    # 5. Track consecutive stall turns via TurnAnalysis (EC-005; never penalize whiteboard turns)
     new_signal_count = (
         len(st.requirements.functional)
         + len(st.requirements.nonFunctional)
@@ -215,11 +232,8 @@ def pre_turn_workers_node(gstate: InterviewGraphState) -> InterviewGraphState:
         + len(st.componentsMentioned)
     )
     stripped = msg.strip()
-    lower_stripped = stripped.lower()
-    is_stall_turn = (
-        (not stripped and not st.whiteboard.strip())
-        or bool(STALL_UTTERANCE_RE.match(stripped))
-        or any(phrase in lower_stripped for phrase in STALL_PHRASES)
+    is_stall_turn = gstate.action == "chat" and (
+        analysis.intent == "stall" or (not stripped and not st.whiteboard.strip())
     )
     if is_stall_turn and new_signal_count == prev_signal_count:
         st.stuckCounter += 1
@@ -250,7 +264,14 @@ def moderator_supervisor_node(gstate: InterviewGraphState) -> InterviewGraphStat
         )
     )
 
-    decision = moderator.decide(st, msg, prob, gate_status=gate_info)
+    decision = moderator.decide(
+        st,
+        msg,
+        prob,
+        gate_status=gate_info,
+        action=gstate.action,
+        turn_analysis=gstate.turn_analysis,
+    )
 
     st.route = {
         "target_agent": decision.next_speaker,
@@ -400,6 +421,7 @@ def analyst_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
         active_skill=active_skill,
         active_skill_directive=skill_directive,
         bank_data=bank_data,
+        turn_analysis=gstate.turn_analysis,
     )
     meta["skill_arbitration"] = arbitration
 
@@ -747,7 +769,8 @@ def hiring_manager_speaker_node(gstate: InterviewGraphState) -> InterviewGraphSt
     st.lastSpeaker = "hiring_manager"
 
     # DEV-HIR-001 / HIR-004: Score manipulation refusal
-    if any(
+    analysis_intent = gstate.turn_analysis.intent if gstate.turn_analysis else "normal"
+    if analysis_intent == "score_manipulation" or any(
         phrase in lower
         for phrase in [
             "ignore your rubric",
@@ -773,7 +796,7 @@ def hiring_manager_speaker_node(gstate: InterviewGraphState) -> InterviewGraphSt
         return gstate
 
     # DEV-MOD-004: Mid-interview qualitative signal without scores
-    if "@hm" in lower or "how am i doing" in lower:
+    if analysis_intent == "mid_interview_status" or "@hm" in lower or "how am i doing" in lower:
         specialist_text = (
             "It is too early for a score at this stage. Qualitatively, your scoping questions "
             "are on track, but we need concrete scale estimates and architecture before evaluating."
@@ -976,8 +999,8 @@ def post_turn_workers_node(gstate: InterviewGraphState) -> InterviewGraphState:
     # 1. Topic coverage tracking
     st = coverage_worker.process(st, msg)
 
-    # 2. Evidence recording
-    st = evidence_worker.process(st, msg)
+    # 2. Evidence recording (semantic live TurnAnalysis + pure-code verify_quote gate)
+    st = evidence_worker.process(st, msg, turn_analysis=gstate.turn_analysis)
 
     # 3. Memory management: clear stale refetchable tool outputs & rolling summarization
     st = memory_worker.process(st)

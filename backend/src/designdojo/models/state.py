@@ -8,6 +8,7 @@ from designdojo.constants.interview import make_speaking_turns
 
 AgentId = Literal["moderator", "analyst", "architect", "skeptic", "hiring_manager"]
 Stage = Literal["CLARIFYING", "HIGH_LEVEL", "DEEP_DIVE", "WRAP_UP"]
+TurnAction = Literal["chat", "request_wrap_up", "confirm_provisional", "advance_stage"]
 
 
 class RequirementsState(BaseModel):
@@ -146,9 +147,10 @@ class StartInterviewResponse(BaseModel):
 
 class TurnRequest(BaseModel):
     session_id: str
-    user_message: str
+    user_message: str = ""
     whiteboard: str | None = None
     client_turn_id: str | None = None
+    action: TurnAction = "chat"
 
 
 class TurnResponse(BaseModel):

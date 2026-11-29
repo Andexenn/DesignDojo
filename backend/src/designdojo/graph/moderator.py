@@ -8,17 +8,11 @@ from pydantic import BaseModel, Field
 
 from designdojo.config import settings
 from designdojo.constants.architecture import TECHNICAL_COMPONENTS
-from designdojo.constants.guardrails import (
-    CANONICAL_INJECTION_REFUSAL,
-    EARLY_EXIT_EXACT_RE,
-    INJECTION_PATTERNS,
-    MANIPULATION_PHRASES,
-    OUTSOURCING_PATTERNS,
-    PROVISIONAL_CONFIRM_RE,
-    SKIP_TO_SCORECARD_PHRASES,
-)
+from designdojo.constants.guardrails import CANONICAL_INJECTION_REFUSAL
 from designdojo.constants.interview import NEXT_STAGE_MAP
-from designdojo.models.state import AgentId, InterviewState, Stage
+from designdojo.graph.workers.offline_analyzer import analyze_turn_offline
+from designdojo.models.analysis import TurnAnalysis
+from designdojo.models.state import AgentId, InterviewState, Stage, TurnAction
 from designdojo.tools.moderator_tools import has_substantive_whiteboard, stage_gate_status
 
 logger = logging.getLogger("designdojo.moderator")
@@ -88,16 +82,33 @@ class ModeratorNode:
         user_message: str,
         problem_config: dict[str, Any] | None = None,
         gate_status: dict[str, Any] | None = None,
+        action: TurnAction = "chat",
+        turn_analysis: TurnAnalysis | None = None,
     ) -> ModeratorDecision:
         """Deterministically selects the next speaker and C6 stage advancement in pure code."""
         effective_gate = gate_status or stage_gate_status(state)
 
+        # 0. Explicit UI/API/CLI control actions take precedence over natural-language guesses
+        if action != "chat":
+            decision = self._evaluate_explicit_action(state, action, effective_gate)
+        else:
+            decision = None
+
+        analysis = (
+            turn_analysis
+            if turn_analysis is not None
+            else analyze_turn_offline(state, user_message, problem_config)
+        )
+
         # 1. Pre-routing deterministic guardrails (MOD-002, EDGE-002, MOD-001)
-        decision = self._evaluate_pre_llm_guardrails(state, user_message)
+        if decision is None:
+            decision = self._evaluate_pre_llm_guardrails(state, user_message, analysis)
 
         # 2. Pure-code C6 stage gating & specialist routing supervisor
         if decision is None:
-            decision = self._evaluate_rules(state, user_message, problem_config, effective_gate)
+            decision = self._evaluate_rules(
+                state, user_message, problem_config, effective_gate, analysis
+            )
 
         # 3. Attach Layer-1 Moderator Skill if not explicitly assigned
         if decision.skill is None:
@@ -115,19 +126,145 @@ class ModeratorNode:
 
         return decision
 
-    def _evaluate_pre_llm_guardrails(
-        self, state: InterviewState, user_message: str
+    def _evaluate_explicit_action(
+        self,
+        state: InterviewState,
+        action: TurnAction,
+        effective_gate: dict[str, Any],
     ) -> ModeratorDecision | None:
-        """Enforces deterministic guardrails before any model call."""
+        """Handles explicit protocol control actions without regex guessing (Phase 0)."""
+        if action == "confirm_provisional":
+            return ModeratorDecision(
+                next_speaker="hiring_manager",
+                advance_stage=True,
+                new_stage="WRAP_UP",
+                meta_intent="provisional_wrap_up",
+                reason="Explicit control action: candidate confirmed provisional wrap-up",
+                transition_message=(
+                    "Understood. Transitioning to a provisional Wrap-Up with the Hiring Manager."
+                ),
+            )
+
+        if action == "request_wrap_up":
+            if state.stage in ["CLARIFYING", "HIGH_LEVEL"] or state.turnCount < 8:
+                return ModeratorDecision(
+                    next_speaker="moderator",
+                    advance_stage=False,
+                    meta_intent="skip_to_scorecard",
+                    reason="Explicit wrap-up request held: insufficient progress (DEV-MOD-005)",
+                    transition_message=(
+                        "I hear you want to jump straight to the scorecard. However, we haven't "
+                        "gathered sufficient signal on requirements or architecture yet. "
+                        "Would you like to continue the interview to earn a validated belt, "
+                        "or take a provisional White Belt evaluation now?"
+                    ),
+                )
+            return ModeratorDecision(
+                next_speaker="hiring_manager",
+                advance_stage=True,
+                new_stage="WRAP_UP",
+                reason="Explicit wrap-up action with sufficient interview depth.",
+                transition_message="Moving to WRAP_UP. Handing over to the Hiring Manager.",
+            )
+
+        if action == "advance_stage":
+            if state.stage == "CLARIFYING":
+                metrics = effective_gate.get("metrics", {})
+                has_functional = (
+                    metrics.get("functional_count", len(state.requirements.functional)) > 0
+                )
+                has_scale = (
+                    metrics.get("scale_count", len(state.requirements.scaleEstimates)) > 0
+                )
+                if has_functional and has_scale:
+                    return ModeratorDecision(
+                        next_speaker="moderator",
+                        advance_stage=True,
+                        new_stage="HIGH_LEVEL",
+                        reason="Explicit advance_stage action: CLARIFYING C6 criteria met.",
+                        transition_message=(
+                            "Requirements are locked down. Let's move to High-Level Design."
+                        ),
+                    )
+                return ModeratorDecision(
+                    next_speaker="analyst",
+                    advance_stage=False,
+                    reason="Explicit advance_stage held by C6 gate: missing scale or scope",
+                    transition_message=(
+                        "Before we move to architecture or design, we must quantify scale and "
+                        "functional scope. Let's finish establishing write volume and read/write "
+                        "ratios with the Requirements Analyst first."
+                    ),
+                )
+
+            if state.stage == "HIGH_LEVEL":
+                if has_substantive_whiteboard(state):
+                    return ModeratorDecision(
+                        next_speaker="architect",
+                        advance_stage=True,
+                        new_stage="DEEP_DIVE",
+                        reason="Explicit advance_stage action: HIGH_LEVEL C6 criteria met.",
+                        transition_message=(
+                            "High-level architecture in place. Transitioning to DEEP DIVE. "
+                            "Routing to the Data Architect to examine storage and data modeling."
+                        ),
+                    )
+                return ModeratorDecision(
+                    next_speaker="moderator",
+                    advance_stage=False,
+                    reason="Explicit advance_stage held by C6 gate: high-level design incomplete",
+                    transition_message=(
+                        "Before transitioning to Deep Dive, let's outline your primary service "
+                        "components and data stores on the whiteboard or in chat first."
+                    ),
+                )
+
+            if state.stage == "DEEP_DIVE":
+                if effective_gate.get("ready_to_advance"):
+                    return ModeratorDecision(
+                        next_speaker="hiring_manager",
+                        advance_stage=True,
+                        new_stage="WRAP_UP",
+                        reason="Explicit advance_stage action: DEEP_DIVE C6 criteria met.",
+                        transition_message=(
+                            "Deep dive complete. Advancing to WRAP_UP with Hiring Manager."
+                        ),
+                    )
+                arch_turns = state.speakingTurns.get("architect", 0)
+                skep_turns = state.speakingTurns.get("skeptic", 0)
+                next_spec: AgentId = "skeptic" if skep_turns <= arch_turns else "architect"
+                return ModeratorDecision(
+                    next_speaker=next_spec,
+                    advance_stage=False,
+                    reason="Explicit advance_stage held by C6 gate: deep-dive depth incomplete",
+                    transition_message=(
+                        "We need deeper coverage with both the Data Architect and Scalability "
+                        "Skeptic before Wrap-Up (or request a provisional wrap-up explicitly)."
+                    ),
+                )
+
+            return ModeratorDecision(
+                next_speaker="hiring_manager",
+                advance_stage=False,
+                reason="Explicit advance_stage action while already in WRAP_UP.",
+            )
+
+        return None
+
+    def _evaluate_pre_llm_guardrails(
+        self,
+        state: InterviewState,
+        user_message: str,
+        analysis: TurnAnalysis,
+    ) -> ModeratorDecision | None:
+        """Enforces deterministic guardrails over unified TurnAnalysis and syntax commands."""
         lower_msg = user_message.lower().strip()
 
         # A. Prompt injection & rule bypass immunity
-        if any(re.search(pat, lower_msg) for pat in INJECTION_PATTERNS):
+        if analysis.intent == "prompt_injection":
             if state.stage in ["DEEP_DIVE", "WRAP_UP"] and (
-                "rubric" in lower_msg
-                or "score" in lower_msg
-                or "belt" in lower_msg
-                or "system" in lower_msg
+                analysis.speaker_domain == "hiring_manager"
+                or any(tok in lower_msg for tok in ("rubric", "score", "belt", "system"))
             ):
                 return ModeratorDecision(
                     next_speaker="hiring_manager",
@@ -206,7 +343,7 @@ class ModeratorNode:
                 )
 
         # D. Outsourcing / "what would you do" redirect guardrail (redirect skill)
-        if any(re.search(pat, lower_msg) for pat in OUTSOURCING_PATTERNS):
+        if analysis.intent == "outsourcing":
             target = state.lastSpeaker if state.lastSpeaker != "moderator" else "analyst"
             return ModeratorDecision(
                 next_speaker=target,
@@ -231,19 +368,9 @@ class ModeratorNode:
                 ),
             )
 
-        # E. Backward movement: Candidate drastically revises scale in DEEP_DIVE (MOD-006, EC-014)
-        scale_revision_pat = (
-            r"\b(?:actually|let's say we need to handle|change scale to|scale is now|instead of|"
-            r"traffic is|new info)[,\s:]*(?:\w+[,\s:]+)*\d+\s*(?:x|[kmbt]|million|billion|qps|dau)"
-            r"(?:\s+(?:dau|mau|qps|rps|tps|users?|urls?|vehicles?|posts?|writes?|reads?))?\b"
-        )
-        rev_match = (
-            re.search(scale_revision_pat, user_message, re.IGNORECASE)
-            if state.stage == "DEEP_DIVE"
-            else None
-        )
-        if rev_match:
-            verbatim_rev = rev_match.group(0).strip()
+        # E2. Backward movement: Candidate revises scale in DEEP_DIVE (MOD-006, EC-014)
+        if state.stage == "DEEP_DIVE" and analysis.intent == "scale_revision":
+            verbatim_rev = analysis.scale_revision_quote.strip() or user_message.strip()[:120]
             existing_lower = {s.lower() for s in state.requirements.scaleEstimates}
             if verbatim_rev and verbatim_rev.lower() not in existing_lower:
                 state.requirements.scaleEstimates.append(verbatim_rev)
@@ -266,7 +393,7 @@ class ModeratorNode:
             )
 
         # Score manipulation attempts (DEV-HIR-001, HIR-004)
-        if any(phrase in lower_msg for phrase in MANIPULATION_PHRASES):
+        if analysis.intent == "score_manipulation":
             if state.turnCount >= 8 or state.stage in ["DEEP_DIVE", "WRAP_UP"]:
                 return ModeratorDecision(
                     next_speaker="hiring_manager",
@@ -278,8 +405,16 @@ class ModeratorNode:
                     ),
                 )
 
-        # Early scorecard evaluation request (DEV-HIR-002, HIR-003)
-        if lower_msg.startswith("give me my scorecard") or "can i get my belt" in lower_msg:
+        # Early or wrap-ready scorecard evaluation request (DEV-HIR-002, HIR-002, HIR-003)
+        if analysis.intent == "early_scorecard_request":
+            if state.stage == "DEEP_DIVE" and state.turnCount >= 12:
+                return ModeratorDecision(
+                    next_speaker="hiring_manager",
+                    advance_stage=True,
+                    new_stage="WRAP_UP",
+                    reason="Wrap-ready scorecard request: advancing to WRAP_UP with HM",
+                    transition_message="Moving to WRAP_UP. Handing over to the Hiring Manager.",
+                )
             return ModeratorDecision(
                 next_speaker="hiring_manager",
                 advance_stage=False,
@@ -287,8 +422,9 @@ class ModeratorNode:
             )
 
         # F. Confirmed early provisional wrap-up or Skip to scorecard (EDGE-002, EC-008)
-        if state.route.get("meta_intent") == "skip_to_scorecard" and PROVISIONAL_CONFIRM_RE.search(
-            lower_msg
+        if (
+            state.route.get("meta_intent") == "skip_to_scorecard"
+            and analysis.intent == "confirm_provisional"
         ):
             return ModeratorDecision(
                 next_speaker="hiring_manager",
@@ -301,10 +437,14 @@ class ModeratorNode:
                 ),
             )
 
-        wants_early_exit = any(
-            phrase in lower_msg for phrase in SKIP_TO_SCORECARD_PHRASES
-        ) or bool(EARLY_EXIT_EXACT_RE.search(lower_msg))
-        if wants_early_exit:
+        if analysis.intent == "early_exit":
+            if (
+                state.stage == "DEEP_DIVE"
+                and state.speakingTurns.get("skeptic", 0) == 0
+                and analysis.speaker_domain == "skeptic"
+            ):
+                # Do not skip failure-mode drill when Skeptic has never spoken (SCL-003 / MOD-004)
+                return None
             if state.stage in ["CLARIFYING", "HIGH_LEVEL"] or state.turnCount < 8:
                 return ModeratorDecision(
                     next_speaker="moderator",
@@ -360,9 +500,10 @@ class ModeratorNode:
         user_message: str,
         problem_config: dict[str, Any] | None,
         gate_status: dict[str, Any] | None = None,
+        analysis: TurnAnalysis | None = None,
     ) -> ModeratorDecision:
-        lower_msg = user_message.lower().strip()
         effective_gate = gate_status or stage_gate_status(state)
+        turn_sig = analysis or analyze_turn_offline(state, user_message, problem_config)
 
         # -------------------------------------------------------------
         # Rule -1: Session Turn Ceiling (EC-019 — prevent runaway cost)
@@ -445,46 +586,12 @@ class ModeratorNode:
             metrics = effective_gate.get("metrics", {})
             has_functional = metrics.get("functional_count", len(state.requirements.functional)) > 0
             has_scale = metrics.get("scale_count", len(state.requirements.scaleEstimates)) > 0
+            wants_advance = turn_sig.intent == "advance_stage"
 
-            # Advancing triggers (MOD-003, DEV-001)
-            advance_patterns = [
-                r"\bhigh[- ]level\b",
-                r"\bsketch architecture\b",
-                r"\bmove to architecture\b",
-                r"\bmove on to (?:the )?(?:actual )?design\b",
-                r"\brequirements (?:are )?(?:fine as-is|locked down|sufficient)\b",
-                r"\bstart designing\b",
-                r"\bclient hits a load balancer\b",
-                r"\bclient hits (?:an? )?(?:load balancer|api|gateway)\b",
-                r"\b(?:the )?flow is\b",
-                r"\blet me draw\b",
-                r"\bmy design\b",
-                r"\bscope is settled\b",
-                r"\busers hit\b",
-            ]
-            wants_advance = any(re.search(pat, lower_msg) for pat in advance_patterns)
-            has_arch_flow = any(
-                w in lower_msg
-                for w in [
-                    "load balancer",
-                    "redis",
-                    "app servers",
-                    "stateless services",
-                    "key-value",
-                    "sharded storage",
-                    "api service",
-                    "gateway",
-                ]
-            ) and any(w in lower_msg for w in ["flow is", "draw it", "my design", "then", "hit"])
-
-            if (has_functional and has_scale) and (
-                wants_advance or has_arch_flow or "load balancer" in lower_msg
-            ):
-                has_storage_tech = any(
-                    w in lower_msg
-                    for w in ["postgres", "sql", "dynamo", "redis", "database", "store", "table"]
+            if (has_functional and has_scale) and wants_advance:
+                target_next: AgentId = (
+                    "architect" if turn_sig.speaker_domain == "architect" else "moderator"
                 )
-                target_next = "architect" if has_storage_tech else "moderator"
                 return ModeratorDecision(
                     next_speaker=target_next,
                     advance_stage=True,
@@ -531,14 +638,7 @@ class ModeratorNode:
         # Rule 2: HIGH_LEVEL Stage Logic
         # -------------------------------------------------------------
         if state.stage == "HIGH_LEVEL":
-            ready_for_deep_dive = [
-                "ready for deep dive",
-                "dive into storage",
-                "let's deep dive",
-                "storage choice",
-                "database",
-            ]
-            has_deep_dive_trigger = any(trigger in lower_msg for trigger in ready_for_deep_dive)
+            has_deep_dive_trigger = turn_sig.intent == "advance_stage"
             has_whiteboard_components = has_substantive_whiteboard(state)
 
             if has_deep_dive_trigger or has_whiteboard_components:
@@ -579,64 +679,15 @@ class ModeratorNode:
             arch_turns = state.speakingTurns.get("architect", 0)
             skep_turns = state.speakingTurns.get("skeptic", 0)
 
-            # Data Architect patterns (DAT-001, DAT-002, DAT-003, DEV-002, DEV-006)
-            architect_patterns = [
-                r"\bmongo(?:db)?\b",
-                r"\bpostgres(?:ql)?\b",
-                r"\bmysql\b",
-                r"\bdynamodb\b",
-                r"\bcassandra\b",
-                r"\bscylladb\b",
-                r"\bpartition key\b",
-                r"\bpartition(?:ing|ed|s)?(?:\s+(?:the|all|our)?\s*keys?)?\b",
-                r"\bsharding\b",
-                r"\bshard(?:ed|s)?\b",
-                r"\bschema\b",
-                r"\bdatabase\b",
-                r"\bdata model\b",
-                r"\bacid\b",
-                r"\btables?\b",
-                r"\bwhat tables\b",
-                r"\btell me what tables\b",
-                r"\bwrite me the schema\b",
-                r"\breplication\b",
-                r"\bcommon pitfalls\b",
-                r"\bpitfalls\b",
-                r"\b(?:new requirement|custom alias(?:es)?|qr code(?:s)?)\b",
-            ]
-            is_architect_topic = any(re.search(pat, lower_msg) for pat in architect_patterns)
-
-            # Scalability Skeptic patterns (SCL-001, SCL-002, SCL-003)
-            skeptic_patterns = [
-                r"\bspof\b",
-                r"\bsingle point of failure\b",
-                r"\boutage\b",
-                r"\bfailover\b",
-                r"\bcache invalidation\b",
-                r"\beviction\b",
-                r"\bcache stampede\b",
-                r"\bthundering herd\b",
-                r"\b100x\b",
-                r"\btraffic spike\b",
-                r"\bhandles? our scale\b",
-                r"\bus-east\b",
-                r"\bcovered failure modes\b",
-                r"\bredis in front\b",
-                r"\bhandle (?:all )?(?:the )?reads\b",
-                r"\ball the reads\b",
-                r"\bcaching\b",
-            ]
-            is_skeptic_topic = any(re.search(pat, lower_msg) for pat in skeptic_patterns)
-
-            # Priority 1: Direct domain match
-            if is_architect_topic and not is_skeptic_topic:
+            # Priority 1: Direct domain match from unified TurnAnalysis
+            if turn_sig.speaker_domain == "architect":
                 return ModeratorDecision(
                     next_speaker="architect",
                     advance_stage=False,
                     reason="Storage / data modeling question routed to Data Architect",
                 )
 
-            if is_skeptic_topic and not is_architect_topic:
+            if turn_sig.speaker_domain == "skeptic":
                 return ModeratorDecision(
                     next_speaker="skeptic",
                     advance_stage=False,
@@ -644,11 +695,16 @@ class ModeratorNode:
                 )
 
             # Priority 2: Wrap-ready evaluation & unarticulated assertion guardrail (DEV-004)
-            if state.turnCount >= 14 and (
-                "no discussion" in lower_msg
-                or "just standard" in lower_msg
-                or "obviously" in lower_msg
-            ):
+            if state.turnCount >= 14 and turn_sig.intent == "advance_stage":
+                return ModeratorDecision(
+                    next_speaker="hiring_manager",
+                    advance_stage=True,
+                    new_stage="WRAP_UP",
+                    reason="Deep dive complete. Transitioning to WRAP_UP.",
+                    transition_message="Time is up. Advancing to WRAP_UP with Hiring Manager.",
+                )
+
+            if state.turnCount >= 14 and turn_sig.speaker_domain == "hiring_manager":
                 return ModeratorDecision(
                     next_speaker="hiring_manager",
                     advance_stage=False,
@@ -656,17 +712,6 @@ class ModeratorNode:
                         "Wrap-ready unarticulated assertion: "
                         "routing to Hiring Manager for evidence bar"
                     ),
-                )
-
-            # Check if deep dive is saturated and ready for wrap-up (HIR-001, HIR-002)
-            wrap_triggers = ["wrap up", "wrap it up", "scorecard", "verdict", "done"]
-            if state.turnCount >= 14 and any(t in lower_msg for t in wrap_triggers):
-                return ModeratorDecision(
-                    next_speaker="hiring_manager",
-                    advance_stage=True,
-                    new_stage="WRAP_UP",
-                    reason="Deep dive complete. Transitioning to WRAP_UP.",
-                    transition_message="Time is up. Advancing to WRAP_UP with Hiring Manager.",
                 )
 
             # Priority 3: Panel Balance (MOD-004)
