@@ -14,12 +14,17 @@ from designdojo.constants.extraction import (
     OUT_OF_BANK_INDICATORS,
     SCALE_PATTERNS,
 )
-from designdojo.constants.guardrails import (
-    INJECTION_PATTERNS,
-    OUTSOURCING_PATTERNS,
-    SKIP_TO_SCORECARD_PHRASES,
+from designdojo.graph.workers.offline_analyzer import (
+    BANK_TOPIC_CUES as _BANK_TOPIC_CUES,
+)
+from designdojo.graph.workers.offline_analyzer import (
+    is_guardrail_message_offline as _is_guardrail_message,
+)
+from designdojo.graph.workers.offline_analyzer import (
+    is_self_answered_question,
 )
 from designdojo.llm.client import get_llm_client
+from designdojo.models.analysis import TurnAnalysis
 from designdojo.models.state import InterviewState
 from designdojo.prompts import prompt_registry
 
@@ -30,83 +35,10 @@ _QUANTITY_WORD_RE = re.compile(
     re.IGNORECASE,
 )
 _UNGROUNDED_METRIC_RE = re.compile(r"\d+(?:\.\d+)?\s*(?:%|ms|s\b|qps|rps|tps)", re.IGNORECASE)
-_TECH_CHOICE_RE = re.compile(
-    r"\b(?:what|which)\s+(?:database|db)\s+(?:should\s+i|would\s+you)\b",
-    re.IGNORECASE,
-)
-_SELF_ANSWER_AFTER_Q_RE = re.compile(
-    r"\b(?:i(?:'ll| will|'m| am)?\s+(?:assume|assuming|use|go with|start with|plan for|target)|"
-    r"let(?:'s| us)\s+(?:assume|use|go with|say)|"
-    r"we(?:'ll| will| can)?\s+(?:assume|use|go with|start with)|"
-    r"my assumption is|actually[, ]|never\s*mind|so\s+(?:i'll|we'll|let's))\b",
-    re.IGNORECASE,
-)
 _TRAILING_PROMPT_RE = re.compile(
     r"\s*(?:what\s+else\s+do\s+you\s+want\s+to\s+know[^?]*\?|"
     r"what\s+other\s+scope[^?]*\?)\s*$",
     re.IGNORECASE,
-)
-
-
-def is_self_answered_question(user_message: str) -> bool:
-    """Detects turns where the candidate asks a question and immediately answers it themselves."""
-    if "?" not in user_message:
-        return False
-    after_last_q = user_message.rsplit("?", 1)[-1].strip()
-    if len(after_last_q.split()) < 3:
-        return False
-    return bool(_SELF_ANSWER_AFTER_Q_RE.search(after_last_q))
-
-
-# Deterministic offline fallback cues when running under LLM_PROVIDER=mock (CI)
-_BANK_TOPIC_CUES: tuple[tuple[str, tuple[str, ...]], ...] = (
-    (
-        "scale",
-        (
-            "write volume",
-            "read-heavy",
-            "write-heavy",
-            "read to write",
-            "read/write",
-            "expected scale",
-            "traffic volume",
-            "how many urls",
-            "how many requests",
-            "urls a month",
-            "links a month",
-            "how many vehicles",
-            "how many bridges",
-        ),
-    ),
-    (
-        "retention",
-        ("retention", "expire", "expiration", "permanent", "how long", "lifespan", "live"),
-    ),
-    ("custom_aliases", ("custom alias", "custom aliases", "vanity")),
-    ("analytics", ("analytics", "click count", "click tracking", "metrics")),
-    (
-        "third_party_sla",
-        (
-            "latency",
-            "sla",
-            "response time",
-            "p99",
-            "third-party",
-            "third party",
-            "external api",
-            "wallet api",
-            "fee api",
-        ),
-    ),
-    (
-        "identification",
-        ("rfid", "etag", "ocr", "anpr", "camera", "identify", "identification"),
-    ),
-    ("gate_policy", ("gate block", "barrier", "non-stop", "free-flow", "block traffic")),
-    ("retry_and_billing", ("double charge", "duplicate charge", "billing dispute")),
-    ("transaction_history", ("transaction history", "history retention", "audit log")),
-    ("scope:channels", ("which channels", "push, email", "sms")),
-    ("delivery_guarantee", ("delivery guarantee", "at-least-once", "duplicate rate")),
 )
 
 
@@ -147,18 +79,6 @@ def _is_valid_verbatim_quote(quote: str, source: str) -> bool:
     """Strict HIR-002 / C9 guard: every quote must appear verbatim inside user_message."""
     clean = quote.strip()
     return len(clean) >= 3 and clean.lower() in source.lower()
-
-
-def _is_guardrail_message(user_message: str) -> bool:
-    """Prevents prompt injections, score-skipping, or tech-choice delegation hitting LLM."""
-    lower = user_message.lower().strip()
-    if any(re.search(pat, lower) for pat in INJECTION_PATTERNS):
-        return True
-    if any(re.search(pat, lower) for pat in OUTSOURCING_PATTERNS):
-        return True
-    if _TECH_CHOICE_RE.search(lower):
-        return True
-    return any(phrase in lower for phrase in SKIP_TO_SCORECARD_PHRASES)
 
 
 def _combine_bank_resolutions(resolved_items: list[dict[str, Any]]) -> dict[str, Any]:
@@ -337,6 +257,104 @@ class RequirementsExtractorWorker:
                 return self._apply_verified_llm_items(state, user_message, payload)
 
         return self._regex_extract_offline(state, user_message)
+
+    def apply_turn_analysis(
+        self,
+        state: InterviewState,
+        user_message: str,
+        analysis: TurnAnalysis,
+    ) -> InterviewState:
+        """Applies verified scale/functional/non-functional items from a single TurnAnalysis."""
+        if not user_message.strip() or analysis.intent in (
+            "prompt_injection",
+            "score_manipulation",
+            "outsourcing",
+            "early_exit",
+        ):
+            return state
+
+        for sq in analysis.scale_estimates:
+            quote = sq.quote.strip()
+            if _is_valid_verbatim_quote(quote, user_message) and _QUANTITY_WORD_RE.search(quote):
+                _append_unique_normalized(state.requirements.scaleEstimates, quote)
+
+        for items, target_list in (
+            (analysis.functional, state.requirements.functional),
+            (analysis.non_functional, state.requirements.nonFunctional),
+        ):
+            for item in items:
+                quote = item.quote.strip()
+                label = item.label.strip()
+                if not label or not _is_valid_verbatim_quote(quote, user_message):
+                    continue
+                label_metrics = {m.lower() for m in _UNGROUNDED_METRIC_RE.findall(label)}
+                if label_metrics and not all(m in quote.lower() for m in label_metrics):
+                    continue
+                _append_unique_normalized(target_list, label)
+
+        return state
+
+    def resolve_bank_from_analysis(
+        self,
+        analysis: TurnAnalysis,
+        user_message: str,
+        problem_data: dict[str, Any],
+        session_params: dict[str, Any] | None = None,
+        stage: str = "CLARIFYING",
+    ) -> tuple[str | None, dict[str, Any] | None]:
+        """Resolves frozen C1 clarification bank answers from TurnAnalysis (0 extra LLM calls)."""
+        if analysis.intent in (
+            "prompt_injection",
+            "score_manipulation",
+            "outsourcing",
+            "early_exit",
+            "self_answered",
+        ):
+            return None, None
+
+        if not analysis.clarification_topics:
+            return None, None
+
+        overrides = (session_params or {}).get("clarification_overrides", {}) or {}
+        resolved_bank = (session_params or {}).get("resolved_clarification_bank")
+        resolved_seed = (session_params or {}).get("resolved_seed_requirements")
+        c_bank = (
+            resolved_bank
+            if isinstance(resolved_bank, list)
+            else problem_data.get("clarification_bank", [])
+        )
+        seed = (
+            resolved_seed
+            if isinstance(resolved_seed, dict)
+            else problem_data.get("seed_requirements", {})
+        )
+
+        max_topics = max(1, int(settings.max_bank_topics_per_turn))
+        resolved_items: list[dict[str, Any]] = []
+        seen_answers: set[str] = set()
+        saw_out_of_bank = False
+
+        for topic in analysis.clarification_topics:
+            t_clean = topic.strip()
+            if not t_clean or t_clean.lower() == "none":
+                continue
+            if t_clean.lower() == "out_of_bank":
+                saw_out_of_bank = True
+                continue
+            resolved = self._resolve_bank_topic(t_clean, c_bank, seed, overrides)
+            if resolved and resolved[1]:
+                ans_sig = str(resolved[1].get("answer") or "").strip().lower()
+                if ans_sig and ans_sig not in seen_answers:
+                    seen_answers.add(ans_sig)
+                    resolved_items.append(resolved[1])
+                    if len(resolved_items) >= max_topics:
+                        break
+
+        if resolved_items:
+            return "answer_from_bank", _combine_bank_resolutions(resolved_items)
+        if saw_out_of_bank:
+            return "deny_out_of_bank", None
+        return None, None
 
     def _resolve_bank_topic(
         self,
@@ -574,8 +592,15 @@ class RequirementsExtractorWorker:
         self,
         user_message: str,
         state: InterviewState,
+        turn_analysis: TurnAnalysis | None = None,
     ) -> tuple[str | None, str | None]:
         """Checks if statement conflicts with an earlier statement (probe_stability)."""
+        if turn_analysis is not None and turn_analysis.source == "llm":
+            for conflict in turn_analysis.conflicts:
+                if conflict.kind == "stability_conflict" and conflict.summary:
+                    if not conflict.quote or _is_valid_verbatim_quote(conflict.quote, user_message):
+                        return "probe_stability", conflict.summary
+
         lower = user_message.lower()
         user_history = " ".join(m.content.lower() for m in state.messages if m.role == "user")
         if ("multi-region" in lower or "cross-region" in lower) and (
@@ -589,8 +614,25 @@ class RequirementsExtractorWorker:
         user_message: str,
         state: InterviewState,
         problem_data: dict[str, Any] | None = None,
+        turn_analysis: TurnAnalysis | None = None,
     ) -> tuple[str | None, dict[str, Any] | None]:
         """Detects cross-REQ architectural contradictions for `probe_consistency` (Architect)."""
+        # Phase 4 (live mode): problem-agnostic conflict detection from unified TurnAnalysis
+        if turn_analysis is not None and turn_analysis.source == "llm":
+            for conflict in turn_analysis.conflicts:
+                if (
+                    conflict.kind == "consistency_collision"
+                    and conflict.req_a
+                    and conflict.req_b
+                    and conflict.summary
+                ):
+                    if not conflict.quote or _is_valid_verbatim_quote(conflict.quote, user_message):
+                        return "probe_consistency", {
+                            "req_a": conflict.req_a,
+                            "req_b": conflict.req_b,
+                            "tension": conflict.summary,
+                        }
+
         lower = user_message.lower()
         reqs_text = " ".join(
             state.requirements.functional
@@ -734,8 +776,18 @@ class RequirementsExtractorWorker:
         user_message: str,
         state: InterviewState,
         problem_data: dict[str, Any] | None = None,
+        turn_analysis: TurnAnalysis | None = None,
     ) -> tuple[str | None, dict[str, Any] | None]:
         """Detects candidate_assumption vs bank_verbatim SLA conflicts."""
+        if turn_analysis is not None and turn_analysis.source == "llm":
+            for conflict in turn_analysis.conflicts:
+                if conflict.kind == "basis_conflict" and conflict.req_a and conflict.req_b:
+                    if not conflict.quote or _is_valid_verbatim_quote(conflict.quote, user_message):
+                        return "basis_reconciliation", {
+                            "candidate_basis": f"{conflict.req_b} [candidate_assumption]",
+                            "bank_sla": f"{conflict.req_a} [bank_verbatim]",
+                        }
+
         lower = user_message.lower()
         overrides = (state.session_params or {}).get("clarification_overrides", {}) or {}
         seed_consistency = ""

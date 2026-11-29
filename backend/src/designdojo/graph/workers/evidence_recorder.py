@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 
 from designdojo.constants.extraction import RUBRIC_CLUES, UNARTICULATED_MARKERS
+from designdojo.models.analysis import TurnAnalysis
 from designdojo.models.state import EvidenceItem, InterviewState
 from designdojo.tools.hiring_tools import verify_quote
 
@@ -66,7 +67,12 @@ class EvidenceRecorderWorker:
 
     RUBRIC_CLUES = RUBRIC_CLUES
 
-    def process(self, state: InterviewState, user_message: str) -> InterviewState:
+    def process(
+        self,
+        state: InterviewState,
+        user_message: str,
+        turn_analysis: TurnAnalysis | None = None,
+    ) -> InterviewState:
         lower = user_message.lower().strip()
         if len(lower) < 15:
             return state
@@ -76,7 +82,31 @@ class EvidenceRecorderWorker:
             return state
 
         current_turn = state.turnCount
+        existing_quotes = {e.quote.lower() for e in state.scorecardDraft.evidence}
 
+        # Phase 4 (live mode): ingest semantic rubric evidence ONLY after pure-code verification
+        if turn_analysis is not None and turn_analysis.source == "llm":
+            for item in turn_analysis.rubric_evidence:
+                if item.rubric == "trade_off_articulation" and not item.is_articulated_tradeoff:
+                    continue
+                snippet = item.quote.strip()[:120].strip()
+                if (
+                    snippet
+                    and snippet.lower() not in existing_quotes
+                    and _is_substantive_snippet(snippet)
+                    and verify_quote(snippet, state.messages)
+                ):
+                    state.scorecardDraft.evidence.append(
+                        EvidenceItem(
+                            rubric=item.rubric,
+                            quote=snippet,
+                            turn=current_turn,
+                        )
+                    )
+                    existing_quotes.add(snippet.lower())
+            return state
+
+        # Offline / mock CI deterministic keyword fallback
         for rubric, keywords in self.RUBRIC_CLUES:
             for kw in keywords:
                 if kw in lower:
@@ -84,18 +114,18 @@ class EvidenceRecorderWorker:
                     snippet = self._extract_snippet(user_message, kw)[:90].strip()
                     if (
                         snippet
+                        and snippet.lower() not in existing_quotes
                         and _is_substantive_snippet(snippet)
                         and verify_quote(snippet, state.messages)
                     ):
-                        existing_quotes = [e.quote.lower() for e in state.scorecardDraft.evidence]
-                        if snippet.lower() not in existing_quotes:
-                            state.scorecardDraft.evidence.append(
-                                EvidenceItem(
-                                    rubric=rubric,
-                                    quote=snippet,
-                                    turn=current_turn,
-                                )
+                        state.scorecardDraft.evidence.append(
+                            EvidenceItem(
+                                rubric=rubric,
+                                quote=snippet,
+                                turn=current_turn,
                             )
+                        )
+                        existing_quotes.add(snippet.lower())
                     break
         return state
 

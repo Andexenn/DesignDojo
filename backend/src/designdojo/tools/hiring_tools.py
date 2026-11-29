@@ -32,6 +32,11 @@ _TRADEOFF_CONNECTORS: tuple[str, ...] = (
     "sacrifice",
     "expense",
     "rather than",
+    "exchange",
+    "drawback",
+    "downside",
+    "compromise",
+    "better than",
 )
 _TRADEOFF_STOPWORDS = {
     "cost",

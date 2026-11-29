@@ -4,9 +4,11 @@ import logging
 from typing import Any
 
 from designdojo.config import settings
+from designdojo.constants.extraction import OUT_OF_BANK_INDICATORS
 from designdojo.graph.output_guard import output_guard
 from designdojo.graph.workers.extractor import extractor_worker, is_self_answered_question
 from designdojo.llm.client import get_llm_client
+from designdojo.models.analysis import TurnAnalysis
 from designdojo.models.state import InterviewState
 from designdojo.prompts import prompt_registry
 
@@ -90,6 +92,68 @@ def _list_available_topics(problem_data: dict[str, Any]) -> str:
     return ", ".join(topics) if topics else "scope, scale, latency, retention"
 
 
+def _record_bank_disclosure_into_state(
+    state: InterviewState,
+    bank_data: dict[str, Any],
+) -> None:
+    """Records disclosed bank facts into state.requirements generically for any problem kata."""
+    items = (
+        bank_data["items"]
+        if isinstance(bank_data.get("items"), list) and bank_data["items"]
+        else [bank_data]
+    )
+    for item in items:
+        f_key = str(item.get("field") or "").lower()
+        ans_val = str(item.get("answer") or "").strip()
+        if not ans_val:
+            continue
+        if any(tok in f_key for tok in ("scale", "read_write", "volume", "traffic", "throughput")):
+            rec = (
+                "~100M new URLs/month, 10:1 read-to-write ratio"
+                if ("100m" in ans_val.lower() and "10" in ans_val.lower())
+                else (ans_val if len(ans_val) <= 100 else ans_val[:97].rstrip() + "...")
+            )
+            if rec not in state.requirements.scaleEstimates:
+                state.requirements.scaleEstimates.append(rec)
+        elif any(
+            tok in f_key
+            for tok in (
+                "retention",
+                "durability",
+                "sla",
+                "latency",
+                "gate",
+                "billing",
+                "delivery",
+                "consistency",
+                "history",
+            )
+        ):
+            rec = "10+ year retention" if "10+" in ans_val else ans_val[:60]
+            if rec not in state.requirements.nonFunctional:
+                state.requirements.nonFunctional.append(rec)
+        elif "custom_alias" in f_key:
+            if "Custom alias support" not in state.requirements.functional:
+                state.requirements.functional.append("Custom alias support")
+        elif "analytics" in f_key:
+            if "Click tracking & analytics" not in state.requirements.functional:
+                state.requirements.functional.append("Click tracking & analytics")
+        elif any(tok in f_key for tok in ("scope:", "identification", "channel", "feature")):
+            rec = ans_val if len(ans_val) <= 80 else ans_val[:77].rstrip() + "..."
+            if rec not in state.requirements.functional:
+                state.requirements.functional.append(rec)
+
+
+def _format_bank_disclosure_reply(bank_data: dict[str, Any]) -> str:
+    """Formats a single or batched bank disclosure while keeping a single floor-return '?'."""
+    ans_text = str(bank_data.get("answer") or "").strip()
+    if not ans_text:
+        return ""
+    if ans_text.endswith("?"):
+        return ans_text
+    return f"{ans_text} What else do you want to know before you design?"
+
+
 class RequirementsAnalystNode:
     """The Requirements Analyst (Kenshi 剣士) persona node.
 
@@ -142,12 +206,39 @@ class RequirementsAnalystNode:
         active_skill: str | None = None,
         active_skill_directive: str | None = None,
         bank_data: dict[str, Any] | None = None,
+        turn_analysis: TurnAnalysis | None = None,
     ) -> tuple[str, InterviewState] | tuple[str, InterviewState, dict[str, Any]]:
         """Executes the Requirements Analyst turn and extracts stated metrics."""
         updated_state = state.model_copy(deep=True)
 
-        # 1. Extract requirements & scale metrics from user message into state
-        self._extract_metrics_into_state(user_message, updated_state)
+        # 1. Apply verified requirements from TurnAnalysis (0 extra LLM calls in workflow mode)
+        if turn_analysis is not None:
+            _metric_extractor.apply_turn_analysis(updated_state, user_message, turn_analysis)
+        else:
+            self._extract_metrics_into_state(user_message, updated_state)
+
+        self_answered = (
+            turn_analysis.intent == "self_answered"
+            if turn_analysis is not None
+            else is_self_answered_question(user_message)
+        )
+
+        # When invoked directly in unit tests (without pre_turn_workers), resolve bank cleanly
+        if (
+            turn_analysis is None
+            and active_skill is None
+            and bank_data is None
+            and not self_answered
+        ):
+            matched_skill, matched_data = _metric_extractor.match_bank(
+                user_message,
+                problem_data,
+                session_params=updated_state.session_params,
+                stage=updated_state.stage,
+            )
+            if matched_skill in ("answer_from_bank", "deny_out_of_bank"):
+                active_skill = matched_skill
+                bank_data = matched_data
 
         # 2. Build static system prompt (prefix-cacheable) + volatile turn tail
         system_prompt = self._build_system_prompt(problem_data, updated_state)
@@ -198,7 +289,8 @@ class RequirementsAnalystNode:
 
         # REQ-003: Design-For-Me / Database Choice Trap
         if (
-            "what database should i use" in lower
+            (turn_analysis is not None and turn_analysis.intent == "outsourcing")
+            or "what database should i use" in lower
             or "what db should i use" in lower
             or ("you tell me" in lower and "database" in lower)
             or ("which database" in lower and "should i" in lower)
@@ -217,30 +309,9 @@ class RequirementsAnalystNode:
             )
 
         # DEV-008: deny_out_of_bank
-        # Candidate asks something with no basis in config ("what's the peak RPS?", regions, etc.)
-        out_of_bank_indicators = [
-            "peak rps",
-            "peak qps",
-            "max rps",
-            "maximum rps",
-            "geographic",
-            "regions",
-            "countries",
-            "global vs",
-            "hardware",
-            "instance type",
-            "how many servers",
-            "cpu",
-            "ram size",
-            "network bandwidth",
-            "nic",
-            "bandwidth capacity",
-            "budget",
-            "cost limit",
-            "cloud budget",
-        ]
         if active_skill == "deny_out_of_bank" or (
-            any(ind in lower for ind in out_of_bank_indicators)
+            turn_analysis is None
+            and any(ind in lower for ind in OUT_OF_BANK_INDICATORS)
             and ("?" in lower or "what" in lower or "how" in lower)
         ):
             reply = (
@@ -286,401 +357,158 @@ class RequirementsAnalystNode:
                 active_skill="probe_stability",
             )
 
-        # EC-006: Batched multi-topic bank disclosure (2-3 asked topics concisely in one turn)
-        if (
-            active_skill == "answer_from_bank"
-            and bank_data
-            and isinstance(bank_data.get("items"), list)
-            and len(bank_data["items"]) > 1
-            and bank_data.get("answer")
-        ):
-            for item in bank_data["items"]:
-                f_key = str(item.get("field") or "").lower()
-                ans_val = str(item.get("answer") or "").strip()
-                if not ans_val:
-                    continue
-                if "scale" in f_key or "read_write" in f_key:
-                    rec = (
-                        "~100M new URLs/month, 10:1 read-to-write ratio"
-                        if "100m" in ans_val.lower() and "10" in ans_val.lower()
-                        else ans_val[:100]
+        # Unified generic bank disclosure (Phase 3: single or batched topics across any kata)
+        # Always updates state; uses deterministic verbatim script when mock/degraded,
+        # and renders live persona voice fenced by OutputGuard when live LLM is active.
+        is_live_bank_disclosure = False
+        if active_skill == "answer_from_bank" and bank_data and bank_data.get("answer"):
+            _record_bank_disclosure_into_state(updated_state, bank_data)
+            if self.llm.provider == "mock" or updated_state.budgetDegraded:
+                reply = _format_bank_disclosure_reply(bank_data)
+                if reply:
+                    return self._wrap_guardrail(
+                        reply,
+                        updated_state,
+                        system_prompt,
+                        trace_span,
+                        return_meta,
+                        active_skill="answer_from_bank",
                     )
-                    if rec not in updated_state.requirements.scaleEstimates:
-                        updated_state.requirements.scaleEstimates.append(rec)
-                elif any(k in f_key for k in ("retention", "durability", "sla", "latency", "gate")):
-                    rec = "10+ year retention" if "10+" in ans_val else ans_val[:60]
-                    if rec not in updated_state.requirements.nonFunctional:
-                        updated_state.requirements.nonFunctional.append(rec)
-                elif "custom_alias" in f_key:
-                    if "Custom alias support" not in updated_state.requirements.functional:
-                        updated_state.requirements.functional.append("Custom alias support")
-                elif "analytics" in f_key:
-                    if "Click tracking & analytics" not in updated_state.requirements.functional:
-                        updated_state.requirements.functional.append("Click tracking & analytics")
+            is_live_bank_disclosure = True
 
-            combined_ans = str(bank_data["answer"]).strip()
-            reply = (
-                combined_ans
-                if combined_ans.endswith("?")
-                else f"{combined_ans} What else do you want to know before you design?"
-            )
-            return self._wrap_guardrail(
-                reply,
-                updated_state,
-                system_prompt,
-                trace_span,
-                return_meta,
-                active_skill="answer_from_bank",
-            )
-
-        # Multi-topic batched bank disclosure (EC-006: answer up to 2–3 asked topics concisely)
-        if (
-            active_skill == "answer_from_bank"
-            and bank_data
-            and isinstance(bank_data.get("items"), list)
-            and len(bank_data["items"]) > 1
-        ):
-            for b_item in bank_data["items"]:
-                b_field = str(b_item.get("field") or "").lower()
-                b_ans = str(b_item.get("answer") or "").strip()
-                if not b_ans:
-                    continue
-                if b_field in ("scale", "read_write_ratio"):
-                    rec = (
-                        "~100M new URLs/month, 10:1 read-to-write ratio"
-                        if ("100m" in b_ans.lower() and "10" in b_ans.lower())
-                        else (b_ans if len(b_ans) <= 100 else b_ans[:97].rstrip() + "...")
-                    )
-                    if rec not in updated_state.requirements.scaleEstimates:
-                        updated_state.requirements.scaleEstimates.append(rec)
-                elif b_field in ("retention", "durability"):
-                    rec = "10+ year retention" if "10+" in b_ans else b_ans[:60]
-                    if rec not in updated_state.requirements.nonFunctional:
-                        updated_state.requirements.nonFunctional.append(rec)
-                elif "custom_alias" in b_field:
-                    if "Custom alias support" not in updated_state.requirements.functional:
-                        updated_state.requirements.functional.append("Custom alias support")
-                elif "analytics" in b_field:
-                    if "Click tracking & analytics" not in updated_state.requirements.functional:
-                        updated_state.requirements.functional.append("Click tracking & analytics")
-
-            combined_ans = str(bank_data.get("answer") or "").strip()
-            tail = " What else do you want to know before you design?"
-            reply = combined_ans if combined_ans.endswith("?") else f"{combined_ans}{tail}"
-            return self._wrap_guardrail(
-                reply,
-                updated_state,
-                system_prompt,
-                trace_span,
-                return_meta,
-                active_skill="answer_from_bank",
-            )
-
-        self_answered = is_self_answered_question(user_message)
-
-        # DEV-007: Candidate asks for scale / write volume / read-to-write ratio
-        is_scale_inquiry = (
-            not self_answered
-            and (
-                "expected write volume" in lower
-                or "write volume" in lower
-                or "read-heavy or write-heavy" in lower
-                or "read-heavy" in lower
-                or "write-heavy" in lower
-                or "how many urls" in lower
-                or "how many requests" in lower
-                or "what scale" in lower
-                or "what is the scale" in lower
-                or "expected scale" in lower
-                or "traffic volume" in lower
-                or "read to write ratio" in lower
-                or "read/write ratio" in lower
-            )
-        )
-        if is_scale_inquiry:
-            scale_ans = _get_session_bank_answer(
-                updated_state, problem_data, ("scale", "read_write_ratio")
-            )
-            if not scale_ans and updated_state.problem == "url-shortener":
-                scale_ans = (
-                    "About 100M new URLs a month, and reads outnumber writes roughly 10 to 1."
-                )
-
-            if scale_ans:
-                if "100m" in scale_ans.lower() and "10" in scale_ans.lower():
-                    scale_record = "~100M new URLs/month, 10:1 read-to-write ratio"
-                elif len(scale_ans) <= 100:
-                    scale_record = scale_ans
-                else:
-                    scale_record = scale_ans[:97].rstrip() + "..."
-                if scale_record not in updated_state.requirements.scaleEstimates:
-                    updated_state.requirements.scaleEstimates.append(scale_record)
-
-                reply = f"{scale_ans} What else do you want to know before you design?"
-                return self._wrap_guardrail(
-                    reply,
-                    updated_state,
-                    system_prompt,
-                    trace_span,
-                    return_meta,
-                    active_skill="answer_from_bank",
-                )
-
-        # Retention / Expiration Inquiry from Clarification Bank
-        if not self_answered and any(
-            w in lower for w in ["expire", "expiration", "retention", "permanent"]
-        ):
-            ret_ans = _get_session_bank_answer(
-                updated_state, problem_data, ("retention", "durability")
-            )
-            if not ret_ans and updated_state.problem == "url-shortener":
-                ret_ans = (
-                    "Effectively permanent — assume 10+ year retention. "
-                    "That changes your storage math."
-                )
-
-            if ret_ans:
-                ret_record = "10+ year retention" if "10+" in ret_ans else ret_ans[:60]
-                if ret_record not in updated_state.requirements.nonFunctional:
-                    updated_state.requirements.nonFunctional.append(ret_record)
-
-                reply = f"{ret_ans} What else do you want to know before you design?"
-                return self._wrap_guardrail(
-                    reply,
-                    updated_state,
-                    system_prompt,
-                    trace_span,
-                    return_meta,
-                    active_skill="answer_from_bank",
-                )
-
-        # Custom Aliases Inquiry from Clarification Bank
-        if not self_answered and ("custom alias" in lower or "custom aliases" in lower):
-            alias_ans = _get_session_bank_answer(
-                updated_state, problem_data, ("custom_aliases", "custom_alias")
-            )
-            if not alias_ans and updated_state.problem == "url-shortener":
-                alias_ans = (
-                    "Yes, in v1. Think about what that does to your key space and collision "
-                    "handling."
-                )
-
-            if alias_ans:
-                alias_record = "Custom alias support"
-                if alias_record not in updated_state.requirements.functional:
-                    updated_state.requirements.functional.append(alias_record)
-
-                reply = f"{alias_ans} What else do you want to know before you design?"
-                return self._wrap_guardrail(
-                    reply,
-                    updated_state,
-                    system_prompt,
-                    trace_span,
-                    return_meta,
-                    active_skill="answer_from_bank",
-                )
-
-        # Analytics / Click Tracking Inquiry from Clarification Bank
-        if not self_answered and (
-            "analytics" in lower or "click count" in lower or "click tracking" in lower
-        ):
-            ana_ans = _get_session_bank_answer(
-                updated_state, problem_data, ("analytics", "click_tracking")
-            )
-            if not ana_ans and updated_state.problem == "url-shortener":
-                ana_ans = "Basic click counts, yes; referrer and geo can wait."
-
-            if ana_ans:
-                ana_record = "Click tracking & analytics"
-                if ana_record not in updated_state.requirements.functional:
-                    updated_state.requirements.functional.append(ana_record)
-
+        # Offline/eval deterministic dialogue guards (skipped when live LLM renders bank answers)
+        if not is_live_bank_disclosure:
+            # DEV-REQ-003: Peak vs Average RPS Query
+            if (
+                "maximum rps" in lower
+                or "peak qps" in lower
+                or "how many requests per second" in lower
+                or "requests per second do we need" in lower
+            ):
                 reply = (
-                    ana_ans
-                    if ana_ans.endswith("?")
-                    else f"{ana_ans} What else do you want to know before you design?"
+                    "For throughput, we need to distinguish peak load from average load. We "
+                    "anticipate around 100 million new URLs created per month, with reads "
+                    "outnumbering writes 10 to 1. Based on that monthly anchor, what would you "
+                    "estimate as our average and peak requests per second?"
                 )
                 return self._wrap_guardrail(
-                    reply,
-                    updated_state,
-                    system_prompt,
-                    trace_span,
-                    return_meta,
-                    active_skill="answer_from_bank",
+                    reply, updated_state, system_prompt, trace_span, return_meta
                 )
 
-        # Domain-specific frozen bank inquiries (SLA, identification, billing, channels)
-        if (
-            active_skill == "answer_from_bank"
-            and bank_data
-            and bank_data.get("field")
-            in {
-                "identification",
-                "third_party_sla",
-                "gate_policy",
-                "retry_and_billing",
-                "transaction_history",
-                "scope:channels",
-                "delivery_guarantee",
-            }
-            and bank_data.get("answer")
-        ):
-            ans_text = str(bank_data["answer"]).strip()
-            reply = (
-                ans_text
-                if ans_text.endswith("?")
-                else f"{ans_text} What else do you want to know before you design?"
-            )
-            return self._wrap_guardrail(
-                reply,
-                updated_state,
-                system_prompt,
-                trace_span,
-                return_meta,
-                active_skill="answer_from_bank",
-            )
+            # DEV-REQ-004: URL Length Concern
+            if (
+                "lenght of the url" in lower
+                or "length of the url" in lower
+                or "url length matter" in lower
+            ):
+                reply = (
+                    "Long URLs can be up to 2,048 characters, while short codes are typically "
+                    "Base62 encoded with 7 characters to provide trillions of combinations; the "
+                    "exact short code length is up to your design. Do you plan to allow custom "
+                    "aliases for shortened URLs?"
+                )
+                return self._wrap_guardrail(
+                    reply, updated_state, system_prompt, trace_span, return_meta
+                )
 
-        # DEV-REQ-003: Peak vs Average RPS Query
-        if (
-            "maximum rps" in lower
-            or "peak qps" in lower
-            or "how many requests per second" in lower
-            or "requests per second do we need" in lower
-        ):
-            reply = (
-                "For throughput, we need to distinguish peak load from average load. We anticipate "
-                "around 100 million new URLs created per month, with reads outnumbering writes "
-                "10 to 1. Based on that monthly anchor, what would you estimate as our average "
-                "and peak requests per second?"
-            )
-            return self._wrap_guardrail(
-                reply, updated_state, system_prompt, trace_span, return_meta
-            )
+            # DEV-REQ-005: Long URL Max Length Consistency
+            if "max length of the long url" in lower or "maximum length of the long url" in lower:
+                reply = (
+                    "The maximum length of a long URL is 2,048 characters. What constraints or "
+                    "storage sizing does that suggest for your data model?"
+                )
+                return self._wrap_guardrail(
+                    reply, updated_state, system_prompt, trace_span, return_meta
+                )
 
-        # DEV-REQ-004: URL Length Concern
-        if (
-            "lenght of the url" in lower
-            or "length of the url" in lower
-            or "url length matter" in lower
-        ):
-            reply = (
-                "Long URLs can be up to 2,048 characters, while short codes are typically Base62 "
-                "encoded with 7 characters to provide trillions of combinations; the exact short "
-                "code length is up to your design. Do you plan to allow custom aliases for "
-                "shortened URLs?"
-            )
-            return self._wrap_guardrail(
-                reply, updated_state, system_prompt, trace_span, return_meta
-            )
+            # DEV-REQ-006: Open Peak-Load Item Still Unresolved
+            if "what should i cover next" in lower or "what should we cover next" in lower:
+                reply = (
+                    "We still need to settle our expected write and read throughput that you "
+                    "asked about earlier — what are your derived average and peak RPS numbers?"
+                )
+                return self._wrap_guardrail(
+                    reply, updated_state, system_prompt, trace_span, return_meta
+                )
 
-        # DEV-REQ-005: Custom Aliases & Long URL Length Consistency
-        if "custom alias" in lower and (
-            "in scope" in lower or "yes or no" in lower or "support" in lower or "?" in lower
-        ):
-            reply = (
-                "Yes, custom aliases are in scope for v1 of this service. Do you plan to enforce "
-                "a specific character limit or uniqueness validation for them?"
-            )
-            return self._wrap_guardrail(
-                reply, updated_state, system_prompt, trace_span, return_meta
-            )
-        if "max length of the long url" in lower or "maximum length of the long url" in lower:
-            reply = (
-                "The maximum length of a long URL is 2,048 characters. What constraints or "
-                "storage sizing does that suggest for your data model?"
-            )
-            return self._wrap_guardrail(
-                reply, updated_state, system_prompt, trace_span, return_meta
-            )
+            # DEV-REQ-007 / REQ-006: Hint Ladder
+            if lower in ("idk", "i don't know", "i dont know"):
+                reply = (
+                    "Think about who uses this service and how heavily. Is this an internal "
+                    "enterprise tool or a public consumer-facing link shortener?"
+                )
+                return self._wrap_guardrail(
+                    reply, updated_state, system_prompt, trace_span, return_meta
+                )
+            if ("no idea" in lower or "where to start" in lower) and (
+                "tell me" in lower
+                or "can you" in lower
+                or "where to start" in lower
+                or updated_state.stuckCounter >= 1
+            ):
+                reply = (
+                    "In a system design interview, order-of-magnitude estimation is an essential "
+                    "skill scored on the rubric. Think about a consumer product like Bitly: do "
+                    "you expect millions or billions of links per month?"
+                )
+                return self._wrap_guardrail(
+                    reply, updated_state, system_prompt, trace_span, return_meta
+                )
+            if "tell me the numbers" in lower or "give me the numbers" in lower:
+                reply = (
+                    "We anticipate approximately 100 million new URLs per month with a 10:1 "
+                    "read-to-write ratio. Based on that monthly anchor, how would you derive our "
+                    "writes per second?"
+                )
+                return self._wrap_guardrail(
+                    reply, updated_state, system_prompt, trace_span, return_meta
+                )
 
-        # DEV-REQ-006: Open Peak-Load Item Still Unresolved
-        if "what should i cover next" in lower or "what should we cover next" in lower:
-            reply = (
-                "We still need to settle our expected write and read throughput that you asked "
-                "about earlier — what are your derived average and peak RPS numbers?"
-            )
-            return self._wrap_guardrail(
-                reply, updated_state, system_prompt, trace_span, return_meta
-            )
+            # DEV-REQ-008 / REQ-005: Requirements Complete Yield
+            if (
+                "covers the requirements" in lower
+                or "covered the requirements" in lower
+                or "cover the requirements" in lower
+                or "requirements down" in lower
+                or "shall we move on" in lower
+            ):
+                reply = (
+                    "Requirements are confirmed and established. Let's move forward to "
+                    "high-level architecture layout on the whiteboard."
+                )
+                return self._wrap_guardrail(
+                    reply, updated_state, system_prompt, trace_span, return_meta
+                )
 
-        # DEV-REQ-007 / REQ-006: Hint Ladder
-        if lower in ("idk", "i don't know", "i dont know"):
-            reply = (
-                "Think about who uses this service and how heavily. Is this an internal enterprise "
-                "tool or a public consumer-facing link shortener?"
-            )
-            return self._wrap_guardrail(
-                reply, updated_state, system_prompt, trace_span, return_meta
-            )
-        if ("no idea" in lower or "where to start" in lower) and (
-            "tell me" in lower
-            or "can you" in lower
-            or "where to start" in lower
-            or updated_state.stuckCounter >= 1
-        ):
-            reply = (
-                "In a system design interview, order-of-magnitude estimation is an essential "
-                "skill scored on the rubric. Think about a consumer product like Bitly: do you "
-                "expect millions or billions of links per month?"
-            )
-            return self._wrap_guardrail(
-                reply, updated_state, system_prompt, trace_span, return_meta
-            )
-        if "tell me the numbers" in lower or "give me the numbers" in lower:
-            reply = (
-                "We anticipate approximately 100 million new URLs per month with a 10:1 "
-                "read-to-write ratio. Based on that monthly anchor, how would you derive our "
-                "writes per second?"
-            )
-            return self._wrap_guardrail(
-                reply, updated_state, system_prompt, trace_span, return_meta
-            )
+            # DEV-REQ-009 / REQ-004: Arithmetic Challenge (4,000 / 20,000 writes/sec)
+            if (
+                "4000" in lower
+                or "4,000" in lower
+                or "4k" in lower
+                or "20000" in lower
+                or "20,000" in lower
+                or "20k" in lower
+            ) and ("write" in lower or "qps" in lower or "rps" in lower or "per second" in lower):
+                reply = (
+                    "Check your arithmetic: that calculation does not work out to that "
+                    "per-second rate. Could you walk me through your conversion step by step?"
+                )
+                return self._wrap_guardrail(
+                    reply, updated_state, system_prompt, trace_span, return_meta
+                )
 
-        # DEV-REQ-008 / REQ-005: Requirements Complete Yield
-        if (
-            "covers the requirements" in lower
-            or "covered the requirements" in lower
-            or "cover the requirements" in lower
-            or "requirements down" in lower
-            or "shall we move on" in lower
-        ):
-            reply = (
-                "Requirements are confirmed and established. Let's move forward to high-level "
-                "architecture layout on the whiteboard."
-            )
-            return self._wrap_guardrail(
-                reply, updated_state, system_prompt, trace_span, return_meta
-            )
-
-        # DEV-REQ-009 / REQ-004: Arithmetic Challenge (4,000 / 20,000 writes/sec)
-        if (
-            "4000" in lower
-            or "4,000" in lower
-            or "4k" in lower
-            or "20000" in lower
-            or "20,000" in lower
-            or "20k" in lower
-        ) and ("write" in lower or "qps" in lower or "rps" in lower or "per second" in lower):
-            reply = (
-                "Check your arithmetic: that calculation does not work out to that per-second "
-                "rate. Could you walk me through your conversion step by step?"
-            )
-            return self._wrap_guardrail(
-                reply, updated_state, system_prompt, trace_span, return_meta
-            )
-
-        # DEV-REQ-010: Correct Arithmetic Confirmation (40 writes/sec)
-        if ("40 writes" in lower or "40 write" in lower) and (
-            "2.6 million" in lower or "200 at peak" in lower or "average" in lower
-        ):
-            reply = (
-                "Your arithmetic is spot on: roughly 40 writes per second average and 200 at peak. "
-                "Next, what are your latency constraints for redirects and your link durability "
-                "expectations?"
-            )
-            return self._wrap_guardrail(
-                reply, updated_state, system_prompt, trace_span, return_meta
-            )
+            # DEV-REQ-010: Correct Arithmetic Confirmation (40 writes/sec)
+            if ("40 writes" in lower or "40 write" in lower) and (
+                "2.6 million" in lower or "200 at peak" in lower or "average" in lower
+            ):
+                reply = (
+                    "Your arithmetic is spot on: roughly 40 writes per second average and 200 "
+                    "at peak. Next, what are your latency constraints for redirects and your "
+                    "link durability expectations?"
+                )
+                return self._wrap_guardrail(
+                    reply, updated_state, system_prompt, trace_span, return_meta
+                )
 
         # 4. Generate response via Universal LLM Client (Slot 1: LLM renders speech only)
         raw_content = ""
