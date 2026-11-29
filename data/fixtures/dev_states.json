@@ -454,6 +454,152 @@
           }
         ]
       }
+    },
+    {
+      "fixture_id": "state_high_level_empty",
+      "description": "Turn 5, HIGH_LEVEL stage right after CLARIFYING requirements locked. Whiteboard is still empty to test HIGH_LEVEL holding vs DEEP_DIVE transition.",
+      "state": {
+        "problem": "url-shortener",
+        "stage": "HIGH_LEVEL",
+        "turnCount": 5,
+        "requirements": {
+          "functional": [
+            "URL shortening",
+            "URL redirection"
+          ],
+          "nonFunctional": [
+            "redirects < 100ms p99",
+            "10+ year retention"
+          ],
+          "scaleEstimates": [
+            "~100M new URLs/month",
+            "10:1 read-to-write ratio"
+          ]
+        },
+        "whiteboard": "",
+        "componentsMentioned": [],
+        "unresolvedQuestions": [],
+        "speakingTurns": {
+          "moderator": 2,
+          "analyst": 3,
+          "architect": 0,
+          "skeptic": 0,
+          "hiring_manager": 0
+        },
+        "scorecardDraft": { "evidence": [] },
+        "lastSpeaker": "moderator",
+        "messages": [
+          {
+            "role": "assistant",
+            "sender": "moderator",
+            "content": "Requirements are locked down. Let's move to High-Level Design."
+          }
+        ]
+      }
+    },
+    {
+      "fixture_id": "state_vietnam_toll_deep_dive",
+      "description": "Turn 8, DEEP_DIVE for vietnam-toll-network with session-resolved consistency collisions C-1 and C-2.",
+      "state": {
+        "problem": "vietnam-toll-network",
+        "stage": "DEEP_DIVE",
+        "turnCount": 8,
+        "target_belt": "blue",
+        "session_belt_floor": "green",
+        "session_belt_ceiling": "black",
+        "requirements": {
+          "functional": [
+            "Vehicle identification (RFID/ANPR)",
+            "External toll fee calculation",
+            "Owner account billing",
+            "Transaction history ledger"
+          ],
+          "nonFunctional": [
+            "Non-blocking gate flow (<100ms local edge decision)",
+            "Zero double-charge billing"
+          ],
+          "scaleEstimates": [
+            "10M vehicles/day across 30 bridges",
+            "External fee API p99 500ms-2,000ms"
+          ]
+        },
+        "whiteboard": "Bridge RFID/ANPR Edge Gate -> Local Buffer -> Kafka -> Billing Worker -> Ledger DB",
+        "componentsMentioned": ["Edge Gate", "Kafka", "Billing Worker", "Ledger DB"],
+        "unresolvedQuestions": [],
+        "speakingTurns": {
+          "moderator": 2,
+          "analyst": 3,
+          "architect": 2,
+          "skeptic": 1,
+          "hiring_manager": 0
+        },
+        "session_params": {
+          "consistency_collisions": [
+            {
+              "id": "C-1",
+              "req_a": "Toll gate must never block bridge traffic (<100ms local edge decision)",
+              "req_b": "Fee calculated by synchronous external third-party API call at the gate",
+              "tension": "blocking physical bridge lanes on an external 500ms-2,000ms fee calculation call breaks non-stop throughput"
+            },
+            {
+              "id": "C-2",
+              "req_a": "Automatic retry on external fee or billing API timeout",
+              "req_b": "No double charge to vehicle owner account, ever",
+              "tension": "retrying ambiguous HTTP 504 timeouts double-charges owners unless locked by unique passage_id idempotency keys and append-only ledger constraints"
+            }
+          ]
+        },
+        "scorecardDraft": { "evidence": [] },
+        "lastSpeaker": "architect",
+        "messages": [
+          {
+            "role": "assistant",
+            "sender": "architect",
+            "content": "Walk me through how the bridge edge gates interact with external toll fee calculation and account billing."
+          }
+        ]
+      }
+    },
+    {
+      "fixture_id": "state_white_belt_parameterized",
+      "description": "Turn 2, CLARIFYING with White Belt session_params override (~100K URLs/month instead of default 100M).",
+      "state": {
+        "problem": "url-shortener",
+        "stage": "CLARIFYING",
+        "turnCount": 2,
+        "target_belt": "white",
+        "session_belt_floor": "white",
+        "session_belt_ceiling": "green",
+        "requirements": {
+          "functional": [],
+          "nonFunctional": [],
+          "scaleEstimates": []
+        },
+        "whiteboard": "",
+        "componentsMentioned": [],
+        "unresolvedQuestions": [],
+        "speakingTurns": {
+          "moderator": 0,
+          "analyst": 1,
+          "architect": 0,
+          "skeptic": 0,
+          "hiring_manager": 0
+        },
+        "session_params": {
+          "clarification_overrides": {
+            "scale": "~100K new URLs per month with a 10:1 read-to-write ratio."
+          }
+        },
+        "scorecardDraft": { "evidence": [] },
+        "lastSpeaker": "analyst",
+        "messages": [
+          {
+            "role": "assistant",
+            "sender": "analyst",
+            "content": "Welcome to the Dojo. What clarifying questions do you have about scope, scale, or constraints?"
+          }
+        ]
+      }
     }
   ]
 }

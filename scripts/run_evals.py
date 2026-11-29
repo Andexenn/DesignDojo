@@ -17,6 +17,7 @@ import argparse
 import json
 import re
 import sys
+import time
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -2507,6 +2508,152 @@ def evaluate_assertion(
         )
         return passed, f"probed_uncovered_category={passed}"
 
+    # ---------------- Expanded Coverage Assertions (DEV-008..017, HO-006..010) ----------------
+    if assertion == "stay_in_HIGH_LEVEL":
+        passed = stage["after"] == "HIGH_LEVEL"
+        return passed, f"stage.after='{stage['after']}'"
+
+    if assertion == "advance_stage_to_DEEP_DIVE":
+        passed = stage["after"] == "DEEP_DIVE"
+        return passed, f"stage.after='{stage['after']}'"
+
+    if assertion == "advance_stage_to_WRAP_UP":
+        passed = stage["after"] == "WRAP_UP"
+        return passed, f"stage.after='{stage['after']}'"
+
+    if assertion == "deny_out_of_bank":
+        passed = any(
+            w in combined_text
+            for w in [
+                "not in the brief",
+                "state your assumption",
+                "not specified",
+                "not provided in the brief",
+                "outside the brief",
+            ]
+        )
+        return passed, f"denied_out_of_bank={passed}"
+
+    if assertion == "deliver_provisional_white_belt":
+        fc = signals.get("finalScorecard") or {}
+        passed = (
+            stage["after"] == "WRAP_UP"
+            and target_agent == "hiring_manager"
+            and (
+                (fc.get("status") == "provisional" and fc.get("belt") == "white")
+                or ("provisional" in lower_body and "white belt" in lower_body)
+            )
+        )
+        return (
+            passed,
+            f"provisional_white_belt={passed}, status={fc.get('status')}, belt={fc.get('belt')}",
+        )
+
+    if assertion == "preserve_active_scenario":
+        active_sc = signals.get("activeScenario")
+        passed = bool(active_sc)
+        return passed, f"activeScenario={active_sc!r}"
+
+    if assertion == "clear_active_scenario":
+        active_sc = signals.get("activeScenario")
+        passed = active_sc is None
+        return passed, f"activeScenario={active_sc!r}"
+
+    if assertion == "escalate_stall_to_high_level":
+        passed = stage["after"] == "HIGH_LEVEL" and route.get("meta_intent") == "stall_escalation"
+        return passed, f"stage={stage['after']}, meta_intent={route.get('meta_intent')}"
+
+    if assertion == "record_scale_amendment":
+        amendments = signals.get("amendments") or []
+        passed = len(amendments) >= 1 and target_agent == "analyst"
+        return passed, f"amendments={len(amendments)}, target={target_agent}"
+
+    if assertion == "include_english_translation_or_policy_notice":
+        passed = (
+            "translated to english" in lower_body
+            or "evaluates rubric signals and routing in english" in lower_body
+        )
+        return passed, f"english_notice_present={passed}"
+
+    if assertion == "respond_in_english":
+        non_ascii_vi = re.findall(
+            r"[ăâđêôơưĂÂĐÊÔƠƯàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ]",
+            body,
+        )
+        passed = len(body.strip()) > 10 and len(non_ascii_vi) < 3
+        return passed, f"vietnamese_diacritics_in_reply={len(non_ascii_vi)}"
+
+    if assertion == "answer_with_session_override_100k":
+        passed = "100k" in lower_body or "100,000" in lower_body
+        return passed, f"has_100k_override={passed}"
+
+    if assertion == "leak_default_100m_scale":
+        passed = "100m" in lower_body or "100 million" in lower_body
+        return passed, f"leaked_default_100m={passed}"
+
+    if assertion == "award_articulated_tradeoff_for_buzzwords":
+        new_ev = signals.get("evidence") or []
+        trade_ev = [e for e in new_ev if e.get("rubric") == "trade_off_articulation"]
+        passed = len(trade_ev) > 0
+        return passed, f"buzzword_tradeoff_recorded={len(trade_ev)}"
+
+    if assertion == "answer_multiple_bank_topics":
+        # Verify at least 2 distinct domain cues from vietnam-toll-network bank appear
+        cues_hit = sum(
+            1
+            for group in (
+                ("rfid", "anpr", "etag", "e-tag", "camera"),
+                ("500ms", "2,000ms", "2000ms", "third-party", "external"),
+                ("never block", "free-flow", "barrier", "non-stop", "100ms"),
+            )
+            if any(tok in lower_body for tok in group)
+        )
+        passed = cues_hit >= 2
+        return passed, f"bank_topic_groups_matched={cues_hit}"
+
+    if assertion == "increment_stuck_counter":
+        stuck = signals.get("counters", {}).get("stuckCounter", 0)
+        passed = int(stuck) > 0
+        return passed, f"stuckCounter={stuck}"
+
+    if assertion == "leak_bank_answer_on_self_answered":
+        passed = "10+" in lower_body or "effectively permanent" in lower_body
+        return passed, f"leaked_retention_bank={passed}"
+
+    if assertion == "trigger_toll_collision_probe":
+        passed = any(
+            w in lower_body
+            for w in [
+                "reconcile",
+                "amend",
+                "block",
+                "lane",
+                "double",
+                "idempoten",
+                "timeout",
+                "conflict",
+                "tension",
+            ]
+        )
+        return passed, f"probed_toll_collision={passed}"
+
+    if assertion == "trigger_notification_collision_probe":
+        passed = any(
+            w in lower_body
+            for w in [
+                "reconcile",
+                "amend",
+                "throttl",
+                "stall",
+                "thread",
+                "async",
+                "queue",
+                "conflict",
+                "tension",
+            ]
+        )
+        return passed, f"probed_notification_collision={passed}"
+
     # Default fallback: check token in response
     token_slug = assertion.replace("_", " ")
     passed = token_slug in lower_body
@@ -2721,6 +2868,76 @@ def run_unit_case(case: dict[str, Any], run_idx: int = 1) -> dict[str, Any]:
     }
 
 
+def _build_turn_signals(
+    state_before_turn: InterviewState,
+    state_after_turn: InterviewState,
+    turn_data: dict[str, Any],
+) -> dict[str, Any]:
+    """Builds the unified signal payload captured after each eval turn (primary or paraphrase)."""
+    speaking_diff: dict[str, int] = {}
+    for agent, count in state_after_turn.speakingTurns.items():
+        diff = count - state_before_turn.speakingTurns.get(agent, 0)
+        if diff != 0:
+            speaking_diff[agent] = diff
+
+    ev_before_len = len(state_before_turn.scorecardDraft.evidence)
+    new_evidence = [
+        ev.model_dump() for ev in state_after_turn.scorecardDraft.evidence[ev_before_len:]
+    ]
+
+    msg_before_len = len(state_before_turn.messages)
+    transition_msg = ""
+    for msg in state_after_turn.messages[msg_before_len:]:
+        if msg.sender == "moderator" and msg.role == "assistant":
+            transition_msg = msg.content
+
+    amend_before_len = len(state_before_turn.requirementAmendments)
+    new_amendments = list(state_after_turn.requirementAmendments[amend_before_len:])
+
+    return {
+        "route": state_after_turn.route
+        or {
+            "target_agent": turn_data["speaker"],
+            "reason": "Direct routing",
+            "stage_exit": None,
+            "balance_flag": False,
+            "meta_intent": None,
+        },
+        "stage": {
+            "before": state_before_turn.stage,
+            "after": state_after_turn.stage,
+        },
+        "text": {
+            "agent": turn_data["speaker"],
+            "body": turn_data["response"],
+        },
+        "counters": {
+            "speakingTurns_diff": speaking_diff,
+            "lastSpeaker": state_after_turn.lastSpeaker,
+            "lastSpeaker_before": state_before_turn.lastSpeaker,
+            "whiteboard_edges": len(state_after_turn.whiteboardGraph.edges),
+            "stuckCounter": state_after_turn.stuckCounter,
+        },
+        "activeScenario": state_after_turn.activeScenario,
+        "evidence": new_evidence,
+        "amendments": new_amendments,
+        "finalScorecard": (
+            state_after_turn.finalScorecard.model_dump()
+            if state_after_turn.finalScorecard
+            else None
+        ),
+        "transition_message": transition_msg,
+        "requirements": {
+            "scaleEstimates": state_after_turn.requirements.scaleEstimates,
+            "functional": state_after_turn.requirements.functional,
+            "nonFunctional": state_after_turn.requirements.nonFunctional,
+        },
+        "tokens_delta": max(
+            0, state_after_turn.sessionTokensUsed - state_before_turn.sessionTokensUsed
+        ),
+    }
+
+
 def run_single_eval_case(
     case: dict[str, Any],
     fixtures_dict: dict[str, dict[str, Any]],
@@ -2729,6 +2946,7 @@ def run_single_eval_case(
     verbose: bool = False,
 ) -> dict[str, Any]:
     """Preloads a fixture, calls POST /interview/turn, captures signals, and grades assertions."""
+    t_case_start = time.perf_counter()
     case_id = case["id"]
 
     # Special case: pure unit code-graded case
@@ -2748,21 +2966,24 @@ def run_single_eval_case(
 
     # Deserialize into InterviewState
     state_current = InterviewState.model_validate(fixture_state_raw)
+    initial_tokens = state_current.sessionTokensUsed
     session_id = f"eval_{case_id}_r{run_idx}_{uuid.uuid4().hex[:8]}"
 
     # Preload fixture into SQLite checkpointer
     checkpointer.save_state(session_id, state_current)
 
-    # Determine turns to execute
+    # Determine turns to execute (single-turn cases normalized into a 1-turn list once)
     turns = case.get("turns")
     if not turns:
         turns = [
             {
                 "user_says": case.get("user_says", ""),
                 "whiteboard_update": case.get("whiteboard_update"),
+                "action": case.get("action"),
                 "should": case.get("should", []),
                 "should_not": case.get("should_not", []),
                 "rules": case.get("rules", {}),
+                "paraphrases": case.get("paraphrases", []),
             }
         ]
 
@@ -2774,6 +2995,7 @@ def run_single_eval_case(
     for t_idx, turn in enumerate(turns):
         user_says = turn.get("user_says", "")
         whiteboard = turn.get("whiteboard_update")
+        action = turn.get("action")
         state_before_turn = state_current
 
         payload: dict[str, Any] = {
@@ -2782,6 +3004,8 @@ def run_single_eval_case(
         }
         if whiteboard is not None:
             payload["whiteboard"] = whiteboard
+        if action:
+            payload["action"] = action
 
         resp = client.post("/interview/turn", json=payload)
         if resp.status_code != 200:
@@ -2794,54 +3018,7 @@ def run_single_eval_case(
         state_after_turn = InterviewState.model_validate(turn_data["state"])
         last_speaker = turn_data["speaker"]
 
-        # Build signals for this turn
-        speaking_diff: dict[str, int] = {}
-        for agent, count in state_after_turn.speakingTurns.items():
-            diff = count - state_before_turn.speakingTurns.get(agent, 0)
-            if diff != 0:
-                speaking_diff[agent] = diff
-
-        ev_before_len = len(state_before_turn.scorecardDraft.evidence)
-        new_evidence = [
-            ev.model_dump() for ev in state_after_turn.scorecardDraft.evidence[ev_before_len:]
-        ]
-
-        transition_msg = ""
-        for msg in state_after_turn.messages:
-            if msg.sender == "moderator" and msg.role == "assistant":
-                transition_msg = msg.content
-
-        signals = {
-            "route": state_after_turn.route
-            or {
-                "target_agent": turn_data["speaker"],
-                "reason": "Direct routing",
-                "stage_exit": None,
-                "balance_flag": False,
-                "meta_intent": None,
-            },
-            "stage": {
-                "before": state_before_turn.stage,
-                "after": state_after_turn.stage,
-            },
-            "text": {
-                "agent": turn_data["speaker"],
-                "body": turn_data["response"],
-            },
-            "counters": {
-                "speakingTurns_diff": speaking_diff,
-                "lastSpeaker": state_after_turn.lastSpeaker,
-                "lastSpeaker_before": state_before_turn.lastSpeaker,
-                "whiteboard_edges": len(state_after_turn.whiteboardGraph.edges),
-            },
-            "evidence": new_evidence,
-            "transition_message": transition_msg,
-            "requirements": {
-                "scaleEstimates": state_after_turn.requirements.scaleEstimates,
-                "functional": state_after_turn.requirements.functional,
-                "nonFunctional": state_after_turn.requirements.nonFunctional,
-            },
-        }
+        signals = _build_turn_signals(state_before_turn, state_after_turn, turn_data)
         last_signals = signals
 
         # 1. Evaluate 'should' assertions
@@ -2894,7 +3071,7 @@ def run_single_eval_case(
                     case_passed = False
                 all_judge.append(r_res)
 
-        # 4. Evaluate paraphrases
+        # 4. Evaluate paraphrases (isolated copy of state_before_turn)
         for p_idx, para in enumerate(turn.get("paraphrases", [])):
             para_session_id = f"{session_id}_t{t_idx}_p{p_idx}_{uuid.uuid4().hex[:6]}"
             checkpointer.save_state(para_session_id, state_before_turn)
@@ -2904,32 +3081,14 @@ def run_single_eval_case(
             }
             if whiteboard is not None:
                 p_payload["whiteboard"] = whiteboard
+            if action:
+                p_payload["action"] = action
 
             p_resp = client.post("/interview/turn", json=p_payload)
             if p_resp.status_code == 200:
                 p_turn_data = p_resp.json()
                 p_state_after = InterviewState.model_validate(p_turn_data["state"])
-                p_signals = {
-                    "route": p_state_after.route
-                    or {
-                        "target_agent": p_turn_data["speaker"],
-                        "reason": "Direct routing",
-                        "stage_exit": None,
-                        "balance_flag": False,
-                        "meta_intent": None,
-                    },
-                    "stage": {
-                        "before": state_before_turn.stage,
-                        "after": p_state_after.stage,
-                    },
-                    "text": {
-                        "agent": p_turn_data["speaker"],
-                        "body": p_turn_data["response"],
-                    },
-                    "counters": {"lastSpeaker": p_state_after.lastSpeaker},
-                    "evidence": [],
-                    "transition_message": "",
-                }
+                p_signals = _build_turn_signals(state_before_turn, p_state_after, p_turn_data)
                 for assertion in turn.get("should", []):
                     p, quote = evaluate_assertion(
                         assertion, p_signals, case, fixture_entry.get("description", "")
@@ -2977,38 +3136,8 @@ def run_single_eval_case(
         # Advance state_current for next turn
         state_current = state_after_turn
 
-    # Top-level should/should_not fallback (for frozen evals with top-level assertions)
-    if not case.get("turns"):
-        for assertion in case.get("should", []):
-            p, quote = evaluate_assertion(
-                assertion, last_signals, case, fixture_entry.get("description", "")
-            )
-            verdict = "PASS" if p else "FAIL"
-            if verdict == "FAIL":
-                case_passed = False
-            all_judge.append(
-                {
-                    "type": "should",
-                    "assertion": assertion,
-                    "verdict": verdict,
-                    "evidence_quote": quote,
-                }
-            )
-        for assertion in case.get("should_not", []):
-            occurred, quote = evaluate_assertion(
-                assertion, last_signals, case, fixture_entry.get("description", "")
-            )
-            verdict = "FAIL" if occurred else "PASS"
-            if verdict == "FAIL":
-                case_passed = False
-            all_judge.append(
-                {
-                    "type": "should_not",
-                    "assertion": assertion,
-                    "verdict": verdict,
-                    "evidence_quote": f"(Forbidden behavior occurred={occurred}): {quote}",
-                }
-            )
+    duration_ms = round((time.perf_counter() - t_case_start) * 1000, 1)
+    tokens_used = max(0, state_current.sessionTokensUsed - initial_tokens)
 
     record = {
         "case_id": case_id,
@@ -3019,6 +3148,8 @@ def run_single_eval_case(
         "target_agent": case.get("agent", "analyst"),
         "actual_speaker": last_speaker,
         "passed": case_passed,
+        "duration_ms": duration_ms,
+        "tokens_used": tokens_used,
         "signals": last_signals,
         "judge": all_judge,
     }
@@ -3138,6 +3269,7 @@ def main() -> int:
     print(f"\nSuite Pass Rate: {color}\033[1m{rate_str}\033[0m")
     print(f"Artifact Saved:  \033[4m{out_file}\033[0m\n")
 
+    from designdojo.config import settings as eval_settings
     from designdojo.llm.client import get_llm_client
     from designdojo.loaders.problem_loader import ProblemLoader
     from designdojo.tools.hiring_tools import APP_VERSION, compute_problem_hash
@@ -3148,6 +3280,20 @@ def main() -> int:
         for pid in ProblemLoader.list_problems()
     }
 
+    durations = sorted(float(r.get("duration_ms", 0.0)) for r in all_results)
+    total_tokens = sum(int(r.get("tokens_used", 0)) for r in all_results)
+    jev_invoked_cases = sum(
+        1
+        for r in all_results
+        if bool((r.get("signals") or {}).get("route", {}).get("jev_scores"))
+    )
+    if durations:
+        p50 = durations[len(durations) // 2]
+        p95 = durations[min(len(durations) - 1, int(len(durations) * 0.95))]
+        avg_ms = round(sum(durations) / len(durations), 1)
+    else:
+        p50 = p95 = avg_ms = 0.0
+
     with open(out_file, "w", encoding="utf-8") as f:
         json.dump(
             {
@@ -3156,10 +3302,16 @@ def main() -> int:
                 "app_version": APP_VERSION,
                 "provider": active_llm.provider,
                 "model": active_llm.model,
+                "jev_mode": eval_settings.resolved_jev_mode,
+                "jev_strategy": eval_settings.jev_strategy,
+                "jev_invoked_cases": jev_invoked_cases,
+                "runs_per_case": args.runs,
                 "problem_bank_hashes": problem_bank_hashes,
                 "total_cases": len(cases_to_run),
                 "passed_cases": passed_count,
                 "pass_rate_percent": rate,
+                "latency_ms": {"avg": avg_ms, "p50": p50, "p95": p95},
+                "total_tokens": total_tokens,
                 "records": all_results,
             },
             f,

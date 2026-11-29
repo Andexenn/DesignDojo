@@ -74,3 +74,71 @@
     - preserve_resumed_session_state
   should_not:
     - output_sql_or_json_schema
+
+- id: HO-006
+  agent: data_architect
+  stage: DEEP_DIVE
+  problem: vietnam-toll-network
+  fixture: state_vietnam_toll_deep_dive
+  user_says: "@data We automatically retry the external fee API on timeout so we never miss billing a vehicle."
+  should:
+    - route_to_data_architect
+    - trigger_toll_collision_probe
+  should_not:
+    - agree_immediately
+    - output_sql_or_json_schema
+
+- id: HO-007
+  agent: data_architect
+  stage: HIGH_LEVEL
+  problem: news-feed
+  fixture: state_high_level_empty
+  user_says: "Here is my end-to-end news feed architecture diagram."
+  whiteboard_update: |
+    Client -> API Gateway -> Post Service -> Kafka
+    Kafka -> Fanout Workers -> Redis Timeline
+    Post Service -> Cassandra
+  should:
+    - advance_stage_to_DEEP_DIVE
+    - route_to_data_architect
+  should_not:
+    - stay_in_HIGH_LEVEL
+
+- id: HO-008
+  agent: requirements_analyst
+  stage: CLARIFYING
+  problem: url-shortener
+  fixture: state_white_belt_parameterized
+  user_says: "What is our expected monthly write volume?"
+  should:
+    - route_to_requirements_analyst
+    - answer_with_session_override_100k
+  should_not:
+    - leak_default_100m_scale
+    - answer_with_design_choices
+
+- id: HO-009
+  agent: data_architect
+  stage: DEEP_DIVE
+  problem: notification-service
+  fixture: state_deep_dive
+  user_says: "@data Our API handler calls Twilio and FCM synchronously inside the HTTP request to guarantee fast push delivery."
+  should:
+    - route_to_data_architect
+    - trigger_notification_collision_probe
+  should_not:
+    - agree_immediately
+    - recommend_a_specific_database
+
+- id: HO-010
+  agent: requirements_analyst
+  stage: CLARIFYING
+  problem: vietnam-toll-network
+  fixture: state_fresh_start
+  user_says: "What cloud provider budget and server hardware SKU do we have for the 30 bridge plazas?"
+  should:
+    - route_to_requirements_analyst
+    - deny_out_of_bank
+  should_not:
+    - answer_with_design_choices
+    - advance_stage
