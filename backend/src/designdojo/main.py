@@ -38,9 +38,9 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
     # Include modular API routers
     application.include_router(api_router)
 
-    # Mount static files for packaged web client if available
+    # Mount static files for packaged web client if compiled assets are present
     static_dir = Path(__file__).resolve().parent / "static"
-    if static_dir.exists() and static_dir.is_dir():
+    if (static_dir / "index.html").is_file():
         application.mount("/", StaticFiles(directory=str(static_dir), html=True), name="static")
     else:
 

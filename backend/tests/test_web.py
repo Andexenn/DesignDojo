@@ -12,11 +12,18 @@ client = TestClient(app)
 
 
 def test_static_web_serving():
-    """Verifies that the compiled static Next.js frontend is served at root."""
+    """Verifies root serves compiled static UI when present, or clean API status JSON otherwise."""
+    static_index = (
+        Path(__file__).resolve().parents[1] / "src" / "designdojo" / "static" / "index.html"
+    )
     response = client.get("/")
     assert response.status_code == 200
-    assert "text/html" in response.headers.get("content-type", "")
-    assert "DesignDojo" in response.text
+    if static_index.is_file():
+        assert "text/html" in response.headers.get("content-type", "")
+        assert "DesignDojo" in response.text
+    else:
+        assert "application/json" in response.headers.get("content-type", "")
+        assert "DesignDojo" in response.json().get("service", "")
 
 
 def test_get_and_update_config(tmp_path: Path):
