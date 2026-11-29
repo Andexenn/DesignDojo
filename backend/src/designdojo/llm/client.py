@@ -153,7 +153,7 @@ class UniversalLLMClient:
             resp.raise_for_status()
             data = resp.json()
             choice = data["choices"][0]
-            content = choice.get("message", {}).get("content", "").strip()
+            content = (choice.get("message", {}).get("content") or "").strip()
             return LLMResponse(
                 content=content,
                 model=data.get("model", self.model),
