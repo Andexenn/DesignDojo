@@ -1,6 +1,6 @@
 # Implementation Plan: Trusted Multi-User BYOK, Zero-Persistence Credentials & Local-Model Architecture
 
-> **Status:** Planning document — not yet implemented.  
+> **Status:** Implemented — verified by `backend/tests/test_byok_security.py` (`187 passed`).  
 > **Related Docs:** [`QA_AUDIT_AND_SSE_ASYNC_PLAN.md`](../benchmarks/QA_AUDIT_AND_SSE_ASYNC_PLAN.md) (closes Finding `C-03`) · [`OCI_DEPLOYMENT_PLAN.md`](./OCI_DEPLOYMENT_PLAN.md)
 
 ---
@@ -14,8 +14,8 @@ DesignDojo currently supports single-user local credential persistence via `POST
 3. **Credential Exfiltration & SSRF (`C-03`):** Allowing unauthenticated custom `base_url` overrides while retaining the server's stored API key allows an attacker to exfiltrate the server's `Authorization: Bearer` secret or probe OCI Instance Metadata (`169.254.169.254`) and internal VCN subnets (`10.0.2.x`).
 4. **Local Model Impossibility From Cloud:** A cloud-hosted backend on OCI **cannot** reach a user's `http://localhost:11434` (Ollama / LM Studio) or local OpenJev server behind their home NAT/firewall—and allowing `127.0.0.1` URLs in cloud mode turns into an SSRF vulnerability against the OCI VM itself.
 
-**Goal:** Deliver a **verifiably trustworthy Hybrid Demo + Stateless BYOK** architecture where:
-- **Competition judges & casual visitors** get 1-click **Instant Demo** access (rate-limited server demo key, zero friction).
+**Goal:** Deliver a **verifiably trustworthy Hybrid Free Tier + Stateless BYOK** architecture where:
+- **First-time visitors & evaluators** get 1-click **Included Free Tier** access (rate-limited server-sponsored key, zero friction).
 - **Power users bringing their own LLM or OpenJev keys** get **zero server-side persistence** (`sessionStorage` + per-request HTTPS headers + optional OpenRouter OAuth PKCE budget-capped keys).
 - **Zero-trust / local-model users** get a clear 1-command local `uv` path where keys and models never leave their machine.
 
@@ -28,12 +28,12 @@ Introduce an explicit runtime mode in `backend/src/designdojo/config.py`:
 | Capability | `DEPLOYMENT_MODE=local` (Default for `uv` / localhost) | `DEPLOYMENT_MODE=cloud` (Public OCI / Web) |
 | :--- | :--- | :--- |
 | **`POST /api/config` (disk save)** | Enabled (`~/.designdojo/config.json`, `0600`) | **Disabled (`HTTP 403`)** — prevents global state mutation |
-| **`GET /api/config/capabilities`** | Returns `mode="local"`, `ollama_supported=true`, `demo_available` | Returns `mode="cloud"`, `ollama_supported=false`, `demo_available=true`, `openrouter_oauth=true` |
+| **`GET /api/config/capabilities`** | Returns `mode="local"`, `ollama_supported=true`, `free_tier_available` | Returns `mode="cloud"`, `ollama_supported=false`, `free_tier_available=true`, `openrouter_oauth=true` |
 | **User BYOK Storage** | `~/.designdojo/config.json` (local disk) | **Browser `sessionStorage` ONLY** (wiped on tab close; zero server storage) |
 | **Credential Transport** | Loaded from local settings | Per-request HTTPS headers (`X-LLM-API-Key`, `X-Jev-API-Key`, etc.) |
 | **`Ollama (Local)` in Web UI** | Shown & functional (`http://127.0.0.1:11434`) | **Hidden in dropdown** + clear inline hint pointing to `uvx designdojo serve` |
-| **Outbound URL Guard** | Permits `127.0.0.1` / private LAN (e.g. `ryan-a1`) | **Strict HTTPS + DNS-resolved anti-SSRF blocklist** (no private/loopback/metadata IPs) |
-| **Default Demo Rate Limits** | Off | Per-IP rate limiter (`20 turns/hr`, `5 sessions/hr`) + existing `max_session_tokens` / `max_session_turns` ceilings |
+| **Outbound URL Guard** | Permits `127.0.0.1` / private LAN | **Strict HTTPS + DNS-resolved anti-SSRF blocklist** (no private/loopback/metadata IPs) |
+| **Included Free Tier Limits** | Off | Per-IP rate limiter (`20 turns/hr`, `5 sessions/hr`) + existing `max_session_tokens` / `max_session_turns` ceilings |
 
 ---
 
@@ -109,12 +109,13 @@ When DesignDojo runs on your OCI VM (`https://designdojo.yourdomain.com`), the F
 | Approach | Works With Cloud Backend? | Security & UX Verdict |
 | :--- | :---: | :--- |
 | **1. Local `uv` Self-Host (`uvx designdojo serve`)** | Runs 100% on user's machine | **Recommended.** Backend + Ollama + OpenJev all share the user's `localhost`; keys/prompts never leave the laptop. |
+| **1b. Local Backend + Remote VM over VPN / Managed SSH Tunnel** | Runs in `DEPLOYMENT_MODE=local` | **Supported first-class.** Direct private/VPN endpoints (e.g. `http://192.168.20.166:8080/v1`) and managed SSH port-forwards (`~/.ssh/config` aliases like `counting-server` → `127.0.0.1:8080`) are treated as local self-hosted models (API key optional). |
 | **2. Browser-Direct `fetch("http://localhost:11434")`** | Requires moving LangGraph/`OutputGuard` into browser | **Not recommended.** Breaks HTTPS Mixed Content rules, requires user to reconfigure `OLLAMA_ORIGINS` CORS, and duplicates Python orchestration logic. |
 | **3. User HTTPS Tunnel (`cloudflared tunnel` + Bearer Token)** | Yes (public `https://` URL) | **Optional power-user path.** Works seamlessly with our cloud anti-SSRF guard because the tunnel resolves to Cloudflare's public IP over HTTPS + Bearer auth. |
 
 ### Exact UI Behavior in `ConfigModal.tsx`
 - When `capabilities.mode === "cloud"`:
-  - Show a clean segmented mode toggle: **`Instant Demo (Free)`** | **`Bring Your Own Key`**.
+  - Show a clean segmented mode toggle: **`Free Tier (Included)`** | **`Bring Your Own Key`**.
   - Hide `Ollama (Local)` from the provider dropdown and display a quiet 1-line tip: *"Want to use local Ollama or keep keys offline? Run `uvx designdojo serve` locally."*
   - Under **Bring Your Own Key**, display a crisp privacy notice: *"Stored only in this browser tab (`sessionStorage`). Sent over HTTPS per turn; never saved on our server or logs."* + a **Clear Key** button.
   - Keep **OpenJev Mode** toggle dynamic (default `Off` → uses LLM; `On` → requires HTTPS Endpoint URL + Access Token).
