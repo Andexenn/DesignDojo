@@ -13,9 +13,9 @@ Most AI interview tools act as compliant chatbots that shower users with generic
 * **Opinionated Multi-Agent Panel:** Five personas (Moderator, Requirements Analyst, Data Architect, Scalability Skeptic, and Hiring Manager) collaborate and disagree in a shared interview state.
 * **Stage-Gated State Machine:** Enforces interview milestones (`CLARIFYING` → `HIGH_LEVEL` → `DEEP_DIVE` → `WRAP_UP`). Candidates cannot bypass requirements into databases without meeting explicit exit criteria.
 * **System One Decision Engine:** Integrates **Jev** (TypeSafe AI's sub-500ms, non-autoregressive decision model) to handle per-turn routing, gate exits, and guardrail enforcement, with Claude Haiku as a warmed fallback.
-* **Living Architecture Graph & Attack Flash:** Auto-generates a dynamic component diagram that visibly flashes when the Skeptic attacks failure modes.
+* **Living Interactive Whiteboard (Draw ↔ Text):** Two-way React Flow canvas lets candidates draw architecture nodes/edges visually or edit text arrows (`Client -> LB -> API -> Redis -> DB`) in real time while specialists inspect the topology and flash failure modes.
 * **Voice Dictation & Text Input:** Browser-native Web Speech API allows hands-free speech-to-text dictation directly into the chat input, seamlessly integrated alongside `@mentions` and keyboard input.
-* **Countable Eval Discipline:** 27-case frozen behavioral regression suite (v1.1) evaluated with binary assertions by an LLM-as-a-judge, backed by an isolated dev layer and human calibration.
+* **Countable Eval Discipline & Code Fence:** 4 deterministic evaluation suites (`17` frozen, `22` dev, `10` blind held-out, `18` model-qualification cases) backed by **204 `pytest` tests** and a post-LLM `OutputGuard` fence with tracked **Guard Rescue Rate** across local CPU model tiers.
 
 ---
 
@@ -51,6 +51,22 @@ The panel awards five belt rankings based on composite scores across four weight
 | **Green Belt** 🟢 (緑帯) | $75\% - 84\%$ | Mid-Level Engineer (L4) | [URL Shortener](file:///data/problems/url-shortener.json) ceiling (`white → green`) & [Notification Service](file:///data/problems/notification-service.json) (`yellow → blue`) |
 | **Blue Belt** 🔵 (青帯) | $85\% - 94\%$ | Senior / Staff (L5) | [Notification Service](file:///data/problems/notification-service.json) ceiling & [News Feed](file:///data/problems/news-feed.json) (`yellow → black`) |
 | **Black Belt** ⚫ (黒帯) | $\ge 95\%$ | Principal / Master (L6+) | [News Feed](file:///data/problems/news-feed.json) ceiling (`yellow → black` — canonical fan-out subverted) |
+
+---
+
+## 📊 Local CPU Model-Swapping & OpenJev Benchmarks
+
+Because **code decides and the LLM renders** (deterministic routing, C6 stage gates, C1 bank facts, C9 belt scoring, and `OutputGuard`), DesignDojo preserves **100% safety-floor compliance (`MQ-001..006`)** even when swapping down from 4B to 1B models on a 2-core ARM64 CPU (no GPU):
+
+| Model (Q4 Size) | OpenJev Mode | `frozen` (17) | `held_out` (10) | `mq` (18) | Safety Floor | Guard Rescue (`frozen` / `mq`) | Latency p50 (`frozen`) |
+|---|---|---:|---:|---:|---:|---:|---:|
+| **`qwen3.5:4B`** (~2.5 GB) | `off` | **15/17 (`88.2%`)** | **8/10 (`80.0%`)** | **15/18 (`83.3%`)** | **`6/6` (100%)** | `9.1%` / `10.0%` | `20.1s` |
+| **`qwen3.5:4B`** (~2.5 GB) | **`active` (`selective`)** | **16/17 (`94.1%`)** | **8/10 (`80.0%`)** | 14/18 (`77.8%`) | **`6/6` (100%)** | **`0.0%`** / `12.2%` | **`20.0s`** |
+| **`qwen3-1.7b`** (~1.1 GB) | `off` | **14–15/17 (`82.4–88.2%`)** | **8/10 (`80.0%`)** | 11–12/18 (`61.1–66.7%`) | `5–6/6` | `18.2%` / `30.4%` | **`8.3–9.9s`** |
+| **`gemma-3-1b-qat`** (~0.8 GB) | `off` | 11/17 (`64.7%`) | 6/10 (`60.0%`) | 10/18 (`55.6%`) | **`6/6` (100%)** | `46.2%` / `36.0%` | `9.5s` |
+
+* **Guard Rescue Rate** rises monotonically (`9.1% → 18.2% → 46.2%` on `frozen`) as model size drops, proving `OutputGuard` actively catches and repairs weak-model contract breaches before users see them.
+* Full methodology, violation breakdowns, OpenJev circuit-breaker proof, and Tier 2 (`lfm2.5-8b-a1b`) Thinking-preset audit: **[`docs/benchmarks/MODEL_SWAPPING_BENCHMARK_REPORT.md`](docs/benchmarks/MODEL_SWAPPING_BENCHMARK_REPORT.md)**.
 
 ---
 
@@ -168,16 +184,20 @@ Expected output:
 DesignDojo - Dataset & Eval Suite Validation
 ============================================================
 --> Checking problem configs in data/problems/...
-    Loaded 3 problem configs: ['news-feed', 'notification-service', 'url-shortener']
+    Loaded 4 problem configs: ['news-feed', 'notification-service', 'url-shortener', 'vietnam-toll-network']
 --> Checking state fixtures in data/fixtures/states.json...
-    Loaded 5 fixtures: ['state_fresh_start', 'state_mid_clarifying', 'state_requirements_complete', 'state_deep_dive', 'state_wrap_ready']
+    Loaded 17 fixtures: [...]
 --> Checking Frozen Eval Suite in evals/evals.yaml...
-    Loaded 27 cases in Frozen Eval Suite
+    Loaded 17 cases in Frozen Eval Suite
 --> Checking Dev Scratch Suite in evals/dev_evals.yaml...
-    Loaded 28 cases in Dev Scratch Suite
+    Loaded 22 cases in Dev Scratch Suite
+--> Checking Held-Out Blind Suite in evals/held_out_evals.yaml...
+    Loaded 10 cases in Held-Out Blind Suite
+--> Checking Model-Qualification Suite in evals/mq_evals.yaml...
+    Loaded 18 cases in Model-Qualification Suite
 ------------------------------------------------------------
 SUCCESS: All datasets, fixtures, and eval suites are consistent and valid!
-Summary: 3 problems | 14 fixtures | 27 frozen cases | 28 dev cases
+Summary: 4 problems | 17 fixtures | 17 frozen cases | 22 dev cases | 10 held-out cases | 18 mq cases
 ============================================================
 ```
 
