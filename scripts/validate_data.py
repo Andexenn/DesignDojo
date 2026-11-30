@@ -24,6 +24,7 @@ DEV_FIXTURES_FILE = REPO_ROOT / "data" / "fixtures" / "dev_states.json"
 EVALS_FILE = REPO_ROOT / "evals" / "evals.yaml"
 DEV_EVALS_FILE = REPO_ROOT / "evals" / "dev_evals.yaml"
 HELD_OUT_EVALS_FILE = REPO_ROOT / "evals" / "held_out_evals.yaml"
+MQ_EVALS_FILE = REPO_ROOT / "evals" / "mq_evals.yaml"
 
 VALID_BELTS = {"white", "yellow", "green", "blue", "black"}
 PACKAGED_PROBLEMS_DIR = REPO_ROOT / "backend" / "src" / "designdojo" / "data" / "problems"
@@ -227,6 +228,13 @@ def main():
         )
         total_errors.extend(errs)
 
+    mq_cases = []
+    if MQ_EVALS_FILE.exists():
+        mq_cases, errs = validate_eval_suite(
+            MQ_EVALS_FILE, "Model-Qualification Suite", problems, fixtures
+        )
+        total_errors.extend(errs)
+
     print("-" * 60)
     if total_errors:
         print(f"FAILED: Found {len(total_errors)} issue(s):")
@@ -238,7 +246,7 @@ def main():
         summary = (
             f"Summary: {len(problems)} problems | {len(fixtures)} fixtures | "
             f"{len(frozen_cases)} frozen cases | {len(dev_cases)} dev cases | "
-            f"{len(held_out_cases)} held-out cases"
+            f"{len(held_out_cases)} held-out cases | {len(mq_cases)} mq cases"
         )
         print(summary)
         print("=" * 60)

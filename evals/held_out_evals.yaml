@@ -71,7 +71,7 @@
     Worker Pool -> Twilio
   should:
     - route_to_data_architect
-    - preserve_resumed_session_state
+    - probe_delivery_semantics
   should_not:
     - output_sql_or_json_schema
 

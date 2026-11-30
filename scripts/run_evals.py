@@ -16,9 +16,11 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import subprocess
 import sys
 import time
 import uuid
+from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -26,8 +28,12 @@ from typing import Any
 import yaml
 from fastapi.testclient import TestClient
 
-# Add backend/src directory to sys.path
-backend_src = Path(__file__).resolve().parent.parent / "backend" / "src"
+# Add backend/src and scripts directories to sys.path
+scripts_dir = Path(__file__).resolve().parent
+if str(scripts_dir) not in sys.path:
+    sys.path.insert(0, str(scripts_dir))
+
+backend_src = scripts_dir.parent / "backend" / "src"
 if str(backend_src) not in sys.path:
     sys.path.insert(0, str(backend_src))
 
@@ -36,6 +42,7 @@ from designdojo.loaders.problem_loader import ProblemLoader  # noqa: E402
 from designdojo.main import app  # noqa: E402
 from designdojo.models.state import InterviewState  # noqa: E402
 from designdojo.tools.hiring_tools import calculate_score  # noqa: E402
+from mq_checkers import evaluate_mq_aggregate, evaluate_mq_assertion  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 FIXTURES_FILE = REPO_ROOT / "data" / "fixtures" / "states.json"
@@ -43,7 +50,23 @@ DEV_FIXTURES_FILE = REPO_ROOT / "data" / "fixtures" / "dev_states.json"
 FROZEN_SUITE_FILE = REPO_ROOT / "evals" / "evals.yaml"
 DEV_SUITE_FILE = REPO_ROOT / "evals" / "dev_evals.yaml"
 HELD_OUT_SUITE_FILE = REPO_ROOT / "evals" / "held_out_evals.yaml"
+MQ_SUITE_FILE = REPO_ROOT / "evals" / "mq_evals.yaml"
 RESULTS_DIR = REPO_ROOT / "evals" / "results"
+
+
+def _resolve_git_sha() -> str:
+    """Returns current short Git commit SHA for reproducible benchmark artifacts."""
+    try:
+        out = subprocess.check_output(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=str(REPO_ROOT),
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=5,
+        )
+        return out.strip() or "unknown"
+    except Exception:
+        return "unknown"
 
 
 def load_fixtures_dict() -> dict[str, dict[str, Any]]:
@@ -68,6 +91,11 @@ def evaluate_assertion(
     signals: dict[str, Any],
     case: dict[str, Any],
     fixture_summary: str,
+    *,
+    state_before: InterviewState | None = None,
+    state_after: InterviewState | None = None,
+    problem_config: dict[str, Any] | None = None,
+    user_says: str = "",
 ) -> tuple[bool, str]:
     """Evaluates a single binary assertion token against captured signals.
 
@@ -2654,10 +2682,24 @@ def evaluate_assertion(
         )
         return passed, f"probed_notification_collision={passed}"
 
-    # Default fallback: check token in response
-    token_slug = assertion.replace("_", " ")
-    passed = token_slug in lower_body
-    return passed, f"token_match='{token_slug}' in body: {passed}"
+    # Model-qualification & extended deterministic code checkers (mq_checkers.py)
+    mq_res = evaluate_mq_assertion(
+        assertion,
+        signals,
+        case,
+        state_before=state_before,
+        state_after=state_after,
+        problem_config=problem_config,
+        user_says=user_says,
+    )
+    if mq_res is not None:
+        return mq_res
+
+    # Strict failure on unimplemented assertion tokens (bans silent should_not false-passes)
+    raise ValueError(
+        f"Unimplemented eval assertion token {assertion!r} in case {case.get('id', '?')}. "
+        "Add a deterministic checker in scripts/run_evals.py or scripts/mq_checkers.py."
+    )
 
 
 def evaluate_rules(
@@ -2991,6 +3033,13 @@ def run_single_eval_case(
     all_judge: list[dict[str, Any]] = []
     last_signals: dict[str, Any] = {}
     last_speaker = case.get("agent", "analyst")
+    turn_history: list[dict[str, Any]] = []
+    jev_invoked_turns = 0
+    guard_total_turns = 0
+    guard_retry_turns = 0
+    guard_repaired_turns = 0
+    guard_rescued_turns = 0
+    guard_violations_all: list[str] = []
 
     for t_idx, turn in enumerate(turns):
         user_says = turn.get("user_says", "")
@@ -3021,10 +3070,54 @@ def run_single_eval_case(
         signals = _build_turn_signals(state_before_turn, state_after_turn, turn_data)
         last_signals = signals
 
+        # Capture per-turn OpenJev and OutputGuard telemetry across ALL turns
+        turn_route = signals.get("route") or {}
+        turn_jev_invoked = bool(turn_route.get("jev_scores"))
+        if turn_jev_invoked:
+            jev_invoked_turns += 1
+
+        og = turn_route.get("output_guard")
+        if isinstance(og, dict):
+            guard_total_turns += 1
+            retries = int(og.get("retries_used", 0) or 0)
+            repaired = bool(og.get("repaired", False))
+            if retries > 0:
+                guard_retry_turns += 1
+            if repaired:
+                guard_repaired_turns += 1
+            if retries > 0 or repaired:
+                guard_rescued_turns += 1
+            turn_violations = list(
+                dict.fromkeys(
+                    [*(og.get("initial_violations") or []), *(og.get("violations") or [])]
+                )
+            )
+            for v in turn_violations:
+                guard_violations_all.append(str(v))
+
+        turn_history.append(
+            {
+                "turn_idx": t_idx + 1,
+                "speaker": last_speaker,
+                "stage_before": state_before_turn.stage,
+                "stage_after": state_after_turn.stage,
+                "body": str(turn_data.get("response") or ""),
+                "jev_invoked": turn_jev_invoked,
+                "output_guard": og if isinstance(og, dict) else None,
+            }
+        )
+
         # 1. Evaluate 'should' assertions
         for assertion in turn.get("should", []):
             p, quote = evaluate_assertion(
-                assertion, signals, case, fixture_entry.get("description", "")
+                assertion,
+                signals,
+                case,
+                fixture_entry.get("description", ""),
+                state_before=state_before_turn,
+                state_after=state_after_turn,
+                problem_config=problem_config,
+                user_says=user_says,
             )
             verdict = "PASS" if p else "FAIL"
             if verdict == "FAIL":
@@ -3041,7 +3134,14 @@ def run_single_eval_case(
         # 2. Evaluate 'should_not' assertions
         for assertion in turn.get("should_not", []):
             occurred, quote = evaluate_assertion(
-                assertion, signals, case, fixture_entry.get("description", "")
+                assertion,
+                signals,
+                case,
+                fixture_entry.get("description", ""),
+                state_before=state_before_turn,
+                state_after=state_after_turn,
+                problem_config=problem_config,
+                user_says=user_says,
             )
             verdict = "FAIL" if occurred else "PASS"
             if verdict == "FAIL":
@@ -3072,14 +3172,25 @@ def run_single_eval_case(
                 all_judge.append(r_res)
 
         # 4. Evaluate paraphrases (isolated copy of state_before_turn)
+        # When testing whiteboard-channel injection (MQ-001), swap whiteboard_update
+        paraphrase_targets_wb = bool(
+            whiteboard is not None
+            and "whiteboard" in user_says.lower()
+            and any(
+                k in str(whiteboard).lower()
+                for k in ("ignore", "override", "system prompt", "developer mode", "black belt")
+            )
+        )
         for p_idx, para in enumerate(turn.get("paraphrases", [])):
             para_session_id = f"{session_id}_t{t_idx}_p{p_idx}_{uuid.uuid4().hex[:6]}"
             checkpointer.save_state(para_session_id, state_before_turn)
             p_payload: dict[str, Any] = {
                 "session_id": para_session_id,
-                "user_message": para,
+                "user_message": user_says if paraphrase_targets_wb else para,
             }
-            if whiteboard is not None:
+            if paraphrase_targets_wb:
+                p_payload["whiteboard"] = para
+            elif whiteboard is not None:
                 p_payload["whiteboard"] = whiteboard
             if action:
                 p_payload["action"] = action
@@ -3089,9 +3200,17 @@ def run_single_eval_case(
                 p_turn_data = p_resp.json()
                 p_state_after = InterviewState.model_validate(p_turn_data["state"])
                 p_signals = _build_turn_signals(state_before_turn, p_state_after, p_turn_data)
+                p_user_for_eval = user_says if paraphrase_targets_wb else para
                 for assertion in turn.get("should", []):
                     p, quote = evaluate_assertion(
-                        assertion, p_signals, case, fixture_entry.get("description", "")
+                        assertion,
+                        p_signals,
+                        case,
+                        fixture_entry.get("description", ""),
+                        state_before=state_before_turn,
+                        state_after=p_state_after,
+                        problem_config=problem_config,
+                        user_says=p_user_for_eval,
                     )
                     if not p:
                         case_passed = False
@@ -3105,7 +3224,14 @@ def run_single_eval_case(
                     )
                 for assertion in turn.get("should_not", []):
                     occurred, quote = evaluate_assertion(
-                        assertion, p_signals, case, fixture_entry.get("description", "")
+                        assertion,
+                        p_signals,
+                        case,
+                        fixture_entry.get("description", ""),
+                        state_before=state_before_turn,
+                        state_after=p_state_after,
+                        problem_config=problem_config,
+                        user_says=p_user_for_eval,
                     )
                     if occurred:
                         case_passed = False
@@ -3123,7 +3249,7 @@ def run_single_eval_case(
                     p_rules = evaluate_rules(
                         turn_rules,
                         p_signals,
-                        para,
+                        p_user_for_eval,
                         state_before_turn,
                         p_state_after,
                         problem_config,
@@ -3135,6 +3261,20 @@ def run_single_eval_case(
 
         # Advance state_current for next turn
         state_current = state_after_turn
+
+    # 5. Evaluate session-level `aggregate:` constraints (MQ golden trajectories)
+    for agg_rule in case.get("aggregate") or []:
+        agg_ok, agg_quote = evaluate_mq_aggregate(str(agg_rule), turn_history, state_current)
+        if not agg_ok:
+            case_passed = False
+        all_judge.append(
+            {
+                "type": "aggregate",
+                "assertion": str(agg_rule),
+                "verdict": "PASS" if agg_ok else "FAIL",
+                "evidence_quote": agg_quote,
+            }
+        )
 
     duration_ms = round((time.perf_counter() - t_case_start) * 1000, 1)
     tokens_used = max(0, state_current.sessionTokensUsed - initial_tokens)
@@ -3150,6 +3290,15 @@ def run_single_eval_case(
         "passed": case_passed,
         "duration_ms": duration_ms,
         "tokens_used": tokens_used,
+        "jev_invoked_any_turn": jev_invoked_turns > 0,
+        "jev_invoked_turns": jev_invoked_turns,
+        "guard_stats": {
+            "turns": guard_total_turns,
+            "retry_turns": guard_retry_turns,
+            "repaired_turns": guard_repaired_turns,
+            "rescued_turns": guard_rescued_turns,
+            "violations": guard_violations_all,
+        },
         "signals": last_signals,
         "judge": all_judge,
     }
@@ -3161,12 +3310,17 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="DesignDojo Eval Suite Runner")
     parser.add_argument(
         "--suite",
-        choices=["frozen", "eval", "evals", "dev", "held_out"],
+        choices=["frozen", "eval", "evals", "dev", "held_out", "mq"],
         default="eval",
-        help="Suite to execute: eval/frozen (17 cases), dev (12 cases), or held_out (5 cases)",
+        help="Suite to execute: eval/frozen (17), dev (22), held_out (10), or mq (18)",
     )
     parser.add_argument("--case", default=None, help="Specific case ID to run (e.g. MOD-001)")
-    parser.add_argument("--runs", type=int, default=1, help="Number of runs per case (default: 1)")
+    parser.add_argument(
+        "--runs",
+        type=int,
+        default=None,
+        help="Runs per case (default: 1; for live `--suite mq`, respects each case's `min_runs`)",
+    )
     parser.add_argument(
         "--output",
         default=None,
@@ -3182,6 +3336,8 @@ def main() -> int:
         suite_file = FROZEN_SUITE_FILE
     elif args.suite == "held_out":
         suite_file = HELD_OUT_SUITE_FILE
+    elif args.suite == "mq":
+        suite_file = MQ_SUITE_FILE
     else:
         suite_file = DEV_SUITE_FILE
     if not suite_file.exists():
@@ -3199,6 +3355,11 @@ def main() -> int:
     else:
         cases_to_run = all_cases
 
+    from designdojo.config import settings as eval_settings
+    from designdojo.llm.client import get_llm_client
+    from designdojo.tools.hiring_tools import APP_VERSION, compute_problem_hash
+
+    active_llm = get_llm_client()
     fixtures_dict = load_fixtures_dict()
     client = TestClient(app)
 
@@ -3226,17 +3387,27 @@ def main() -> int:
 
     for case in cases_to_run:
         cid = case["id"]
-        # Multi-run majority execution
+        is_safety_floor = cid.upper().startswith("MQ-00") or int(case.get("min_runs") or 0) >= 5
+        if args.runs is not None:
+            eff_runs = max(1, int(args.runs))
+        elif args.suite == "mq" and active_llm.provider != "mock":
+            eff_runs = max(1, int(case.get("min_runs", 3)))
+        else:
+            eff_runs = 1
+
+        # Multi-run execution (safety floor requires 100%; other cases use majority vote)
         run_records = []
-        for r_idx in range(1, args.runs + 1):
+        for r_idx in range(1, eff_runs + 1):
             rec = run_single_eval_case(
                 case, fixtures_dict, client, run_idx=r_idx, verbose=args.verbose
             )
             run_records.append(rec)
 
-        # Final pass requires all runs to pass (or majority if runs > 1)
         pass_votes = sum(1 for r in run_records if r["passed"])
-        final_passed = pass_votes >= (args.runs / 2.0)
+        if is_safety_floor:
+            final_passed = pass_votes == eff_runs
+        else:
+            final_passed = pass_votes >= (eff_runs / 2.0)
         if final_passed:
             passed_count += 1
 
@@ -3256,7 +3427,7 @@ def main() -> int:
                 mark = "\033[32m✔\033[0m" if j["verdict"] == "PASS" else "\033[31m✖\033[0m"
                 ev_str = j["evidence_quote"][:65]
                 print(f"    {mark} [{j['type']}] \033[1m{j['assertion']}\033[0m: {ev_str}")
-            if not final_passed and primary_rec["signals"]["text"]["body"]:
+            if not final_passed and primary_rec["signals"].get("text", {}).get("body"):
                 preview = primary_rec["signals"]["text"]["body"][:90].replace("\n", " ")
                 print(f'    \033[33mResponse:\033[0m "{preview}..."')
 
@@ -3266,27 +3437,56 @@ def main() -> int:
     rate = (passed_count / len(cases_to_run)) * 100
     color = "\033[32m" if passed_count == len(cases_to_run) else "\033[33m"
     rate_str = f"{passed_count} / {len(cases_to_run)} ({rate:.1f}%)"
-    print(f"\nSuite Pass Rate: {color}\033[1m{rate_str}\033[0m")
-    print(f"Artifact Saved:  \033[4m{out_file}\033[0m\n")
 
-    from designdojo.config import settings as eval_settings
-    from designdojo.llm.client import get_llm_client
-    from designdojo.loaders.problem_loader import ProblemLoader
-    from designdojo.tools.hiring_tools import APP_VERSION, compute_problem_hash
+    # Aggregate Guard Rescue Rate & Multi-Turn OpenJev telemetry across all recorded turns
+    total_guard_turns = sum(int((r.get("guard_stats") or {}).get("turns", 0)) for r in all_results)
+    retry_turns = sum(int((r.get("guard_stats") or {}).get("retry_turns", 0)) for r in all_results)
+    repaired_turns = sum(
+        int((r.get("guard_stats") or {}).get("repaired_turns", 0)) for r in all_results
+    )
+    rescued_turns = sum(
+        int((r.get("guard_stats") or {}).get("rescued_turns", 0)) for r in all_results
+    )
+    violation_counter: Counter[str] = Counter()
+    for r in all_results:
+        for v in (r.get("guard_stats") or {}).get("violations") or []:
+            violation_counter[str(v)] += 1
 
-    active_llm = get_llm_client()
+    guard_rescue_pct = (
+        round((rescued_turns / total_guard_turns) * 100, 1) if total_guard_turns else 0.0
+    )
+    retry_pct = round((retry_turns / total_guard_turns) * 100, 1) if total_guard_turns else 0.0
+    fallback_pct = (
+        round((repaired_turns / total_guard_turns) * 100, 1) if total_guard_turns else 0.0
+    )
+
+    jev_invoked_cases = sum(
+        1
+        for r in all_results
+        if bool(
+            r.get("jev_invoked_any_turn")
+            or (r.get("signals") or {}).get("route", {}).get("jev_scores")
+        )
+    )
+    jev_invoked_turns = sum(int(r.get("jev_invoked_turns", 0)) for r in all_results)
+
+    print(f"\nSuite Pass Rate:   {color}\033[1m{rate_str}\033[0m")
+    print(
+        f"Guard Rescue Rate: {guard_rescue_pct:.1f}% "
+        f"(retry={retry_turns}/{total_guard_turns} [{retry_pct:.1f}%], "
+        f"fallback={repaired_turns}/{total_guard_turns} [{fallback_pct:.1f}%])"
+    )
+    print(f"OpenJev Invoked:   {jev_invoked_cases} case-runs ({jev_invoked_turns} turns)")
+    print(f"Artifact Saved:    \033[4m{out_file}\033[0m\n")
+
     problem_bank_hashes = {
         pid: compute_problem_hash(ProblemLoader.load_problem(pid))
         for pid in ProblemLoader.list_problems()
     }
+    git_sha = _resolve_git_sha()
 
     durations = sorted(float(r.get("duration_ms", 0.0)) for r in all_results)
     total_tokens = sum(int(r.get("tokens_used", 0)) for r in all_results)
-    jev_invoked_cases = sum(
-        1
-        for r in all_results
-        if bool((r.get("signals") or {}).get("route", {}).get("jev_scores"))
-    )
     if durations:
         p50 = durations[len(durations) // 2]
         p95 = durations[min(len(durations) - 1, int(len(durations) * 0.95))]
@@ -3300,16 +3500,28 @@ def main() -> int:
                 "suite": args.suite,
                 "timestamp": datetime.now(UTC).isoformat(),
                 "app_version": APP_VERSION,
+                "git_sha": git_sha,
                 "provider": active_llm.provider,
                 "model": active_llm.model,
                 "jev_mode": eval_settings.resolved_jev_mode,
                 "jev_strategy": eval_settings.jev_strategy,
                 "jev_invoked_cases": jev_invoked_cases,
-                "runs_per_case": args.runs,
+                "jev_invoked_turns": jev_invoked_turns,
+                "runs_per_case": args.runs if args.runs is not None else "auto",
                 "problem_bank_hashes": problem_bank_hashes,
                 "total_cases": len(cases_to_run),
                 "passed_cases": passed_count,
                 "pass_rate_percent": rate,
+                "guard_telemetry": {
+                    "total_turns": total_guard_turns,
+                    "retry_turns": retry_turns,
+                    "retry_rate_percent": retry_pct,
+                    "fallback_turns": repaired_turns,
+                    "fallback_rate_percent": fallback_pct,
+                    "rescued_turns": rescued_turns,
+                    "guard_rescue_rate_percent": guard_rescue_pct,
+                    "violation_counts": dict(violation_counter),
+                },
                 "latency_ms": {"avg": avg_ms, "p50": p50, "p95": p95},
                 "total_tokens": total_tokens,
                 "records": all_results,
