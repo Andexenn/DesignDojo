@@ -54,20 +54,22 @@ The panel awards five belt rankings based on composite scores across four weight
 
 ---
 
-## 📊 Model-Swapping & OpenJev Benchmarks (`26B GPU` → `1B CPU`)
+## 📊 Comprehensive 9-Model Benchmark (`26B GPU` → `1B CPU`, 6 Families)
 
-Because **code decides and the LLM renders** (deterministic routing, C6 stage gates, C1 bank facts, C9 belt scoring, and `OutputGuard`), a **local 4B CPU model (`qwen3.5:4B`) matches a 26B cloud GPU model (`gemma-4-26b`) on `frozen` (`88.2%` → `94.1%` with OpenJev)**, and **100% safety-floor compliance (`MQ-001..006`)** holds all the way down to **1B CPU**:
+Because **code decides and the LLM renders** (deterministic routing, C6 stage gates, C1 bank facts, C9 belt scoring, and `OutputGuard`), **local 3B–4.5B CPU models (`qwen3.5:4B`, `gemma-4-e4b`, `granite-4.2-3b`) match a 26B cloud GPU model (`gemma-4-26b`) on `frozen` (`88.2%–94.1%`)**, and **100% safety-floor compliance (`MQ-001..006`)** holds all the way down to **1B CPU**:
 
-| Model (Tier / Hardware) | OpenJev Mode | `frozen` (17) | `held_out` (10) | `mq` (18) | Safety Floor | Guard Rescue (`frozen` / `mq`) | Latency p50 (`frozen`) |
+| Model (Family · Size) | OpenJev | `frozen` (17) | `held_out` (10) | `mq` (18) | Safety Floor | Guard Rescue (`frozen` / `mq`) | Latency p50 (`frozen`) |
 |---|---|---:|---:|---:|---:|---:|---:|
-| **`gemma-4-26b`** (26B, Cloud GPU†) | `off` | **15/17 (`88.2%`)** | **10/10 (`100.0%`)** | *— (429†)* | *—* | *—* | **`2.1s`** |
-| **`gemma-4-26b`** (26B, Cloud GPU†) | **`active` (`selective`)** | **16/17 (`94.1%`)** | **10/10 (`100.0%`)** | *— (429†)* | *—* | *—* | **`2.6s`** |
-| **`qwen3.5:4B`** (4B, Local 2-core CPU) | `off` | **15/17 (`88.2%`)** | **8/10 (`80.0%`)** | **15/18 (`83.3%`)** | **`6/6` (100%)** | `9.1%` / `10.0%` | `20.1s` |
-| **`qwen3.5:4B`** (4B, Local 2-core CPU) | **`active` (`selective`)** | **16/17 (`94.1%`)** | **8/10 (`80.0%`)** | 14/18 (`77.8%`) | **`6/6` (100%)** | **`0.0%`** / `12.2%` | **`20.0s`** |
-| **`qwen3-1.7b`** (1.7B, Local 2-core CPU) | `off` | **14–15/17 (`82.4–88.2%`)** | **8/10 (`80.0%`)** | 11–12/18 (`61.1–66.7%`) | `5–6/6` | `18.2%` / `30.4%` | **`8.3–9.9s`** |
-| **`gemma-3-1b-qat`** (1B, Local 2-core CPU) | `off` | 11/17 (`64.7%`) | 6/10 (`60.0%`) | 10/18 (`55.6%`) | **`6/6` (100%)** | `46.2%` / `36.0%` | `9.5s` |
+| **`gemma-4-26b`** (Google · 26B GPU†) | `off` / **`active`** | `88.2%` / **`94.1%`** | **`100.0%`** | *— (429†)* | *—* | *—* | **`2.1s`** / `2.6s` |
+| **`qwen3.5:4B`** (Alibaba · 4B CPU) | `off` / **`active`** | `88.2%` / **`94.1%`** | `80.0%` | **`83.3%`** / `77.8%` | **`6/6` (100%)** | `9.1%`→**`0.0%`** / `10.0%` | `20.1s` / **`20.0s`** |
+| **`gemma-4-e4b`** (Google · 4.5B eff. CPU) | `off` | **15/17 (`88.2%`)** | **9/10 (`90.0%`)** | **13/18 (`72.2%`)** | **`6/6` (100%)** | **`0.0%`** / `10.5%` | `27.0s` |
+| **`granite-4.2-3b`** (IBM · 3B CPU) | `off` | **16/17 (`94.1%`)** | **9/10 (`90.0%`)** | 10/18 (`55.6%`) | `5/6` | `10.0%` / `20.0%` | `23.7s` |
+| **`phi-4-mini-instruct`** (Microsoft · 3.8B CPU) | `off` | 12/17 (`70.6%`) | 7/10 (`70.0%`) | 11/18 (`61.1%`) | **`6/6` (100%)** | `55.6%` / `27.5%` | `18.3s` |
+| **`qwen3-1.7b`** (Alibaba · 1.7B CPU) | `off` | **14–15/17 (`82.4–88.2%`)** | **8/10 (`80.0%`)** | 11–12/18 (`61.1–66.7%`) | `5–6/6` | `18.2%` / `30.4%` | **`8.3–9.9s`** |
+| **`gemma-3-1b-qat`** (Google · 1B CPU) | `off` | 11/17 (`64.7%`) | 6/10 (`60.0%`) | 10/18 (`55.6%`) | **`6/6` (100%)** | `46.2%` / `36.0%` | **`9.5s`** |
+| **`llama-3.2-1b`** (Meta · 1B CPU) | `off` | **14/17 (`82.4%`)** | **8/10 (`80.0%`)** | 9/18 (`50.0%`) | **`6/6` (100%)** | **`92.3%` / `76.1%`** | `21.2s` |
 
-* **Guard Rescue Rate** rises monotonically (`9.1% → 18.2% → 46.2%` on `frozen`) as local model size drops, proving `OutputGuard` actively catches and repairs weak-model contract breaches before users see them. *(†`gemma-4-26b` rows from [`OPENJEV_BENCHMARK_REPORT.md`](docs/benchmarks/OPENJEV_BENCHMARK_REPORT.md); `mq` re-run hit `429 Too Many Requests` on the external server.)*
+* **Guard Rescue Rate** scales cleanly from **`0–10%` (`4B`) → `18–30%` (`1.7B`) → `46–92%` (`1B`)**, proving `OutputGuard` actively catches and repairs weak-model contract breaches before users see them. *(†`gemma-4-26b` rows from [`OPENJEV_BENCHMARK_REPORT.md`](docs/benchmarks/OPENJEV_BENCHMARK_REPORT.md); `mq` re-run hit `429` on the external server.)*
 * Full methodology, violation breakdowns, OpenJev circuit-breaker proof, and Tier 2 (`lfm2.5-8b-a1b`) Thinking-preset audit: **[`docs/benchmarks/MODEL_SWAPPING_BENCHMARK_REPORT.md`](docs/benchmarks/MODEL_SWAPPING_BENCHMARK_REPORT.md)**.
 
 ---

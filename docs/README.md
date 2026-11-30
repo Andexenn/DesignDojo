@@ -6,7 +6,7 @@ Organized documentation for competition judges, reviewers, and engineers.
 
 ## 1. Benchmarks & Quality Assurance ([`benchmarks/`](./benchmarks/))
 Start here to inspect live empirical A/B results, system QA findings, and the Async/SSE roadmap:
-- **[CPU Model-Swapping & OpenJev A/B Benchmark Report](./benchmarks/MODEL_SWAPPING_BENCHMARK_REPORT.md)** — 3-tier local CPU scaling study (`qwen3.5:4B` → `qwen3-1.7b` → `gemma-3-1b-qat`) across `frozen` (17), `held_out` (10), and `mq` (18) with Guard Rescue Rate curve, 100% Safety Floor proof, OpenJev A/B + circuit-breaker test, and Tier 2 (`lfm2.5-8b-a1b`) audit.
+- **[Comprehensive 9-Model & OpenJev A/B Benchmark Report](./benchmarks/MODEL_SWAPPING_BENCHMARK_REPORT.md)** — 9-model, 6-family scaling study (`gemma-4-26b` GPU + all 8 local CPU models: `qwen3.5:4B`, `gemma-4-e4b`, `granite-4.2-3b`, `phi-4-mini-instruct`, `qwen3-1.7b`, `gemma-3-1b-qat`, `llama-3.2-1b`, `lfm2.5-8b-a1b`) across `frozen` (17), `held_out` (10), and `mq` (18) with Guard Rescue Rate scaling (`0% → 92%`), 100% Safety Floor proof, and OpenJev A/B + circuit-breaker test.
 - **[OpenJev Competition Benchmark Report](./benchmarks/OPENJEV_BENCHMARK_REPORT.md)** — Controlled 12-probe micro-benchmark + 49-case live end-to-end A/B evaluation (`gemma-4-26b` vs. `gemma-4-26b` + Selective OpenJev).
 - **[Strict QA Audit & Async / WHATWG SSE Plan](./benchmarks/QA_AUDIT_AND_SSE_ASYNC_PLAN.md)** — Evidence-backed full-stack software, security, AI-eval, and frontend audit plus the 6-phase Async & strict `EventSource` SSE plan.
 
