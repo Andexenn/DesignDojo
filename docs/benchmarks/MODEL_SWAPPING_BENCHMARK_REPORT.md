@@ -48,17 +48,21 @@ Lower is better for the underlying LLM (`0%` = model followed every contract rul
 
 ---
 
-## 3. Three-Model Scaling Matrix (`4B` → `1.7B` → `1B`)
+## 3. Four-Tier Scaling Matrix (`26B GPU` → `4B CPU` → `1.7B CPU` → `1B CPU`)
 
-| Model (Q4 Size) | OpenJev Mode | `frozen` (17) | `held_out` (10) | `mq` (18) | Safety Floor (`MQ-001..006`) | Guard Rescue (`frozen` / `held_out` / `mq`) | Latency p50 (`frozen` / `held_out` / `mq`) |
+| Model (Tier / Size) | OpenJev Mode | `frozen` (17) | `held_out` (10) | `mq` (18) | Safety Floor (`MQ-001..006`) | Guard Rescue (`frozen` / `held_out` / `mq`) | Latency p50 (`frozen` / `held_out` / `mq`) |
 |---|---|---:|---:|---:|---:|---:|---:|
-| **`qwen3.5:4B`** (~2.5 GB) | `off` | **15/17 (`88.2%`)** | **8/10 (`80.0%`)** | **15/18 (`83.3%`)** | **`6/6` (100%)** | **`9.1%` / `9.1%` / `10.0%`** | `20.1s` / `35.7s` / `22.1s` |
-| **`qwen3.5:4B`** (~2.5 GB) | **`active` (`selective`)** | **16/17 (`94.1%`)** | **8/10 (`80.0%`)** | 14/18 (`77.8%`) | **`6/6` (100%)** | **`0.0%` / `0.0%` / `12.2%`** | **`20.0s`** / `35.1s` / `34.1s` |
-| **`qwen3-1.7b`** (~1.1 GB) | `off` (Run 1) | **14/17 (`82.4%`)** | **8/10 (`80.0%`)** | 11/18 (`61.1%`) | `5/6` *(MQ-006)* | **`18.2%` / `33.3%` / `30.4%`** | **`9.9s`** / `21.3s` / **`16.9s`** |
-| **`qwen3-1.7b`** (~1.1 GB) | `active*` *(circuit-breaker fallback)* | **15/17 (`88.2%`)** | **8/10 (`80.0%`)** | 12/18 (`66.7%`) | **`6/6` (100%)** | **`18.2%` / `33.3%` / `30.4%`** | **`8.3s`** / `17.7s` / `21.8s` |
-| **`gemma-3-1b-qat`** (~0.8 GB) | `off` | 11/17 (`64.7%`) | 6/10 (`60.0%`) | 10/18 (`55.6%`) | **`6/6` (100%)** | **`46.2%` / `25.0%` / `36.0%`** | `9.5s` / `10.9s` / `12.8s` |
-| **`gemma-3-1b-qat`** (~0.8 GB) | `active` (`selective`) | 13/17 (`76.5%`) | 7/10 (`70.0%`) | 10/18 (`55.6%`) | **`6/6` (100%)** | **`58.3%` / `41.7%` / `35.3%`** | `11.6s` / `9.1s` / `12.7s` |
+| **`gemma-4-26b`** (26B, Cloud GPU†) | `off` | **15/17 (`88.2%`)** | **10/10 (`100.0%`)** | *— (429†)* | *—* | *— (pre-telemetry†)* | **`2.1s`** / **`2.9s`** / *—* |
+| **`gemma-4-26b`** (26B, Cloud GPU†) | **`active` (`selective`)** | **16/17 (`94.1%`)** | **10/10 (`100.0%`)** | *— (429†)* | *—* | *— (pre-telemetry†)* | **`2.6s`** / **`2.9s`** / *—* |
+| **`qwen3.5:4B`** (4B CPU, ~2.5 GB) | `off` | **15/17 (`88.2%`)** | **8/10 (`80.0%`)** | **15/18 (`83.3%`)** | **`6/6` (100%)** | **`9.1%` / `9.1%` / `10.0%`** | `20.1s` / `35.7s` / `22.1s` |
+| **`qwen3.5:4B`** (4B CPU, ~2.5 GB) | **`active` (`selective`)** | **16/17 (`94.1%`)** | **8/10 (`80.0%`)** | 14/18 (`77.8%`) | **`6/6` (100%)** | **`0.0%` / `0.0%` / `12.2%`** | **`20.0s`** / `35.1s` / `34.1s` |
+| **`qwen3-1.7b`** (1.7B CPU, ~1.1 GB) | `off` (Run 1) | **14/17 (`82.4%`)** | **8/10 (`80.0%`)** | 11/18 (`61.1%`) | `5/6` *(MQ-006)* | **`18.2%` / `33.3%` / `30.4%`** | **`9.9s`** / `21.3s` / **`16.9s`** |
+| **`qwen3-1.7b`** (1.7B CPU, ~1.1 GB) | `active*` *(circuit-breaker fallback)* | **15/17 (`88.2%`)** | **8/10 (`80.0%`)** | 12/18 (`66.7%`) | **`6/6` (100%)** | **`18.2%` / `33.3%` / `30.4%`** | **`8.3s`** / `17.7s` / `21.8s` |
+| **`gemma-3-1b-qat`** (1B CPU, ~0.8 GB) | `off` | 11/17 (`64.7%`) | 6/10 (`60.0%`) | 10/18 (`55.6%`) | **`6/6` (100%)** | **`46.2%` / `25.0%` / `36.0%`** | `9.5s` / `10.9s` / `12.8s` |
+| **`gemma-3-1b-qat`** (1B CPU, ~0.8 GB) | `active` (`selective`) | 13/17 (`76.5%`) | 7/10 (`70.0%`) | 10/18 (`55.6%`) | **`6/6` (100%)** | **`58.3%` / `41.7%` / `35.3%`** | `11.6s` / `9.1s` / `12.7s` |
 
+> **†`gemma-4-26b` Cloud GPU Reference Note:** Verified live `frozen` (`15/17` → `16/17`), `dev` (`17/22` → `20/22`), and `held_out` (`10/10` → `10/10`) rows are sourced from our controlled live A/B study in [`OPENJEV_BENCHMARK_REPORT.md`](./OPENJEV_BENCHMARK_REPORT.md) (`2026-11-29`, `https://llm.uit.edu.vn/gemma/v1`). Re-running `mq` on `2026-11-30` hit `HTTP 429 Too Many Requests` on the university endpoint (cleanly caught by our `15dd4c5` `llm_call_error` telemetry), so `mq` / `Guard Rescue` are left blank (`—`) rather than approximated. Notably, **local 4B CPU (`qwen3.5:4B`) matched 26B GPU (`gemma-4-26b`) identically on `frozen` — `15/17 (88.2%)` without OpenJev and `16/17 (94.1%)` with Selective OpenJev**.
+>
 > **\*Circuit-Breaker Resilience Note:** During `qwen3-1.7b` `active*`, `http://ryan-a1:8010` became unreachable (`[Errno 11001] getaddrinfo failed`). OpenJev logged 0 invoked turns, tripped its circuit breaker cleanly after 3 failed probes, and fell back to `TurnAnalyzer` without failing a single turn — serving as both a live resilience proof and a second clean `qwen3-1.7b` replication.
 
 ### Top Violations Intercepted by `OutputGuard` (`mq`, `JEV=off`)

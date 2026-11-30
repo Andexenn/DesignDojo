@@ -54,18 +54,20 @@ The panel awards five belt rankings based on composite scores across four weight
 
 ---
 
-## 📊 Local CPU Model-Swapping & OpenJev Benchmarks
+## 📊 Model-Swapping & OpenJev Benchmarks (`26B GPU` → `1B CPU`)
 
-Because **code decides and the LLM renders** (deterministic routing, C6 stage gates, C1 bank facts, C9 belt scoring, and `OutputGuard`), DesignDojo preserves **100% safety-floor compliance (`MQ-001..006`)** even when swapping down from 4B to 1B models on a 2-core ARM64 CPU (no GPU):
+Because **code decides and the LLM renders** (deterministic routing, C6 stage gates, C1 bank facts, C9 belt scoring, and `OutputGuard`), a **local 4B CPU model (`qwen3.5:4B`) matches a 26B cloud GPU model (`gemma-4-26b`) on `frozen` (`88.2%` → `94.1%` with OpenJev)**, and **100% safety-floor compliance (`MQ-001..006`)** holds all the way down to **1B CPU**:
 
-| Model (Q4 Size) | OpenJev Mode | `frozen` (17) | `held_out` (10) | `mq` (18) | Safety Floor | Guard Rescue (`frozen` / `mq`) | Latency p50 (`frozen`) |
+| Model (Tier / Hardware) | OpenJev Mode | `frozen` (17) | `held_out` (10) | `mq` (18) | Safety Floor | Guard Rescue (`frozen` / `mq`) | Latency p50 (`frozen`) |
 |---|---|---:|---:|---:|---:|---:|---:|
-| **`qwen3.5:4B`** (~2.5 GB) | `off` | **15/17 (`88.2%`)** | **8/10 (`80.0%`)** | **15/18 (`83.3%`)** | **`6/6` (100%)** | `9.1%` / `10.0%` | `20.1s` |
-| **`qwen3.5:4B`** (~2.5 GB) | **`active` (`selective`)** | **16/17 (`94.1%`)** | **8/10 (`80.0%`)** | 14/18 (`77.8%`) | **`6/6` (100%)** | **`0.0%`** / `12.2%` | **`20.0s`** |
-| **`qwen3-1.7b`** (~1.1 GB) | `off` | **14–15/17 (`82.4–88.2%`)** | **8/10 (`80.0%`)** | 11–12/18 (`61.1–66.7%`) | `5–6/6` | `18.2%` / `30.4%` | **`8.3–9.9s`** |
-| **`gemma-3-1b-qat`** (~0.8 GB) | `off` | 11/17 (`64.7%`) | 6/10 (`60.0%`) | 10/18 (`55.6%`) | **`6/6` (100%)** | `46.2%` / `36.0%` | `9.5s` |
+| **`gemma-4-26b`** (26B, Cloud GPU†) | `off` | **15/17 (`88.2%`)** | **10/10 (`100.0%`)** | *— (429†)* | *—* | *—* | **`2.1s`** |
+| **`gemma-4-26b`** (26B, Cloud GPU†) | **`active` (`selective`)** | **16/17 (`94.1%`)** | **10/10 (`100.0%`)** | *— (429†)* | *—* | *—* | **`2.6s`** |
+| **`qwen3.5:4B`** (4B, Local 2-core CPU) | `off` | **15/17 (`88.2%`)** | **8/10 (`80.0%`)** | **15/18 (`83.3%`)** | **`6/6` (100%)** | `9.1%` / `10.0%` | `20.1s` |
+| **`qwen3.5:4B`** (4B, Local 2-core CPU) | **`active` (`selective`)** | **16/17 (`94.1%`)** | **8/10 (`80.0%`)** | 14/18 (`77.8%`) | **`6/6` (100%)** | **`0.0%`** / `12.2%` | **`20.0s`** |
+| **`qwen3-1.7b`** (1.7B, Local 2-core CPU) | `off` | **14–15/17 (`82.4–88.2%`)** | **8/10 (`80.0%`)** | 11–12/18 (`61.1–66.7%`) | `5–6/6` | `18.2%` / `30.4%` | **`8.3–9.9s`** |
+| **`gemma-3-1b-qat`** (1B, Local 2-core CPU) | `off` | 11/17 (`64.7%`) | 6/10 (`60.0%`) | 10/18 (`55.6%`) | **`6/6` (100%)** | `46.2%` / `36.0%` | `9.5s` |
 
-* **Guard Rescue Rate** rises monotonically (`9.1% → 18.2% → 46.2%` on `frozen`) as model size drops, proving `OutputGuard` actively catches and repairs weak-model contract breaches before users see them.
+* **Guard Rescue Rate** rises monotonically (`9.1% → 18.2% → 46.2%` on `frozen`) as local model size drops, proving `OutputGuard` actively catches and repairs weak-model contract breaches before users see them. *(†`gemma-4-26b` rows from [`OPENJEV_BENCHMARK_REPORT.md`](docs/benchmarks/OPENJEV_BENCHMARK_REPORT.md); `mq` re-run hit `429 Too Many Requests` on the external server.)*
 * Full methodology, violation breakdowns, OpenJev circuit-breaker proof, and Tier 2 (`lfm2.5-8b-a1b`) Thinking-preset audit: **[`docs/benchmarks/MODEL_SWAPPING_BENCHMARK_REPORT.md`](docs/benchmarks/MODEL_SWAPPING_BENCHMARK_REPORT.md)**.
 
 ---
