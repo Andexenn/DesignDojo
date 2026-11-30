@@ -171,7 +171,7 @@
       "Under 100x traffic, what breaks first: the key service, the DB, or the cache?",
       "Your key-generation node just died — walk me through what happens to writes and active ranges?",
       "10:1 read bias — what's your caching strategy, your eviction policy, and what happens on a cache stampede over one viral link?",
-      "If US-East just died, what does the user see — and is multi-region active-active worth it for a redirect service?",
+      "If your primary region just died, what does the user see — and is multi-region active-active worth it for a redirect service?",
       "How do you handle caching for negative lookups (expired or never-existing codes) if a scanner hammers random codes?"
     ],
     "hiring_manager": [

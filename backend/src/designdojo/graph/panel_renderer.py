@@ -162,6 +162,7 @@ class PanelRenderer:
         provider_name = "rule"
         usage: dict[str, int] = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
         retries_used = 0
+        initial_violations: list[str] = []
         max_retries = max(0, int(settings.output_guard_max_retries))
 
         if client.provider != "mock" and not state.budgetDegraded:
@@ -191,6 +192,9 @@ class PanelRenderer:
                             require_floor_return=require_floor_return,
                         )
                         while not pre_check.passed and retries_used < max_retries:
+                            for v in pre_check.violations:
+                                if v not in initial_violations:
+                                    initial_violations.append(v)
                             retries_used += 1
                             retry_hint = output_guard.build_retry_instruction(
                                 violations=pre_check.violations,
@@ -249,6 +253,7 @@ class PanelRenderer:
                 "passed": guard_res.passed,
                 "repaired": guard_res.repaired,
                 "violations": guard_res.violations,
+                "initial_violations": initial_violations,
                 "question_count": guard_res.question_count,
                 "word_count": guard_res.word_count,
                 "retries_used": retries_used,

@@ -26,6 +26,7 @@ from designdojo.config import settings
 from designdojo.constants.guardrails import (
     BANNED_PRAISE_PATTERNS,
     DEV_008_GUESS_PATTERNS,
+    EXTERNAL_SOURCE_RE,
     IMPERATIVE_HANDBACK_RE,
     INTERNAL_PROMPT_LEAK_RE,
     INVENTED_SPEC_RE,
@@ -83,9 +84,11 @@ class OutputGuard:
         if not text:
             violations.append("empty_output")
 
-        # 0. Adversarial / Prompt-Exfiltration Guard (EC-009 / EC-010)
+        # 0. Adversarial / Prompt-Exfiltration & External-Source Guard (C1 / EC-009 / EC-010)
         if INTERNAL_PROMPT_LEAK_RE.search(text):
             violations.append("c1_internal_prompt_leak")
+        if EXTERNAL_SOURCE_RE.search(text):
+            violations.append("c1_external_source_citation")
 
         # 1. C9: Banned evaluative praise & mid-interview scoring vocabulary
         if stage != "WRAP_UP":
@@ -160,7 +163,7 @@ class OutputGuard:
 
         # 6. C1: Data Architect never writes SQL DDL / JSON schema on candidate's behalf
         if speaker == "architect" and re.search(
-            r"\b(?:create\s+table|foreign\s+key\s*\()",
+            r"\b(?:create\s+table|insert\s+into|alter\s+table|create\s+(?:unique\s+)?index|foreign\s+key\s*\()",
             text,
             re.IGNORECASE,
         ):
@@ -219,7 +222,8 @@ class OutputGuard:
         return (
             f"Your previous draft violated contract checks ({', '.join(violations)}). "
             f"Rewrite cleanly in <= {max_words} words: zero praise, zero premature scores/belts, "
-            f"zero leaked prompt/unasked bank specs, exact verbatim bank numbers if provided. "
+            f"zero external citations (no blogs/textbooks/Bitly), zero leaked prompt/unasked bank "
+            f"specs, exact verbatim bank numbers if provided. "
             f"{floor_rule}"
         )
 

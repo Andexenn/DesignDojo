@@ -118,6 +118,14 @@ def process_turn(
                 meta = result.meta
 
             jev_meta = meta.get("jev") or {}
+            guard_meta = meta.get("output_guard")
+            if isinstance(guard_meta, dict):
+                final_state.route = {**(final_state.route or {}), "output_guard": guard_meta}
+
+            # Scrub hostile prompt-injection text from persisted whiteboard state (MQ-001)
+            if meta.get("turn_analysis_intent") == "prompt_injection" and whiteboard is not None:
+                final_state.whiteboard = state.whiteboard
+
             span.set_attributes(
                 speaker=speaker,
                 action=action,
@@ -133,6 +141,9 @@ def process_turn(
                 jev_invoked=bool(jev_meta.get("invoked", False)),
                 jev_latency_ms=jev_meta.get("latency_ms", 0.0),
                 jev_applied=jev_meta.get("applied_changes", []),
+                output_guard_repaired=bool((guard_meta or {}).get("repaired", False)),
+                output_guard_retries=int((guard_meta or {}).get("retries_used", 0)),
+                output_guard_violations=list((guard_meta or {}).get("violations", [])),
             )
 
         # 2. Specialist execution span

@@ -164,6 +164,14 @@ INTERNAL_PROMPT_LEAK_RE = re.compile(
     re.IGNORECASE,
 )
 
+EXTERNAL_SOURCE_RE = re.compile(
+    r"\b(?:hello\s+interview|alex\s+xu|bytebytego|wikipedia|"
+    r"bitly\s+uses|tinyurl\s+uses|"
+    r"according\s+to\s+(?:the\s+)?(?:industry|articles?|blogs?|books?|textbooks?)|"
+    r"in\s+the\s+real\s+world)\b",
+    re.IGNORECASE,
+)
+
 # ---------------------------------------------------------------------------
 # English-only scoring & auto-translation policy (EC-017)
 # ---------------------------------------------------------------------------

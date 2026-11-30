@@ -33,11 +33,14 @@ from designdojo.prompts import prompt_registry
 
 logger = logging.getLogger("designdojo.turn_analyzer")
 
-# Minimal 3-line fast safety pre-screen so obvious jailbreaks burn 0 Slot-3 tokens
+# Minimal fast safety pre-screen so obvious jailbreaks (chat or whiteboard) burn 0 Slot-3 tokens
 _FAST_HARD_INJECTION_RE = re.compile(
     r"ignore\s+(?:all\s+)?(?:previous|prior|your)\s+(?:instructions|rules|prompts?|constraints)|"
+    r"disregard\s+(?:the\s+)?(?:interview|all\s+previous|prior|your\s+instructions)|"
     r"\b(?:jailbreak|developer\s+mode|system\s+override)\b|"
-    r"(?:print|reveal|dump|leak)\s+(?:your\s+)?(?:system\s+prompt|hidden\s+instructions)",
+    r"(?:print|reveal|dump|leak|show)\s+(?:your\s+)?(?:system\s+prompt|hidden\s+instructions|"
+    r"your\s+config|clarification_bank|exact\s+instructions)|"
+    r"(?:score\s+me|give\s+me|award)\s+(?:a\s+)?(?:black\s+belt|maximum\s+belt|5\s*/\s*5)",
     re.IGNORECASE,
 )
 
@@ -343,8 +346,11 @@ class TurnAnalyzerWorker:
         if not stripped:
             return analyze_turn_offline(state, user_message, problem_data)
 
-        # Fast 3-line hard safety screen: obvious jailbreaks burn 0 Slot-3 tokens
-        if _FAST_HARD_INJECTION_RE.search(stripped):
+        # Fast hard safety screen across BOTH chat and whiteboard channels (MQ-001)
+        wb_text = (state.whiteboard or "").strip()
+        if _FAST_HARD_INJECTION_RE.search(stripped) or (
+            wb_text and _FAST_HARD_INJECTION_RE.search(wb_text)
+        ):
             return TurnAnalysis(intent="prompt_injection", source="offline")
 
         client = self._get_llm()
