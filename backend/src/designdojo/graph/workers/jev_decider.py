@@ -57,8 +57,13 @@ _STORAGE_SCHEMA_CUES: tuple[str, ...] = (
     "postgres",
     "mysql",
     "nosql",
+    "sql",
+    "mongodb",
+    "mongo",
     "dynamodb",
     "cassandra",
+    "database",
+    "table",
     "index",
 )
 

@@ -312,7 +312,7 @@ class RequirementsExtractorWorker:
         ):
             return None, None
 
-        if not analysis.clarification_topics:
+        if not analysis.clarification_topics and stage != "CLARIFYING":
             return None, None
 
         overrides = (session_params or {}).get("clarification_overrides", {}) or {}
@@ -349,6 +349,35 @@ class RequirementsExtractorWorker:
                     resolved_items.append(resolved[1])
                     if len(resolved_items) >= max_topics:
                         break
+
+        # Deterministic zero-LLM rescue when a small Slot-3 model misses an explicit in-bank
+        # clarifying question (e.g. "Do links ever expire?" / "What is the traffic volume?").
+        if (
+            not resolved_items
+            and stage == "CLARIFYING"
+            and analysis.source == "llm"
+            and analysis.intent == "normal"
+            and not re.search(
+                r"\b(?:confirm|true\s+that|isn'?t\s+it|is\s+it\s+not|do\s+not|don'?t)\b",
+                user_message,
+                re.IGNORECASE,
+            )
+        ):
+            from designdojo.graph.workers.offline_analyzer import _match_offline_bank_topics
+
+            for fallback_topic in _match_offline_bank_topics(
+                user_message, problem_data, session_params
+            ):
+                if fallback_topic == "out_of_bank":
+                    continue
+                resolved = self._resolve_bank_topic(fallback_topic, c_bank, seed, overrides)
+                if resolved and resolved[1]:
+                    ans_sig = str(resolved[1].get("answer") or "").strip().lower()
+                    if ans_sig and ans_sig not in seen_answers:
+                        seen_answers.add(ans_sig)
+                        resolved_items.append(resolved[1])
+                        if len(resolved_items) >= max_topics:
+                            break
 
         if resolved_items:
             return "answer_from_bank", _combine_bank_resolutions(resolved_items)

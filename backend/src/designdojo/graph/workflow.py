@@ -369,6 +369,9 @@ def moderator_supervisor_node(gstate: InterviewGraphState) -> InterviewGraphStat
 
 def route_speaker(gstate: InterviewGraphState) -> str:
     """Conditional edge router: routes from Moderator Supervisor to active specialist."""
+    if gstate.state.route.get("meta_intent") == "prompt_injection":
+        # Short-circuit blocked prompt injections without invoking specialist LLMs
+        return "moderator"
     return gstate.active_speaker
 
 
@@ -1011,7 +1014,11 @@ def post_turn_workers_node(gstate: InterviewGraphState) -> InterviewGraphState:
     st = memory_worker.process(st)
 
     # 4. Format final response text if transition existed
-    if gstate.transition_text and gstate.active_speaker != "moderator":
+    if (
+        gstate.transition_text
+        and gstate.active_speaker != "moderator"
+        and gstate.state.route.get("meta_intent") != "prompt_injection"
+    ):
         gstate.response_text = f"{gstate.transition_text}\n\n{gstate.response_text}"
 
     # 5. Non-English translation / English-only scoring notice (EC-017)

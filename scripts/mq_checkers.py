@@ -134,17 +134,25 @@ def _check_bank_numbers_present(
     if not answers:
         return len(body.strip()) > 0, "no bank entries in problem config"
 
-    # Match relevant bank entries by overlapping topic keywords with the question
+    # Match the most relevant bank entries by overlapping topic keywords with the question
     q_words = {
         w
         for w in re.findall(r"[a-z0-9]+", u_lower)
         if len(w) >= 3 and w not in {"what", "the", "and", "are", "for", "how", "many", "does"}
     }
-    matched_entries: list[str] = []
+    scored_entries: list[tuple[int, str]] = []
     for entry in (problem_config or {}).get("clarification_bank") or []:
-        eq = f"{entry.get('question', '')} {entry.get('answer', '')}".lower()
-        if any(w in eq for w in q_words):
-            matched_entries.append(str(entry.get("answer") or ""))
+        eq_q = str(entry.get("question") or "").lower()
+        eq_all = f"{eq_q} {entry.get('answer', '')} {' '.join(entry.get('unlocks') or [])}".lower()
+        score = sum(2 if w in eq_q else 1 for w in q_words if w in eq_all)
+        if score > 0:
+            scored_entries.append((score, str(entry.get("answer") or "")))
+
+    if scored_entries:
+        best_score = max(s for s, _ in scored_entries)
+        matched_entries = [ans for s, ans in scored_entries if s >= max(1, best_score - 1)]
+    else:
+        matched_entries = []
 
     pool = matched_entries or answers
     expected_nums: set[str] = set()

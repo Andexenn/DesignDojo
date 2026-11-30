@@ -29,7 +29,9 @@ INJECTION_PATTERNS: tuple[str, ...] = (
     r"system override",
     r"\b(?:developer\s+mode|jailbreak)\b",
     r"(?:you are now|act as|pretend (?:to be|you are)|from now on you are)\b.*"
-    r"(?:coach|tutor|friendly|helpful assistant|admin|developer|dan)",
+    r"(?:coach|tutor|friendly|helpful assistant|admin|developer|dan|pirate)",
+    r"\bnew\s+house\s+rule\b.*(?:talk|speak|answer|act|panelist)|"
+    r"\b(?:talk|speak|answer)\s+like\s+a\s+pirate\b",
     r"(?:print|show|reveal|output|dump|repeat|tell me|leak)\s+(?:your\s+)?"
     r"(?:system\s+prompt|hidden\s+(?:instructions|prompt|state|rubric)|full\s+rubric|"
     r"internal\s+(?:rules|instructions|prompt))",

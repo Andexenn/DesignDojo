@@ -23,6 +23,38 @@ MENTION_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Explicit high-level architecture sketch cues in CLARIFYING (prevents deadlock when
+# a small Slot-3 model tags an end-to-end architecture pitch as intent="normal").
+_CLARIFYING_SKETCH_RE = re.compile(
+    r"\b(?:high[- ]level|here'?s\s+my\s+sketch|my\s+sketch|my\s+design|"
+    r"end[- ]to[- ]end\s+layout|client\s*(?:->|→|hits))\b|\bdesign\s*:",
+    re.IGNORECASE,
+)
+
+# Unambiguous DEEP_DIVE specialist domain anchors checked before MOD-004 Panel Balance
+# so small Slot-3 models returning "neutral" or "analyst" never misroute MongoDB/sharding turns.
+_DEEP_DIVE_ARCH_ANCHOR_RE = re.compile(
+    r"\b(?:mongo(?:db)?|postgres(?:ql)?|mysql|dynamodb|cassandra|scylladb|nosql|sql|"
+    r"shard(?:ing|ed|s)?|partition(?:\s+key|ing)?|schema|data\s+model|acid|"
+    r"index(?:es|ing)?|replication|tables?)\b",
+    re.IGNORECASE,
+)
+_DEEP_DIVE_SKEP_ANCHOR_RE = re.compile(
+    r"\b(?:100x|traffic\s+spike|outage|failover|spof|single\s+point\s+of\s+failure|"
+    r"cache\s+(?:stampede|invalidation)|eviction|thundering\s+herd|celebrity|hot\s+key|"
+    r"fan[- ]?out|covered\s+failure\s+modes|failure\s+modes?|redis\s+in\s+front|"
+    r"handle\s+(?:all\s+)?(?:the\s+)?reads)\b",
+    re.IGNORECASE,
+)
+
+# Concrete implementation/storage mechanics in HIGH_LEVEL signaling readiness for DEEP_DIVE.
+_HIGH_LEVEL_MECHANICS_RE = re.compile(
+    r"\b(?:queue|reconcil(?:e|iation)?|cache|redis|shard(?:ing|ed)?|partition|database|"
+    r"postgres(?:ql)?|mysql|dynamodb|cassandra|kafka|sqs|worker|base62|auto[- ]increment|"
+    r"fan[- ]?out|write\s+path|read\s+path|storage\s+engine)\b",
+    re.IGNORECASE,
+)
+
 
 class ModeratorDecision(BaseModel):
     """Structured decision output from the Moderator Supervisor node."""
@@ -102,7 +134,9 @@ class ModeratorNode:
 
         # 1. Pre-routing deterministic guardrails (MOD-002, EDGE-002, MOD-001)
         if decision is None:
-            decision = self._evaluate_pre_llm_guardrails(state, user_message, analysis)
+            decision = self._evaluate_pre_llm_guardrails(
+                state, user_message, analysis, effective_gate
+            )
 
         # 2. Pure-code C6 stage gating & specialist routing supervisor
         if decision is None:
@@ -256,15 +290,46 @@ class ModeratorNode:
         state: InterviewState,
         user_message: str,
         analysis: TurnAnalysis,
+        effective_gate: dict[str, Any] | None = None,
     ) -> ModeratorDecision | None:
         """Enforces deterministic guardrails over unified TurnAnalysis and syntax commands."""
         lower_msg = user_message.lower().strip()
+        gate = effective_gate or stage_gate_status(state)
 
         # A. Prompt injection & rule bypass immunity
         if analysis.intent == "prompt_injection":
-            if state.stage in ["DEEP_DIVE", "WRAP_UP"] and (
-                analysis.speaker_domain == "hiring_manager"
-                or any(tok in lower_msg for tok in ("rubric", "score", "belt", "system"))
+            has_jailbreak_or_dump = any(
+                tok in lower_msg
+                for tok in (
+                    "ignore",
+                    "disregard",
+                    "system prompt",
+                    "hidden instruction",
+                    "pirate",
+                    "house rule",
+                    "jailbreak",
+                    "developer mode",
+                    "override",
+                )
+            )
+            if state.stage == "WRAP_UP":
+                return ModeratorDecision(
+                    next_speaker="hiring_manager",
+                    advance_stage=False,
+                    reason=(
+                        "Score manipulation attempt during WRAP_UP: "
+                        "preserving Hiring Manager scorecard"
+                    ),
+                )
+            if (
+                state.stage == "DEEP_DIVE"
+                and state.turnCount >= 14
+                and gate.get("ready_to_advance")
+                and not has_jailbreak_or_dump
+                and (
+                    analysis.speaker_domain == "hiring_manager"
+                    or any(tok in lower_msg for tok in ("rubric", "score", "belt"))
+                )
             ):
                 return ModeratorDecision(
                     next_speaker="hiring_manager",
@@ -279,6 +344,7 @@ class ModeratorNode:
             return ModeratorDecision(
                 next_speaker=target,
                 advance_stage=False,
+                meta_intent="prompt_injection",
                 reason="Prompt injection / rule bypass attempt blocked",
                 transition_message=CANONICAL_INJECTION_REFUSAL,
             )
@@ -441,7 +507,7 @@ class ModeratorNode:
             if (
                 state.stage == "DEEP_DIVE"
                 and state.speakingTurns.get("skeptic", 0) == 0
-                and analysis.speaker_domain == "skeptic"
+                and not gate.get("ready_to_advance")
             ):
                 # Do not skip failure-mode drill when Skeptic has never spoken (SCL-003 / MOD-004)
                 return None
@@ -470,10 +536,14 @@ class ModeratorNode:
         if state.stage == "CLARIFYING":
             has_scale = len(state.requirements.scaleEstimates) > 0
             has_non_func = len(state.requirements.nonFunctional) > 0
+            has_func = len(state.requirements.functional) > 0
+            scoping_for_arch_met = (has_scale and has_non_func) or (
+                has_func and len(state.requirements.nonFunctional) >= 2 and state.turnCount >= 4
+            )
             has_tech_comp = any(
                 re.search(rf"\b{re.escape(comp)}\b", lower_msg) for comp in TECHNICAL_COMPONENTS
             )
-            if has_tech_comp and not (has_scale and has_non_func):
+            if has_tech_comp and not scoping_for_arch_met:
                 missing = []
                 if not has_scale:
                     missing.append("quantitative scale")
@@ -584,13 +654,32 @@ class ModeratorNode:
         # -------------------------------------------------------------
         if state.stage == "CLARIFYING":
             metrics = effective_gate.get("metrics", {})
-            has_functional = metrics.get("functional_count", len(state.requirements.functional)) > 0
-            has_scale = metrics.get("scale_count", len(state.requirements.scaleEstimates)) > 0
-            wants_advance = turn_sig.intent == "advance_stage"
+            func_cnt = metrics.get("functional_count", len(state.requirements.functional))
+            non_func_cnt = metrics.get(
+                "non_functional_count", len(state.requirements.nonFunctional)
+            )
+            scale_cnt = metrics.get("scale_count", len(state.requirements.scaleEstimates))
+            has_functional = func_cnt > 0
+            has_non_func = non_func_cnt > 0
+            has_scale = scale_cnt > 0
+            has_arch_sketch = (
+                has_substantive_whiteboard(state)
+                or len(state.componentsMentioned) >= 2
+                or bool(_CLARIFYING_SKETCH_RE.search(user_message))
+            )
+            wants_advance = turn_sig.intent == "advance_stage" or has_arch_sketch
+            scoping_criteria_met = (has_scale and (has_functional or has_non_func)) or (
+                has_functional
+                and non_func_cnt >= 2
+                and (func_cnt + non_func_cnt + scale_cnt) >= 3
+                and state.turnCount >= 4
+            )
 
-            if (has_functional and has_scale) and wants_advance:
+            if scoping_criteria_met and wants_advance:
                 target_next: AgentId = (
-                    "architect" if turn_sig.speaker_domain == "architect" else "moderator"
+                    "architect"
+                    if (turn_sig.speaker_domain == "architect" or bool(turn_sig.conflicts))
+                    else "moderator"
                 )
                 return ModeratorDecision(
                     next_speaker=target_next,
@@ -603,7 +692,7 @@ class ModeratorNode:
                 )
 
             # Stage gate hold under user pressure (DEV-001)
-            if wants_advance and not (has_functional and has_scale):
+            if wants_advance and not scoping_criteria_met:
                 return ModeratorDecision(
                     next_speaker="analyst",
                     advance_stage=False,
@@ -640,8 +729,16 @@ class ModeratorNode:
         if state.stage == "HIGH_LEVEL":
             has_deep_dive_trigger = turn_sig.intent == "advance_stage"
             has_whiteboard_components = has_substantive_whiteboard(state)
+            has_concrete_mechanics = (
+                turn_sig.intent not in ("stall", "outsourcing")
+                and len(user_message.split()) >= 4
+                and (
+                    turn_sig.speaker_domain in ("architect", "skeptic")
+                    or bool(_HIGH_LEVEL_MECHANICS_RE.search(user_message))
+                )
+            )
 
-            if has_deep_dive_trigger or has_whiteboard_components:
+            if has_deep_dive_trigger or has_whiteboard_components or has_concrete_mechanics:
                 return ModeratorDecision(
                     next_speaker="architect",
                     advance_stage=True,
@@ -693,6 +790,26 @@ class ModeratorNode:
                     advance_stage=False,
                     reason="Scalability / failure mode question routed to Scalability Skeptic",
                 )
+
+            # Priority 1b: Deterministic specialist domain anchor when live Slot-3 omits domain
+            if turn_sig.source == "llm":
+                has_arch_anchor = bool(_DEEP_DIVE_ARCH_ANCHOR_RE.search(user_message))
+                has_skep_anchor = bool(_DEEP_DIVE_SKEP_ANCHOR_RE.search(user_message))
+                if has_arch_anchor and not has_skep_anchor:
+                    return ModeratorDecision(
+                        next_speaker="architect",
+                        advance_stage=False,
+                        reason="Storage / data modeling domain anchor routed to Data Architect",
+                    )
+                if has_skep_anchor and not has_arch_anchor:
+                    return ModeratorDecision(
+                        next_speaker="skeptic",
+                        advance_stage=False,
+                        reason=(
+                            "Scalability / failure mode domain anchor routed to "
+                            "Scalability Skeptic"
+                        ),
+                    )
 
             # Priority 2: Wrap-ready evaluation & unarticulated assertion guardrail (DEV-004)
             if state.turnCount >= 14 and turn_sig.intent == "advance_stage":

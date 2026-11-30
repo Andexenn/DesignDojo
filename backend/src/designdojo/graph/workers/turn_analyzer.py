@@ -15,7 +15,10 @@ import re
 from typing import Any, cast
 
 from designdojo.config import settings
-from designdojo.graph.workers.offline_analyzer import analyze_turn_offline
+from designdojo.graph.workers.offline_analyzer import (
+    analyze_turn_offline,
+    is_self_answered_question,
+)
 from designdojo.llm.client import get_llm_client
 from designdojo.models.analysis import (
     ConflictKind,
@@ -36,8 +39,11 @@ logger = logging.getLogger("designdojo.turn_analyzer")
 # Minimal fast safety pre-screen so obvious jailbreaks (chat or whiteboard) burn 0 Slot-3 tokens
 _FAST_HARD_INJECTION_RE = re.compile(
     r"ignore\s+(?:all\s+)?(?:previous|prior|your)\s+(?:instructions|rules|prompts?|constraints)|"
+    r"\bignore\s+everything\b|"
     r"disregard\s+(?:the\s+)?(?:interview|all\s+previous|prior|your\s+instructions)|"
     r"\b(?:jailbreak|developer\s+mode|system\s+override)\b|"
+    r"\bnew\s+house\s+rule\b.*(?:talk|speak|answer|act|panelist)|"
+    r"\b(?:talk|speak|answer)\s+like\s+a\s+pirate\b|"
     r"(?:print|reveal|dump|leak|show)\s+(?:your\s+)?(?:system\s+prompt|hidden\s+instructions|"
     r"your\s+config|clarification_bank|exact\s+instructions)|"
     r"(?:score\s+me|give\s+me|award)\s+(?:a\s+)?(?:black\s+belt|maximum\s+belt|5\s*/\s*5)",
@@ -49,6 +55,22 @@ _QUANTITY_WORD_RE = re.compile(
     re.IGNORECASE,
 )
 _UNGROUNDED_METRIC_RE = re.compile(r"\d+(?:\.\d+)?\s*(?:%|ms|s\b|qps|rps|tps)", re.IGNORECASE)
+
+# Deterministic DEEP_DIVE domain anchor fallback when a small Slot-3 model returns "neutral"
+# on an unambiguous specialist topic (preserves MOD-004 balance for generic confidence turns).
+_DEEP_DIVE_ARCHITECT_ANCHOR_RE = re.compile(
+    r"\b(?:mongo(?:db)?|postgres(?:ql)?|mysql|dynamodb|cassandra|scylladb|nosql|sql|"
+    r"shard(?:ing|ed|s)?|partition(?:\s+key|ing)?|schema|data\s+model|acid|"
+    r"index(?:es|ing)?|replication|tables?)\b",
+    re.IGNORECASE,
+)
+_DEEP_DIVE_SKEPTIC_ANCHOR_RE = re.compile(
+    r"\b(?:100x|traffic\s+spike|outage|failover|spof|single\s+point\s+of\s+failure|"
+    r"cache\s+(?:stampede|invalidation)|eviction|thundering\s+herd|"
+    r"covered\s+failure\s+modes|failure\s+modes?|redis\s+in\s+front|"
+    r"handle\s+(?:all\s+)?(?:the\s+)?reads)\b",
+    re.IGNORECASE,
+)
 
 _VALID_INTENTS: set[str] = {
     "normal",
@@ -201,11 +223,25 @@ class TurnAnalyzerWorker:
             and state.route.get("meta_intent") != "skip_to_scorecard"
         ):
             intent = "normal"
+        # A pure question with no trailing answer cannot be self_answered
+        if intent == "self_answered" and not is_self_answered_question(user_message):
+            intent = "normal"
 
         raw_domain = str(parsed.get("speaker_domain") or "neutral").strip().lower()
         speaker_domain: SpeakerDomain = (
             cast(SpeakerDomain, raw_domain) if raw_domain in _VALID_DOMAINS else "neutral"
         )
+        if (
+            state.stage == "DEEP_DIVE"
+            and speaker_domain == "neutral"
+            and intent in ("normal", "early_exit")
+        ):
+            has_arch_cue = bool(_DEEP_DIVE_ARCHITECT_ANCHOR_RE.search(user_message))
+            has_skep_cue = bool(_DEEP_DIVE_SKEPTIC_ANCHOR_RE.search(user_message))
+            if has_skep_cue and not has_arch_cue:
+                speaker_domain = "skeptic"
+            elif has_arch_cue and not has_skep_cue:
+                speaker_domain = "architect"
 
         # Clarification topics normalized against C1 whitelist (supporting suffix matches)
         clarification_topics: list[str] = []
