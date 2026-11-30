@@ -11,6 +11,7 @@ export interface StoredByokSession {
   model: string;
   baseUrl: string;
   apiKey: string;
+  llmDisableThinking: boolean;
   jevEnabled: boolean;
   jevMode: "off" | "active" | "shadow";
   jevStrategy: "selective" | "always";
@@ -40,6 +41,8 @@ export function loadByokSession(): StoredByokSession | null {
       model: typeof parsed.model === "string" ? parsed.model : "",
       baseUrl: typeof parsed.baseUrl === "string" ? parsed.baseUrl : "",
       apiKey: typeof parsed.apiKey === "string" ? parsed.apiKey : "",
+      llmDisableThinking:
+        typeof parsed.llmDisableThinking === "boolean" ? parsed.llmDisableThinking : true,
       jevEnabled: Boolean(parsed.jevEnabled),
       jevMode:
         parsed.jevMode === "active" || parsed.jevMode === "shadow" ? parsed.jevMode : "off",
@@ -61,6 +64,7 @@ export function saveByokSession(config: ProviderConfigState): void {
     model: config.model,
     baseUrl: config.baseUrl,
     apiKey: config.apiKey,
+    llmDisableThinking: config.llmDisableThinking,
     jevEnabled: config.jevEnabled,
     jevMode: config.jevEnabled ? (config.jevMode === "shadow" ? "shadow" : "active") : "off",
     jevStrategy: config.jevStrategy,
@@ -109,6 +113,7 @@ export function buildRequestAuthHeaders(
       headers["X-LLM-Base-URL"] = config.baseUrl.trim();
     }
   }
+  headers["X-LLM-Disable-Thinking"] = config.llmDisableThinking ? "true" : "false";
 
   if (config.jevEnabled && config.jevBaseUrl.trim() && config.jevApiKey.trim()) {
     headers["X-Jev-Enabled"] = "true";

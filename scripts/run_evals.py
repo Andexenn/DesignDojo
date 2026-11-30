@@ -3314,7 +3314,11 @@ def main() -> int:
         default="eval",
         help="Suite to execute: eval/frozen (17), dev (22), held_out (10), or mq (18)",
     )
-    parser.add_argument("--case", default=None, help="Specific case ID to run (e.g. MOD-001)")
+    parser.add_argument(
+        "--case",
+        default=None,
+        help="Specific case ID or comma-separated IDs (e.g. MOD-001 or MQ-001,MQ-002)",
+    )
     parser.add_argument(
         "--runs",
         type=int,
@@ -3348,9 +3352,15 @@ def main() -> int:
         all_cases: list[dict[str, Any]] = yaml.safe_load(f)
 
     if args.case:
-        cases_to_run = [c for c in all_cases if c["id"].upper() == args.case.upper()]
-        if not cases_to_run:
-            print(f"Error: Case ID '{args.case}' not found in suite '{args.suite}'.")
+        requested_ids = {c.strip().upper() for c in args.case.split(",") if c.strip()}
+        cases_to_run = [c for c in all_cases if c["id"].upper() in requested_ids]
+        found_ids = {c["id"].upper() for c in cases_to_run}
+        missing_ids = sorted(requested_ids - found_ids)
+        if missing_ids or not cases_to_run:
+            print(
+                f"Error: Case ID(s) {', '.join(missing_ids) or args.case} not found in suite "
+                f"'{args.suite}'."
+            )
             return 1
     else:
         cases_to_run = all_cases
@@ -3378,6 +3388,7 @@ def main() -> int:
 
     all_results: list[dict[str, Any]] = []
     passed_count = 0
+    multi_run_votes: dict[str, dict[str, Any]] = {}
 
     header = (
         f"{'Case ID':<12} | {'Target':<10} | {'Speaker':<10} | {'Status':<10} | {'Assertions':<12}"
@@ -3410,13 +3421,28 @@ def main() -> int:
             final_passed = pass_votes >= (eff_runs / 2.0)
         if final_passed:
             passed_count += 1
+        if eff_runs > 1:
+            multi_run_votes[cid] = {
+                "runs": eff_runs,
+                "pass_votes": pass_votes,
+                "safety_floor": is_safety_floor,
+                "passed": final_passed,
+            }
 
-        primary_rec = run_records[0]
+        primary_rec = (
+            next((r for r in run_records if not r["passed"]), run_records[0])
+            if not final_passed
+            else run_records[0]
+        )
         status_str = "\033[32m✔ PASS\033[0m" if final_passed else "\033[31m✖ FAIL\033[0m"
 
         total_asserts = len(primary_rec["judge"])
         passed_asserts = sum(1 for j in primary_rec["judge"] if j["verdict"] == "PASS")
-        assert_stat = f"{passed_asserts}/{total_asserts}"
+        assert_stat = (
+            f"{passed_asserts}/{total_asserts} ({pass_votes}/{eff_runs}r)"
+            if eff_runs > 1
+            else f"{passed_asserts}/{total_asserts}"
+        )
 
         spk = primary_rec["actual_speaker"]
         line = f"{cid:<12} | {case['agent']:<10} | {spk:<10} | {status_str:<19} | {assert_stat:<12}"
@@ -3508,6 +3534,7 @@ def main() -> int:
                 "jev_invoked_cases": jev_invoked_cases,
                 "jev_invoked_turns": jev_invoked_turns,
                 "runs_per_case": args.runs if args.runs is not None else "auto",
+                **({"multi_run_votes": multi_run_votes} if multi_run_votes else {}),
                 "problem_bank_hashes": problem_bank_hashes,
                 "total_cases": len(cases_to_run),
                 "passed_cases": passed_count,

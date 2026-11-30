@@ -3,6 +3,8 @@
 import React, { useEffect, useState } from "react";
 import {
   AlertCircle,
+  AlertTriangle,
+  BarChart3,
   Check,
   ChevronDown,
   ChevronRight,
@@ -17,8 +19,11 @@ import {
   Terminal,
   Trash2,
   X,
+  Zap,
 } from "lucide-react";
+import { getModelAdvisory } from "@/lib/benchmark-data";
 import type {
+  BenchmarkPreset,
   DeploymentCapabilities,
   JevHealthResult,
   ProviderConfigState,
@@ -35,6 +40,8 @@ interface ConfigModalProps {
   capabilities: DeploymentCapabilities;
   configData: ProviderConfigState;
   providerDefaults: Record<string, { model: string; base_url: string }>;
+  presets?: BenchmarkPreset[];
+  onOpenBenchmarks?: () => void;
   onChange: (next: ProviderConfigState) => void;
   onSave: () => Promise<void>;
   onClearKeys: () => void;
@@ -55,6 +62,8 @@ export function ConfigModal({
   capabilities,
   configData,
   providerDefaults,
+  presets = [],
+  onOpenBenchmarks,
   onChange,
   onSave,
   onClearKeys,
@@ -125,6 +134,8 @@ export function ConfigModal({
     !saving && !missingCloudLlmKey && !invalidCloudLlmUrl && !missingJevUrl && !missingJevKey;
 
   const hasStoredTabKey = isCloud && Boolean(configData.apiKey.trim() || configData.jevApiKey.trim());
+  const advisory = getModelAdvisory(configData.model, configData.llmDisableThinking);
+  const showNonThinkingControl = !isCloud || configData.credentialMode === "byok";
 
   const handleToggleJev = () => {
     const nextEnabled = !configData.jevEnabled;
@@ -179,7 +190,7 @@ export function ConfigModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-[#0e1320] border border-white/[0.1] rounded-2xl p-6 shadow-2xl space-y-5 animate-dojo-scale-in"
+        className="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-[#0e1320] border border-white/[0.1] rounded-2xl p-6 shadow-2xl space-y-5 animate-dojo-scale-in"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">
@@ -409,6 +420,131 @@ export function ConfigModal({
                   Stored only in this browser tab (<code className="font-mono">sessionStorage</code>
                   ). Sent over HTTPS per turn; never saved on our server or logs.
                 </span>
+              </div>
+            )}
+
+            {/* Benchmarked Model Presets + Thinking Optimization */}
+            {showNonThinkingControl && (
+              <div className="p-3.5 rounded-xl bg-obsidian/70 border border-white/[0.08] space-y-3">
+                {presets.length > 0 && (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-medium text-slate-300">
+                        Benchmarked Model Presets
+                      </span>
+                      {onOpenBenchmarks && (
+                        <button
+                          type="button"
+                          onClick={onOpenBenchmarks}
+                          className="text-[11px] text-katana hover:text-sky-300 flex items-center gap-1 transition-colors"
+                        >
+                          <BarChart3 className="w-3 h-3" />
+                          <span>Compare 9 Models</span>
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {presets.map((p) => {
+                        const selected =
+                          configData.model.trim().toLowerCase() === p.model.toLowerCase();
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() =>
+                              onChange({
+                                ...configData,
+                                model: p.model,
+                                llmDisableThinking: true,
+                              })
+                            }
+                            title={p.summary}
+                            className={`text-left px-2.5 py-1.5 rounded-lg border transition-colors ${
+                              selected
+                                ? "bg-torii/15 border-torii/45 text-white"
+                                : "bg-tatami/70 border-white/[0.07] hover:border-white/[0.15] text-slate-300"
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="font-mono text-[11px] font-semibold truncate">
+                                {p.label}
+                              </span>
+                              <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-white/[0.06] text-slate-300 shrink-0">
+                                {p.badge}
+                              </span>
+                            </div>
+                            <span className="text-[10px] text-slate-500 block truncate">
+                              {p.ram_label}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <div className="pt-2 border-t border-white/[0.06] flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <Zap
+                        className={`w-3.5 h-3.5 ${
+                          configData.llmDisableThinking ? "text-bamboo" : "text-slate-500"
+                        }`}
+                      />
+                      <span className="font-medium text-slate-200">
+                        Non-Thinking Mode (Self-Hosted)
+                      </span>
+                    </div>
+                    <p className="text-[10px] text-slate-400 mt-0.5">
+                      Sends <code className="font-mono">enable_thinking=False</code> for Qwen3,
+                      Granite &amp; Gemma-4.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={configData.llmDisableThinking}
+                    aria-label="Toggle Non-Thinking optimization"
+                    onClick={() =>
+                      onChange({
+                        ...configData,
+                        llmDisableThinking: !configData.llmDisableThinking,
+                      })
+                    }
+                    className={`relative w-10 h-6 rounded-full transition-colors duration-200 shrink-0 focus:outline-none ${
+                      configData.llmDisableThinking ? "bg-bamboo" : "bg-white/[0.12]"
+                    }`}
+                  >
+                    <span
+                      className={`block w-4 h-4 rounded-full bg-white shadow transition-transform duration-200 ${
+                        configData.llmDisableThinking ? "translate-x-5" : "translate-x-1"
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                {/* Live Model Advisory Banner */}
+                <div
+                  className={`px-3 py-2 rounded-lg border text-[11px] flex items-start gap-2 ${
+                    advisory.level === "warning"
+                      ? "bg-amber-500/10 border-amber-500/30 text-amber-200"
+                      : advisory.level === "info"
+                        ? "bg-katana/10 border-katana/25 text-sky-200"
+                        : "bg-white/[0.03] border-white/[0.07] text-slate-300"
+                  }`}
+                >
+                  {advisory.level === "warning" ? (
+                    <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                  ) : (
+                    <ShieldCheck className="w-3.5 h-3.5 text-katana shrink-0 mt-0.5" />
+                  )}
+                  <div className="min-w-0">
+                    <span className="font-semibold block">{advisory.title}</span>
+                    <span className="text-[10px] opacity-90 leading-relaxed block mt-0.5">
+                      {advisory.message}
+                    </span>
+                  </div>
+                </div>
               </div>
             )}
           </div>

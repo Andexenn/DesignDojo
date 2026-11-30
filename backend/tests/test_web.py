@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from designdojo import config as config_mod
 from designdojo.config import Settings
 from designdojo.core.dependencies import get_config_service
 from designdojo.main import app
@@ -26,8 +27,9 @@ def test_static_web_serving():
         assert "DesignDojo" in response.json().get("service", "")
 
 
-def test_get_and_update_config(tmp_path: Path):
+def test_get_and_update_config(tmp_path: Path, monkeypatch):
     """Verifies GET/POST /api/config BYOK configuration without touching home dir."""
+    monkeypatch.setattr(config_mod, "USER_CONFIG_PATH", tmp_path / "missing_user_config.json")
     isolated_settings = Settings(_env_file=None, llm_provider="mock")
     isolated_service = ConfigService(
         settings=isolated_settings,
@@ -107,6 +109,14 @@ def test_get_and_update_config(tmp_path: Path):
         jev_off = disable_jev_res.json()
         assert jev_off["jev_enabled"] is False
         assert jev_off["jev_mode"] == "off"
+
+        # Toggle Non-Thinking optimization and verify persistence
+        thinking_res = client.post("/api/config", json={"llm_disable_thinking": False})
+        assert thinking_res.status_code == 200
+        assert thinking_res.json()["llm_disable_thinking"] is False
+        get_after = client.get("/api/config")
+        assert get_after.status_code == 200
+        assert get_after.json()["llm_disable_thinking"] is False
     finally:
         app.dependency_overrides.pop(get_config_service, None)
 
@@ -123,3 +133,30 @@ def test_problems_metadata():
     assert "id" in first
     assert "title" in first
     assert "belt" in first
+
+
+def test_benchmarks_endpoint_and_advisory():
+    """Verifies GET /api/benchmarks exposes the 9-model empirical catalog and presets."""
+    from designdojo.constants.benchmarks import evaluate_model_advisory
+
+    res = client.get("/api/benchmarks")
+    assert res.status_code == 200
+    payload = res.json()
+    assert len(payload["models"]) == 13
+    distinct_models = {row["model"] for row in payload["models"]}
+    assert distinct_models == {
+        "gemma-4-26b",
+        "qwen3.5:4B",
+        "gemma-4-e4b",
+        "granite-4.2-3b",
+        "lfm2.5-8b-a1b",
+        "phi-4-mini-instruct",
+        "qwen3-1.7b",
+        "gemma-3-1b-qat",
+        "llama-3.2-1b",
+    }
+    assert any(p["model"] == "qwen3.5:4B" for p in payload["presets"])
+    assert evaluate_model_advisory("qwen3.5:4B", disable_thinking=True)["level"] == "info"
+    assert evaluate_model_advisory("qwen3.5:4B", disable_thinking=False)["level"] == "warning"
+    assert evaluate_model_advisory("lfm2.5-8b-a1b", disable_thinking=True)["level"] == "warning"
+    assert evaluate_model_advisory("phi-4-mini-instruct")["level"] == "warning"

@@ -6,17 +6,22 @@ import {
   AlertTriangle,
   ArrowLeft,
   Award,
+  BarChart3,
   Check,
   PanelRight,
   RotateCcw,
   Settings,
+  ShieldAlert,
+  ShieldCheck,
 } from "lucide-react";
+import { BenchmarkModal } from "@/components/BenchmarkModal";
 import { ChatComposer } from "@/components/ChatComposer";
 import { ConfigModal } from "@/components/ConfigModal";
 import { DojoLobby } from "@/components/DojoLobby";
 import { ScorecardModal } from "@/components/ScorecardModal";
 import { TraceDrawer } from "@/components/TraceDrawer";
 import { WorkspaceDrawer } from "@/components/WorkspaceDrawer";
+import { DEFAULT_BENCHMARK_REPORT } from "@/lib/benchmark-data";
 import {
   buildRequestAuthHeaders,
   clearByokSession,
@@ -36,12 +41,14 @@ import {
 } from "@/lib/dojo-constants";
 import type {
   AgentId,
+  BenchmarkReportData,
   ChatMessageItem,
   CoverageTopic,
   DeploymentCapabilities,
   InterviewStatePayload,
   JevHealthResult,
   MessageSender,
+  OutputGuardSummary,
   ProblemMeta,
   ProviderConfigState,
   RequirementsSnapshot,
@@ -106,6 +113,9 @@ export default function DesignDojoApp() {
   const [isScorecardOpen, setIsScorecardOpen] = useState<boolean>(false);
   const [isConfigOpen, setIsConfigOpen] = useState<boolean>(false);
   const [isTraceOpen, setIsTraceOpen] = useState<boolean>(false);
+  const [isBenchmarkOpen, setIsBenchmarkOpen] = useState<boolean>(false);
+  const [benchmarkReport, setBenchmarkReport] =
+    useState<BenchmarkReportData>(DEFAULT_BENCHMARK_REPORT);
 
   // Observability state
   const [traces, setTraces] = useState<TraceSummary[]>([]);
@@ -127,6 +137,7 @@ export default function DesignDojoApp() {
     apiKey: "",
     hasKey: false,
     maskedKey: "",
+    llmDisableThinking: true,
     jevEnabled: false,
     jevMode: "off",
     jevStrategy: "selective",
@@ -259,6 +270,7 @@ export default function DesignDojoApp() {
             apiKey: tabByok?.apiKey || "",
             hasKey: Boolean(tabByok?.apiKey || data.has_key),
             maskedKey: "",
+            llmDisableThinking: tabByok?.llmDisableThinking ?? true,
             jevEnabled: Boolean(tabByok?.jevEnabled),
             jevMode: tabByok?.jevMode ?? "off",
             jevStrategy: tabByok?.jevStrategy ?? "selective",
@@ -276,6 +288,10 @@ export default function DesignDojoApp() {
             baseUrl: data.base_url || prev.baseUrl,
             hasKey: Boolean(data.has_key),
             maskedKey: data.masked_key || "",
+            llmDisableThinking:
+              typeof data.llm_disable_thinking === "boolean"
+                ? data.llm_disable_thinking
+                : true,
             jevEnabled: Boolean(data.jev_enabled),
             jevMode:
               data.jev_mode === "active" || data.jev_mode === "shadow" ? data.jev_mode : "off",
@@ -291,11 +307,26 @@ export default function DesignDojoApp() {
     }
   }, []);
 
+  const fetchBenchmarks = useCallback(async () => {
+    try {
+      const res = await fetch(apiUrl("/api/benchmarks"));
+      if (res.ok) {
+        const data = (await res.json()) as BenchmarkReportData;
+        if (Array.isArray(data?.models) && data.models.length > 0) {
+          setBenchmarkReport(data);
+        }
+      }
+    } catch {
+      // Keep bundled verified report fallback
+    }
+  }, []);
+
   // Run initial hydration strictly once on mount + handle OpenRouter PKCE callback
   useEffect(() => {
     void fetchProblems();
     void fetchConfig();
     void fetchTraces(false);
+    void fetchBenchmarks();
 
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
@@ -542,11 +573,18 @@ export default function DesignDojoApp() {
         }
       }
 
+      const outputGuardRaw = data.state?.route?.output_guard;
+      const outputGuard =
+        outputGuardRaw && typeof outputGuardRaw === "object"
+          ? (outputGuardRaw as OutputGuardSummary)
+          : undefined;
+
       nextMessages.push({
         id: `agent-${Date.now()}`,
         sender: speaker,
         text: data.response,
         timestamp: formatTimeNow(),
+        outputGuard,
       });
 
       setMessages((prev) => [...prev, ...nextMessages]);
@@ -591,6 +629,7 @@ export default function DesignDojoApp() {
           api_key: configData.apiKey || undefined,
           model: configData.model,
           base_url: configData.baseUrl,
+          llm_disable_thinking: configData.llmDisableThinking,
           jev_enabled: configData.jevEnabled,
           jev_mode: configData.jevEnabled ? configData.jevMode : "off",
           jev_strategy: configData.jevStrategy,
@@ -745,6 +784,7 @@ export default function DesignDojoApp() {
           providerLabel={configData.provider}
           jevEnabled={configData.jevEnabled}
           traceCount={traces.length}
+          onOpenBenchmarks={() => setIsBenchmarkOpen(true)}
           onOpenConfig={() => setIsConfigOpen(true)}
           onOpenTraces={() => {
             setIsTraceOpen(true);
@@ -856,6 +896,15 @@ export default function DesignDojoApp() {
                 {hasUnreadNotes && !isWorkspaceOpen && (
                   <span className="w-1.5 h-1.5 rounded-full bg-bamboo absolute -top-0.5 -right-0.5" />
                 )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsBenchmarkOpen(true)}
+                className="w-8 h-8 rounded-lg border border-white/[0.07] hover:bg-white/[0.05] text-slate-400 hover:text-torii flex items-center justify-center transition-colors"
+                title="9-Model Benchmark & OutputGuard Proof"
+              >
+                <BarChart3 className="w-3.5 h-3.5" />
               </button>
 
               <button
@@ -984,6 +1033,16 @@ export default function DesignDojoApp() {
                       );
                     }
 
+                    const guard = m.outputGuard;
+                    const guardViolations = guard
+                      ? Array.from(
+                          new Set([...(guard.initial_violations || []), ...(guard.violations || [])])
+                        )
+                      : [];
+                    const guardIntervened = Boolean(
+                      guard && (guard.repaired || guard.retries_used > 0 || guardViolations.length > 0)
+                    );
+
                     return (
                       <article
                         key={m.id}
@@ -1000,6 +1059,17 @@ export default function DesignDojoApp() {
                             <span className="text-xs font-semibold text-slate-200">
                               {agent.name}
                             </span>
+                            {guard && !guardIntervened && (
+                              <span
+                                className="inline-flex items-center gap-1 text-[10px] font-mono text-bamboo/85"
+                                title={`OutputGuard verified cleanly (${guard.word_count}w, ${guard.question_count}q)`}
+                              >
+                                <ShieldCheck className="w-3 h-3" />
+                                <span className="hidden sm:inline">
+                                  Guard OK · {guard.word_count}w
+                                </span>
+                              </span>
+                            )}
                             <span className="text-[10px] font-mono text-slate-600 ml-auto">
                               {m.timestamp}
                             </span>
@@ -1010,6 +1080,25 @@ export default function DesignDojoApp() {
                           >
                             {m.text}
                           </div>
+
+                          {guard && guardIntervened && (
+                            <div className="mt-2 ml-3.5 inline-flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded-lg bg-torii/10 border border-torii/30 text-[10px] font-mono text-amber-200">
+                              <ShieldAlert className="w-3 h-3 text-torii shrink-0" />
+                              <span>
+                                {guard.repaired
+                                  ? "OutputGuard Fallback Applied"
+                                  : `OutputGuard Rescued (${guard.retries_used} retry)`}
+                              </span>
+                              {guardViolations.slice(0, 4).map((v) => (
+                                <span
+                                  key={v}
+                                  className="px-1.5 py-0.2 rounded bg-obsidian/70 border border-white/[0.08] text-slate-300"
+                                >
+                                  {v}
+                                </span>
+                              ))}
+                            </div>
+                          )}
                         </div>
                       </article>
                     );
@@ -1122,6 +1211,24 @@ export default function DesignDojoApp() {
       )}
 
       {/* Modals & Drawers */}
+      <BenchmarkModal
+        isOpen={isBenchmarkOpen}
+        onClose={() => setIsBenchmarkOpen(false)}
+        report={benchmarkReport}
+        activeModel={configData.model}
+        onApplyModel={(modelName, disableThinking) => {
+          setIsBenchmarkOpen(false);
+          setConfigError(null);
+          setConfigData((prev) => ({
+            ...prev,
+            credentialMode: capabilities.mode === "cloud" ? "byok" : prev.credentialMode,
+            model: modelName,
+            llmDisableThinking: disableThinking,
+          }));
+          setIsConfigOpen(true);
+        }}
+      />
+
       <ConfigModal
         isOpen={isConfigOpen}
         onClose={() => {
@@ -1132,6 +1239,11 @@ export default function DesignDojoApp() {
         capabilities={capabilities}
         configData={configData}
         providerDefaults={providerDefaults}
+        presets={benchmarkReport.presets}
+        onOpenBenchmarks={() => {
+          setIsConfigOpen(false);
+          setIsBenchmarkOpen(true);
+        }}
         onChange={(next) => {
           setConfigError(null);
           setConfigData(next);

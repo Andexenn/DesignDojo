@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import {
   Activity,
   ArrowRight,
+  BarChart3,
   ChevronRight,
   Settings,
   SlidersHorizontal,
@@ -22,6 +23,7 @@ interface DojoLobbyProps {
   providerLabel: string;
   jevEnabled: boolean;
   traceCount: number;
+  onOpenBenchmarks: () => void;
   onOpenConfig: () => void;
   onOpenTraces: () => void;
 }
@@ -39,6 +41,7 @@ export function DojoLobby({
   providerLabel,
   jevEnabled,
   traceCount,
+  onOpenBenchmarks,
   onOpenConfig,
   onOpenTraces,
 }: DojoLobbyProps) {
@@ -61,6 +64,17 @@ export function DojoLobby({
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onOpenBenchmarks}
+            className="h-9 px-3 rounded-lg bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.07] text-xs text-slate-300 hover:text-white flex items-center gap-1.5 transition-colors duration-150"
+            title="Inspect 9-model benchmark & Guard Rescue proof"
+          >
+            <BarChart3 className="w-3.5 h-3.5 text-torii" />
+            <span className="hidden sm:inline">Benchmarks</span>
+            <span className="font-mono text-[10px] text-torii/90 hidden md:inline">9M</span>
+          </button>
+
           <button
             type="button"
             onClick={onOpenTraces}

@@ -326,7 +326,7 @@ class RequirementsAnalystNode:
         ):
             reply = (
                 "Not in the brief. If it matters to your design, "
-                "state your assumption and your basis."
+                "state your assumption and your basis — what are you assuming?"
             )
             return self._wrap_guardrail(
                 reply,
@@ -657,7 +657,9 @@ class RequirementsAnalystNode:
                 extracted_functional=updated_state.requirements.functional,
                 output_guard_passed=guard_res.passed,
                 output_guard_repaired=guard_res.repaired,
+                output_guard_retries=retries_used,
                 output_guard_violations=guard_res.violations,
+                output_guard_initial_violations=initial_violations,
                 provenance=guard_res.provenance,
             )
 

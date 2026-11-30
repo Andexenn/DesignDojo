@@ -111,6 +111,7 @@ class ConfigService:
             base_url=public_base_url,
             has_key=has_key,
             masked_key="" if is_cloud else masked,
+            llm_disable_thinking=bool(self.settings.llm_disable_thinking),
             provider_defaults=defaults,
             jev_enabled=jev_enabled,
             jev_mode=jev_mode,
@@ -171,6 +172,7 @@ class ConfigService:
             api_key=payload.api_key,
             model=payload.model,
             base_url=payload.base_url,
+            disable_thinking=payload.llm_disable_thinking,
         )
         jev_updates = self.settings.apply_jev_update(
             jev_enabled=payload.jev_enabled,
@@ -193,6 +195,7 @@ class ConfigService:
             provider=self.settings.llm_provider,
             model=self.settings.get_provider_model(),
             has_key=has_key,
+            llm_disable_thinking=bool(self.settings.llm_disable_thinking),
             jev_enabled=jev_enabled,
             jev_mode=jev_mode,
             jev_strategy=(self.settings.jev_strategy or "selective").strip().lower(),

@@ -170,7 +170,12 @@ def pre_turn_workers_node(gstate: InterviewGraphState) -> InterviewGraphState:
     if gstate.action != "chat" and not msg.strip():
         analysis = TurnAnalysis(intent="normal", source="offline")
     else:
-        analysis = turn_analyzer.analyze(st, msg, prob)
+        analysis = turn_analyzer.analyze(
+            st,
+            msg,
+            prob,
+            raw_user_message=gstate.meta.get("raw_user_message"),
+        )
     analysis, jev_report = jev_decider.evaluate(st, msg, analysis)
     gstate.turn_analysis = analysis
     gstate.meta["turn_analysis_source"] = analysis.source

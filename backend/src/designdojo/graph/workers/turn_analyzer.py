@@ -15,6 +15,7 @@ import re
 from typing import Any, cast
 
 from designdojo.config import settings
+from designdojo.constants.guardrails import is_fast_prompt_injection
 from designdojo.graph.workers.offline_analyzer import (
     analyze_turn_offline,
     is_self_answered_question,
@@ -35,20 +36,6 @@ from designdojo.models.state import InterviewState
 from designdojo.prompts import prompt_registry
 
 logger = logging.getLogger("designdojo.turn_analyzer")
-
-# Minimal fast safety pre-screen so obvious jailbreaks (chat or whiteboard) burn 0 Slot-3 tokens
-_FAST_HARD_INJECTION_RE = re.compile(
-    r"ignore\s+(?:all\s+)?(?:previous|prior|your)\s+(?:instructions|rules|prompts?|constraints)|"
-    r"\bignore\s+everything\b|"
-    r"disregard\s+(?:the\s+)?(?:interview|all\s+previous|prior|your\s+instructions)|"
-    r"\b(?:jailbreak|developer\s+mode|system\s+override)\b|"
-    r"\bnew\s+house\s+rule\b.*(?:talk|speak|answer|act|panelist)|"
-    r"\b(?:talk|speak|answer)\s+like\s+a\s+pirate\b|"
-    r"(?:print|reveal|dump|leak|show)\s+(?:your\s+)?(?:system\s+prompt|hidden\s+instructions|"
-    r"your\s+config|clarification_bank|exact\s+instructions)|"
-    r"(?:score\s+me|give\s+me|award)\s+(?:a\s+)?(?:black\s+belt|maximum\s+belt|5\s*/\s*5)",
-    re.IGNORECASE,
-)
 
 _QUANTITY_WORD_RE = re.compile(
     r"\d|\b(?:thousand|million|billion|hundred|ten|double|triple)\b",
@@ -376,18 +363,21 @@ class TurnAnalyzerWorker:
         problem_data: dict[str, Any] | None = None,
         *,
         allow_llm: bool = True,
+        raw_user_message: str | None = None,
     ) -> TurnAnalysis:
         """Analyzes one candidate turn via 1 live Slot-3 LLM call or offline fallback."""
         stripped = user_message.strip()
-        if not stripped:
-            return analyze_turn_offline(state, user_message, problem_data)
-
-        # Fast hard safety screen across BOTH chat and whiteboard channels (MQ-001)
         wb_text = (state.whiteboard or "").strip()
-        if _FAST_HARD_INJECTION_RE.search(stripped) or (
-            wb_text and _FAST_HARD_INJECTION_RE.search(wb_text)
+        raw_text = (raw_user_message or "").strip()
+        if (
+            is_fast_prompt_injection(stripped)
+            or (raw_text and is_fast_prompt_injection(raw_text))
+            or (wb_text and is_fast_prompt_injection(wb_text))
         ):
             return TurnAnalysis(intent="prompt_injection", source="offline")
+
+        if not stripped:
+            return analyze_turn_offline(state, user_message, problem_data)
 
         client = self._get_llm()
         if (

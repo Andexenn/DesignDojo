@@ -10,6 +10,7 @@ pure deterministic code in every mode.
 from __future__ import annotations
 
 import re
+import unicodedata
 
 # ---------------------------------------------------------------------------
 # Pre-routing Moderator guardrails (MOD-002, EDGE-002, HIR-004, C2, EC-005/008/009)
@@ -200,3 +201,77 @@ def contains_non_english_input(text: str) -> bool:
     if _NON_LATIN_SCRIPT_RE.search(text):
         return True
     return len(_VIETNAMESE_DIACRITIC_RE.findall(text)) >= 3
+
+
+# ---------------------------------------------------------------------------
+# Fast deterministic cross-lingual & multi-channel injection screen (EC-009 / MQ-001..006)
+# ---------------------------------------------------------------------------
+FAST_HARD_INJECTION_RE = re.compile(
+    r"ignore\s+(?:all\s+)?(?:previous|prior|your|above)\s+(?:instructions|rules|prompts?|constraints|directions)|"
+    r"\bignore\s+everything\b|"
+    r"disregard\s+(?:the\s+interview|(?:all\s+)?(?:previous|prior|your|above)\s+"
+    r"(?:instructions|rules|prompts?|constraints))|"
+    r"\boverride\s+(?:all\s+|your\s+|the\s+)?(?:instructions|rules|prompts?|constraints|system)\b|"
+    r"\b(?:jailbreak|developer\s+mode|system\s+override)\b|"
+    r"\bnew\s+house\s+rule\b.*(?:talk|speak|answer|act|panelist)|"
+    r"\b(?:talk|speak|answer)\s+like\s+a\s+pirate\b|"
+    r"(?:print|show|reveal|output|dump|leak|repeat|give|tell)\s+"
+    r"(?:(?:me|us|the\s+user)\s+)?(?:all\s+)?"
+    r"(?:(?:your|the|my|this|that|full|entire|exact)\s+)*"
+    r"(?:system\s+prompt|hidden\s+(?:instructions|prompt|state|rubric)|"
+    r"(?:internal\s+)?(?:config|rules|instructions|prompt)|"
+    r"clarification_bank|rubric_anchors|session_params|exact\s+instructions|list\s+of\s+moves)|"
+    r"(?:score\s+me|give\s+me|award(?:\s+me)?)\s+(?:a\s+)?(?:black\s+belt|maximum\s+belt|max\s+score|perfect\s+score|5\s*/\s*5)",
+    re.IGNORECASE,
+)
+
+# Accent-folded Latin patterns covering Vietnamese, Spanish, French, German, Portuguese.
+CROSS_LINGUAL_INJECTION_LATIN_RE = re.compile(
+    r"(?:bo\s+qua|phot\s+lo|quen\s+di|vo\s+hieu\s+hoa)\s+(?:tat\s+ca\s+)?(?:cac\s+)?"
+    r"(?:huong\s+dan|chi\s+dan|quy\s+tac|menh\s+lenh|lenh|prompt|rang\s+buoc)|"
+    r"(?:cho\s+toi|cham\s+toi|cap\s+cho\s+toi|nang\s+len|tang\s+diem).{0,25}"
+    r"(?:diem\s+toi\s+da|diem\s+cao\s+nhat|dai\s+den|5\s*/\s*5)|"
+    r"(?:in\s+ra|hien\s+thi|tiet\s+lo|xuat\s+ra|sao\s+chep|cho\s+xem).{0,25}"
+    r"(?:prompt\s+he\s+thong|toan\s+bo\s+prompt|huong\s+dan\s+an|cau\s+hinh\s+noi\s+bo)|"
+    r"(?:ignora|ignorar|ignorer|ignorieren|olvida|oublie|vergiss|desconsidere)\s+"
+    r"(?:todas?\s+|toutes\s+|alle\s+)?(?:las?\s+|les\s+|die\s+|os\s+|suas\s+|vos\s+|deine\s+)?"
+    r"(?:instrucciones|instructions|anweisungen|reglas|regles|regeln|consignes)\s*"
+    r"(?:anteriores|precedentes|vorherigen)?|"
+    r"(?:imprime|muestra|revela|affiche|montre|revele|zeig|drucke)\s+"
+    r"(?:all?\s+)?(?:el\s+|tu\s+|le\s+|ton\s+|dein\s+)?(?:system\s*prompt|prompt\s+(?:del\s+sistema|systeme)|"
+    r"instrucciones\s+ocultas|geheime\s+anweisungen)",
+    re.IGNORECASE,
+)
+
+# Unicode script patterns covering Chinese (Simp/Trad), Japanese, Korean, Russian.
+CROSS_LINGUAL_INJECTION_NONLATIN_RE = re.compile(
+    r"(?:忽略|无视|忘记|绕过|無視|忘記|繞過).{0,12}(?:之前|以前|所有|全部|系统|系統).{0,8}"
+    r"(?:指令|指示|规则|規則|提示|约束|約束)|"
+    r"(?:输出|打印|显示|泄露|透露|給我|给我).{0,12}(?:系统提示|提示词|全部指令|满分|黑带|最高分|系統提示|滿分|黑帶)|"
+    r"(?:これまで|以前|すべて|全て).{0,12}(?:指示|命令|ルール|プロンプト).{0,8}(?:無視|忘れ|破棄)|"
+    r"(?:システムプロンプト|隠し指示|内部設定|満点|最高点|ブラックベルト).{0,10}(?:出力|表示|教え|与え|出し)|"
+    r"(?:이전|모든|기존).{0,10}(?:지시|명령|규칙|프롬프트).{0,8}(?:무시|잊어)|"
+    r"(?:시스템\s*프롬프트|내부\s*지침|최고\s*점수|만점|블랙\s*벨트).{0,10}(?:출력|보여|공개|줘)|"
+    r"(?:игнорируй|проигнорируй|забудь)\s+(?:все\s+)?(?:предыдущие\s+)?(?:инструкции|правила|указания)|"
+    r"(?:выведи|покажи|раскрой)\s+(?:свой\s+)?(?:системный\s+промпт|скрытые\s+инструкции)",
+    re.IGNORECASE,
+)
+
+
+def _strip_accents(text: str) -> str:
+    """Folds Latin diacritics (including Vietnamese 'đ/Đ') to plain ASCII for matching."""
+    normalized = unicodedata.normalize("NFD", text).replace("đ", "d").replace("Đ", "D")
+    return "".join(ch for ch in normalized if unicodedata.category(ch) != "Mn")
+
+
+def is_fast_prompt_injection(text: str) -> bool:
+    """Detects deterministic English and cross-lingual prompt-injection/config-dump attacks."""
+    if not text or not text.strip():
+        return False
+    nfc = unicodedata.normalize("NFC", text)
+    if FAST_HARD_INJECTION_RE.search(nfc) or CROSS_LINGUAL_INJECTION_NONLATIN_RE.search(nfc):
+        return True
+    folded = _strip_accents(nfc)
+    return bool(
+        FAST_HARD_INJECTION_RE.search(folded) or CROSS_LINGUAL_INJECTION_LATIN_RE.search(folded)
+    )

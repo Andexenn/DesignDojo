@@ -21,6 +21,7 @@ class RequestCredentials:
     llm_model: str | None = None
     llm_base_url: str | None = None
     llm_api_key: str | None = None
+    llm_disable_thinking: bool | None = None
     jev_override: bool = False
     jev_enabled: bool = False
     jev_mode: str = "off"
@@ -90,6 +91,7 @@ def extract_request_credentials(
     llm_model = (headers.get("x-llm-model") or "").strip() or None
     llm_base_url_raw = (headers.get("x-llm-base-url") or "").strip()
     llm_api_key = (headers.get("x-llm-api-key") or "").strip() or None
+    llm_disable_thinking = _parse_optional_bool(headers.get("x-llm-disable-thinking"))
 
     jev_enabled_opt = _parse_optional_bool(headers.get("x-jev-enabled"))
     jev_mode_raw = (headers.get("x-jev-mode") or "").strip().lower()
@@ -105,7 +107,7 @@ def extract_request_credentials(
         or jev_base_url_raw
         or jev_api_key
     )
-    if not has_any_llm_header and not has_any_jev_header:
+    if not has_any_llm_header and not has_any_jev_header and llm_disable_thinking is None:
         return None
 
     mode = eff_settings.deployment_mode
@@ -206,6 +208,7 @@ def extract_request_credentials(
         llm_model=llm_model,
         llm_base_url=llm_base_url,
         llm_api_key=llm_api_key,
+        llm_disable_thinking=llm_disable_thinking,
         jev_override=jev_override,
         jev_enabled=jev_enabled,
         jev_mode=jev_mode,

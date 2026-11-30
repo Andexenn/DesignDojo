@@ -28,9 +28,19 @@ def _strip_thinking_blocks(text: str) -> str:
     return cleaned.strip()
 
 
-def _should_disable_thinking(model: str, base_url: str) -> bool:
+def _should_disable_thinking(
+    model: str,
+    base_url: str,
+    *,
+    disable_thinking_override: bool | None = None,
+) -> bool:
     """Returns True when `chat_template_kwargs.enable_thinking=False` should be sent."""
-    if not settings.llm_disable_thinking:
+    eff_disable = (
+        settings.llm_disable_thinking
+        if disable_thinking_override is None
+        else disable_thinking_override
+    )
+    if not eff_disable:
         return False
     m = (model or "").lower()
     if not any(tok in m for tok in ("qwen3", "qwen-3", "granite", "gemma-4", "gemma4")):
@@ -73,8 +83,10 @@ class UniversalLLMClient:
         base_url: str | None = None,
         model: str | None = None,
         timeout: float | None = None,
+        disable_thinking: bool | None = None,
     ):
         self.timeout = settings.llm_timeout_seconds if timeout is None else timeout
+        self.disable_thinking = disable_thinking
         self.provider = settings.resolve_provider(provider)
 
         if self.provider == "mock":
@@ -181,7 +193,11 @@ class UniversalLLMClient:
             "temperature": temperature,
             "max_tokens": max_tokens,
         }
-        if _should_disable_thinking(self.model, self.base_url):
+        if _should_disable_thinking(
+            self.model,
+            self.base_url,
+            disable_thinking_override=self.disable_thinking,
+        ):
             raw_payload["chat_template_kwargs"] = {"enable_thinking": False}
         payload = sanitize_unicode(raw_payload)
         return endpoint, headers, payload
@@ -469,7 +485,7 @@ class UniversalLLMClient:
             ]
         ):
             return (
-                "Matte (待て — hold). You are jumping to architecture before establishing scope. "
+                "Matte (hold). You are jumping to architecture before establishing scope. "
                 "What is your expected write throughput (QPS), read volume, and latency target?"
             )
         else:
@@ -491,5 +507,9 @@ def get_llm_client(provider: str | None = None) -> UniversalLLMClient:
             api_key=creds.llm_api_key,
             base_url=creds.llm_base_url,
             model=creds.llm_model,
+            disable_thinking=creds.llm_disable_thinking,
         )
-    return UniversalLLMClient(provider=provider)
+    return UniversalLLMClient(
+        provider=provider,
+        disable_thinking=creds.llm_disable_thinking if creds is not None else None,
+    )

@@ -19,6 +19,35 @@ from designdojo.observability.models import Trace
 logger = logging.getLogger("designdojo.observability")
 
 
+def _extract_trace_guard_telemetry(
+    spans: list[dict[str, Any]],
+) -> tuple[bool, bool, list[str]]:
+    """Extracts `(has_guard, rescued, violations)` once per trace from span attributes."""
+    ordered = sorted(
+        spans,
+        key=lambda sp: 0 if sp.get("name") == "moderator.decide" else 1,
+    )
+    guard_keys = (
+        "output_guard_repaired",
+        "output_guard_retries",
+        "output_guard_violations",
+        "output_guard_initial_violations",
+        "output_guard_passed",
+    )
+    for sp in ordered:
+        attrs = sp.get("attributes")
+        if not isinstance(attrs, dict) or not any(k in attrs for k in guard_keys):
+            continue
+        repaired = bool(attrs.get("output_guard_repaired", False))
+        retries = int(attrs.get("output_guard_retries", 0) or 0)
+        initial_v = [str(v) for v in (attrs.get("output_guard_initial_violations") or [])]
+        final_v = [str(v) for v in (attrs.get("output_guard_violations") or [])]
+        merged = list(dict.fromkeys([*initial_v, *final_v]))
+        rescued = repaired or retries > 0 or bool(merged)
+        return True, rescued, merged
+    return False, False, []
+
+
 def _resolve_db_path() -> Path:
     raw_path = getattr(settings, "traces_db_path", "data/observability/traces.db")
     target_path = Path(raw_path).resolve()
@@ -261,6 +290,31 @@ class LocalTraceStore:
             )
             providers = {r[0]: r[1] for r in cursor.fetchall()}
 
+            # Aggregate OutputGuard telemetry across saved traces
+            cursor.execute("SELECT trace_json FROM traces")
+            guard_turns = 0
+            guard_rescued_turns = 0
+            guard_violations: dict[str, int] = {}
+            for (raw_json,) in cursor.fetchall():
+                try:
+                    parsed = json.loads(raw_json)
+                except Exception:
+                    continue
+                has_guard, rescued, merged_v = _extract_trace_guard_telemetry(
+                    parsed.get("spans") or []
+                )
+                if not has_guard:
+                    continue
+                guard_turns += 1
+                if rescued:
+                    guard_rescued_turns += 1
+                for v in merged_v:
+                    guard_violations[v] = guard_violations.get(v, 0) + 1
+
+            guard_rescue_rate = (
+                round(guard_rescued_turns / guard_turns * 100, 1) if guard_turns > 0 else 0.0
+            )
+
             return {
                 "total_traces": total_traces,
                 "error_count": error_count,
@@ -273,6 +327,12 @@ class LocalTraceStore:
                 "total_tokens": total_tokens,
                 "total_prompt_tokens": total_prompt_tokens,
                 "total_completion_tokens": total_completion_tokens,
+                "guard_turns": guard_turns,
+                "guard_rescued_turns": guard_rescued_turns,
+                "guard_rescue_rate": guard_rescue_rate,
+                "guard_violations": dict(
+                    sorted(guard_violations.items(), key=lambda kv: (-kv[1], kv[0]))
+                ),
                 "speakers": speakers,
                 "providers": providers,
                 "db_location": str(self.db_path),

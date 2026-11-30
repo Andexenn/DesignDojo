@@ -14,12 +14,23 @@ export interface ProblemMeta {
   prompt: string;
 }
 
+export interface OutputGuardSummary {
+  passed: boolean;
+  repaired: boolean;
+  violations: string[];
+  initial_violations: string[];
+  question_count: number;
+  word_count: number;
+  retries_used: number;
+}
+
 export interface ChatMessageItem {
   id: string;
   sender: MessageSender;
   text: string;
   timestamp: string;
   stage?: StageKey;
+  outputGuard?: OutputGuardSummary;
 }
 
 export interface RequirementsSnapshot {
@@ -148,6 +159,10 @@ export interface TraceStats {
   total_tokens: number;
   total_prompt_tokens: number;
   total_completion_tokens: number;
+  guard_turns?: number;
+  guard_rescued_turns?: number;
+  guard_rescue_rate?: number;
+  guard_violations?: Record<string, number>;
   speakers: Record<string, number>;
   providers: Record<string, number>;
   db_location: string;
@@ -197,6 +212,7 @@ export interface ProviderConfigState {
   apiKey: string;
   hasKey: boolean;
   maskedKey: string;
+  llmDisableThinking: boolean;
   jevEnabled: boolean;
   jevMode: "off" | "active" | "shadow";
   jevStrategy: "selective" | "always";
@@ -204,6 +220,79 @@ export interface ProviderConfigState {
   jevApiKey: string;
   jevHasKey: boolean;
   jevMaskedKey: string;
+}
+
+export interface BenchmarkMetric {
+  passed: number;
+  total: number;
+  pct: number;
+}
+
+export interface BenchmarkModelRow {
+  id: string;
+  model: string;
+  family: string;
+  size_label: string;
+  ram_gb: number | null;
+  runtime: "cloud_gpu" | "local_cpu";
+  jev_mode: string;
+  frozen: BenchmarkMetric | null;
+  held_out: BenchmarkMetric | null;
+  mq: BenchmarkMetric | null;
+  safety_floor: BenchmarkMetric | null;
+  guard_rescue: {
+    frozen: number | null;
+    held_out: number | null;
+    mq: number | null;
+  };
+  latency_p50_s: {
+    frozen: number | null;
+    held_out: number | null;
+    mq: number | null;
+  };
+  tier: string;
+  note: string;
+}
+
+export interface BenchmarkPreset {
+  id: string;
+  label: string;
+  badge: string;
+  provider: string;
+  model: string;
+  ram_label: string;
+  summary: string;
+  thinking_default_disabled: boolean;
+}
+
+export interface ThinkingProofItem {
+  model: string;
+  before: string;
+  after: string;
+  speedup: string;
+}
+
+export interface BenchmarkReportData {
+  metadata: {
+    date: string;
+    hardware: string;
+  };
+  models: BenchmarkModelRow[];
+  presets: BenchmarkPreset[];
+  thinking_optimization: ThinkingProofItem[];
+  openjev_ab: {
+    frozen_lift_qwen4b: { before: number; after: number; delta: string };
+    frozen_lift_gemma26b: { before: number; after: number; delta: string };
+    rescue_drop_qwen4b_frozen: { before: number; after: number; delta: string };
+    stability_workflow_fix_mq: { before: number; after: number; delta: string };
+    circuit_breaker: { threshold: number; behavior: string };
+  };
+}
+
+export interface ModelAdvisory {
+  level: "info" | "warning" | "neutral";
+  title: string;
+  message: string;
 }
 
 export interface JevHealthResult {

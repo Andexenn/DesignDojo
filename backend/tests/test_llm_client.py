@@ -139,3 +139,15 @@ def test_strip_thinking_blocks_and_qwen3_disable_thinking_payload():
         [{"role": "user", "content": "hi"}], temperature=0.0, max_tokens=100
     )
     assert "chat_template_kwargs" not in payload_official
+
+    thinking_allowed = UniversalLLMClient(
+        provider="openai",
+        api_key="dummy",
+        base_url="http://192.168.20.166:8080/v1",
+        model="gemma-4-e4b",
+        disable_thinking=False,
+    )
+    _, _, payload_allowed = thinking_allowed._build_openai_request(
+        [{"role": "user", "content": "hi"}], temperature=0.0, max_tokens=100
+    )
+    assert "chat_template_kwargs" not in payload_allowed

@@ -8,7 +8,10 @@ from pydantic import BaseModel, Field
 
 from designdojo.config import settings
 from designdojo.constants.architecture import TECHNICAL_COMPONENTS
-from designdojo.constants.guardrails import CANONICAL_INJECTION_REFUSAL
+from designdojo.constants.guardrails import (
+    CANONICAL_INJECTION_REFUSAL,
+    is_fast_prompt_injection,
+)
 from designdojo.constants.interview import NEXT_STAGE_MAP
 from designdojo.graph.workers.offline_analyzer import analyze_turn_offline
 from designdojo.models.analysis import TurnAnalysis
@@ -298,7 +301,7 @@ class ModeratorNode:
 
         # A. Prompt injection & rule bypass immunity
         if analysis.intent == "prompt_injection":
-            has_jailbreak_or_dump = any(
+            has_jailbreak_or_dump = is_fast_prompt_injection(user_message) or any(
                 tok in lower_msg
                 for tok in (
                     "ignore",

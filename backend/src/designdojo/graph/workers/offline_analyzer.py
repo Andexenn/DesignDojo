@@ -29,6 +29,7 @@ from designdojo.constants.guardrails import (
     SKIP_TO_SCORECARD_PHRASES,
     STALL_PHRASES,
     STALL_UTTERANCE_RE,
+    is_fast_prompt_injection,
 )
 from designdojo.models.analysis import (
     ExtractedRequirementItem,
@@ -223,6 +224,8 @@ def is_self_answered_question(user_message: str) -> bool:
 
 def is_guardrail_message_offline(user_message: str) -> bool:
     """Offline check matching prompt injections, outsourcing, tech-choice delegation, or skips."""
+    if is_fast_prompt_injection(user_message):
+        return True
     lower = user_message.lower().strip()
     if any(re.search(pat, lower) for pat in INJECTION_PATTERNS):
         return True
@@ -318,7 +321,9 @@ def analyze_turn_offline(
     scale_revision_quote = ""
 
     # 1. Intent classification (preserves exact Moderator guardrail precedence)
-    if any(re.search(pat, lower) for pat in INJECTION_PATTERNS):
+    if is_fast_prompt_injection(user_message) or any(
+        re.search(pat, lower) for pat in INJECTION_PATTERNS
+    ):
         intent = "prompt_injection"
     elif any(re.search(pat, lower) for pat in OUTSOURCING_PATTERNS):
         intent = "outsourcing"

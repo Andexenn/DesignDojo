@@ -92,6 +92,21 @@ export function TraceDrawer({
                 <span>avg {traceStats.avg_duration_ms}ms</span>
                 <span>·</span>
                 <span>{traceStats.total_tokens.toLocaleString()} tok</span>
+                {(traceStats.guard_turns ?? 0) > 0 && (
+                  <>
+                    <span>·</span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded border text-[10px] ${
+                        (traceStats.guard_rescue_rate ?? 0) > 0
+                          ? "bg-torii/15 text-torii border-torii/30"
+                          : "bg-bamboo/10 text-bamboo border-bamboo/25"
+                      }`}
+                      title={`${traceStats.guard_rescued_turns}/${traceStats.guard_turns} guarded turns rescued`}
+                    >
+                      Guard Rescue {(traceStats.guard_rescue_rate ?? 0).toFixed(1)}%
+                    </span>
+                  </>
+                )}
               </div>
             )}
           </div>
@@ -253,6 +268,26 @@ export function TraceDrawer({
                   </pre>
                 ) : (
                   <div className="space-y-2.5">
+                    {traceStats &&
+                      traceStats.guard_violations &&
+                      Object.keys(traceStats.guard_violations).length > 0 && (
+                        <div className="p-3 rounded-xl bg-torii/[0.06] border border-torii/25 space-y-1.5">
+                          <span className="text-[10px] font-mono uppercase tracking-wider text-torii block">
+                            Session OutputGuard Violations Caught
+                          </span>
+                          <div className="flex flex-wrap gap-1.5 font-mono text-[10px]">
+                            {Object.entries(traceStats.guard_violations).map(([name, count]) => (
+                              <span
+                                key={name}
+                                className="px-2 py-0.5 rounded bg-obsidian/80 border border-white/[0.08] text-slate-200"
+                              >
+                                {name} ×{count}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
                     <div className="flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-slate-500">
                       <Clock className="w-3.5 h-3.5" />
                       <span>Spans</span>
@@ -282,19 +317,26 @@ export function TraceDrawer({
                               {attrs.map(([k, v]) => {
                                 const val = typeof v === "object" ? JSON.stringify(v) : String(v);
                                 const isJev = k.startsWith("jev.");
+                                const isGuard = k.startsWith("output_guard_");
                                 return (
                                   <div
                                     key={k}
                                     className={`px-2.5 py-1.5 rounded-lg border ${
                                       isJev
                                         ? "bg-bamboo/[0.06] border-bamboo/25"
-                                        : "bg-obsidian/70 border-white/[0.05]"
+                                        : isGuard
+                                          ? "bg-torii/[0.06] border-torii/25"
+                                          : "bg-obsidian/70 border-white/[0.05]"
                                     }`}
                                   >
                                     <span className="text-[10px] text-slate-500 block">{k}</span>
                                     <span
                                       className={`block truncate ${
-                                        isJev ? "text-bamboo" : "text-slate-300"
+                                        isJev
+                                          ? "text-bamboo"
+                                          : isGuard
+                                            ? "text-amber-200"
+                                            : "text-slate-300"
                                       }`}
                                       title={val}
                                     >

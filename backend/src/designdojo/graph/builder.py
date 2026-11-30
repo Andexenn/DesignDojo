@@ -3,7 +3,10 @@ from __future__ import annotations
 from typing import Any
 
 from designdojo.config import settings
-from designdojo.constants.guardrails import contains_non_english_input
+from designdojo.constants.guardrails import (
+    contains_non_english_input,
+    is_fast_prompt_injection,
+)
 from designdojo.core.sanitizer import sanitize_str
 from designdojo.graph.workers import translator_worker
 from designdojo.graph.workflow import InterviewGraphState, interview_workflow
@@ -50,6 +53,11 @@ def process_turn(
             clean_wb[:max_wb_chars] if len(clean_wb) > max_wb_chars else clean_wb
         )
 
+    # Screen raw chat/whiteboard channels before translation so cross-lingual attacks skip Slot 3
+    raw_injection_detected = is_fast_prompt_injection(user_message) or (
+        bool(updated_state.whiteboard) and is_fast_prompt_injection(updated_state.whiteboard)
+    )
+
     # Translate non-English input to technical English before routing/extraction (EC-017)
     non_english_detected = contains_non_english_input(user_message)
     raw_original_message: str | None = None
@@ -60,7 +68,7 @@ def process_turn(
         "total_tokens": 0,
     }
     effective_message = user_message
-    if non_english_detected:
+    if non_english_detected and not raw_injection_detected:
         translated_text, input_translated, translation_usage = (
             translator_worker.translate_to_english(
                 user_message,
@@ -101,6 +109,7 @@ def process_turn(
                 meta={
                     "non_english_detected": non_english_detected,
                     "input_translated": input_translated,
+                    "raw_user_message": user_message,
                     "action": action,
                 },
             )
@@ -141,9 +150,13 @@ def process_turn(
                 jev_invoked=bool(jev_meta.get("invoked", False)),
                 jev_latency_ms=jev_meta.get("latency_ms", 0.0),
                 jev_applied=jev_meta.get("applied_changes", []),
+                output_guard_passed=bool((guard_meta or {}).get("passed", True)),
                 output_guard_repaired=bool((guard_meta or {}).get("repaired", False)),
                 output_guard_retries=int((guard_meta or {}).get("retries_used", 0)),
                 output_guard_violations=list((guard_meta or {}).get("violations", [])),
+                output_guard_initial_violations=list(
+                    (guard_meta or {}).get("initial_violations", [])
+                ),
             )
 
         # 2. Specialist execution span

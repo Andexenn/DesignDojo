@@ -63,6 +63,10 @@ class ConfigUpdateRequest(BaseModel):
     api_key: str | None = Field(default=None, description="API key or token")
     model: str | None = Field(default=None, description="Model identifier")
     base_url: str | None = Field(default=None, description="Custom base URL")
+    llm_disable_thinking: bool | None = Field(
+        default=None,
+        description="Send enable_thinking=False for reasoning models on OpenAI-compatible hosts",
+    )
     jev_enabled: bool | None = Field(
         default=None,
         description="Enable OpenJev NLI decision verifier (False falls back to LLM only)",
@@ -82,6 +86,7 @@ class ConfigResponse(BaseModel):
     base_url: str | None = None
     has_key: bool
     masked_key: str
+    llm_disable_thinking: bool = True
     provider_defaults: dict[str, ProviderDefault] = Field(default_factory=dict)
     jev_enabled: bool = False
     jev_mode: str = "off"
@@ -96,6 +101,7 @@ class ConfigUpdateResponse(BaseModel):
     provider: str
     model: str
     has_key: bool
+    llm_disable_thinking: bool = True
     jev_enabled: bool = False
     jev_mode: str = "off"
     jev_strategy: str = "selective"

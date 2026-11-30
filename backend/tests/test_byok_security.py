@@ -413,7 +413,23 @@ async def test_cloud_free_tier_rate_limiter_and_byok_bypass(
                 "X-Forwarded-For": "203.0.113.10",
                 "X-LLM-Provider": "openai",
                 "X-LLM-API-Key": "sk-user-bypass-123456789012",
+                "X-LLM-Disable-Thinking": "false",
             },
             json={"session_id": sid, "user_message": "BYOK question?", "client_turn_id": "b-1"},
         )
         assert byok_res.status_code == 200
+
+        # X-LLM-Disable-Thinking alone in free_tier must not require X-LLM-API-Key
+        free_res = await client.post(
+            "/interview/turn",
+            headers={
+                "X-Forwarded-For": "203.0.113.11",
+                "X-LLM-Disable-Thinking": "true",
+            },
+            json={
+                "session_id": sid,
+                "user_message": "Free tier question?",
+                "client_turn_id": "f-1",
+            },
+        )
+        assert free_res.status_code == 200

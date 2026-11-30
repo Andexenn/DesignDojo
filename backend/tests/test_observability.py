@@ -161,3 +161,83 @@ def test_process_turn_surrogate_resilience():
     )
     assert speaker in ("analyst", "moderator")
     assert len(text) > 0
+
+
+def test_trace_store_computes_guard_rescue_stats():
+    """Verifies get_stats() aggregates Guard Rescue Rate and violation counts once per trace."""
+    from designdojo.observability.models import Span
+
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
+        store = LocalTraceStore(db_path=Path(tmpdir) / "guard_stats.db")
+
+        clean_trace = Trace(
+            session_id="guard-s1",
+            turn_number=1,
+            active_speaker="analyst",
+            spans=[
+                Span(
+                    trace_id="t1",
+                    name="moderator.decide",
+                    attributes={
+                        "output_guard_passed": True,
+                        "output_guard_repaired": False,
+                        "output_guard_retries": 0,
+                        "output_guard_violations": [],
+                        "output_guard_initial_violations": [],
+                    },
+                )
+            ],
+        )
+        retried_trace = Trace(
+            session_id="guard-s1",
+            turn_number=2,
+            active_speaker="skeptic",
+            spans=[
+                Span(
+                    trace_id="t2",
+                    name="moderator.decide",
+                    attributes={
+                        "output_guard_passed": True,
+                        "output_guard_repaired": False,
+                        "output_guard_retries": 1,
+                        "output_guard_violations": [],
+                        "output_guard_initial_violations": ["c2_multiple_questions:2"],
+                    },
+                ),
+                Span(
+                    trace_id="t2",
+                    name="skeptic.process",
+                    attributes={"output_guard_repaired": False},
+                ),
+            ],
+        )
+        repaired_trace = Trace(
+            session_id="guard-s1",
+            turn_number=3,
+            active_speaker="architect",
+            spans=[
+                Span(
+                    trace_id="t3",
+                    name="moderator.decide",
+                    attributes={
+                        "output_guard_passed": False,
+                        "output_guard_repaired": True,
+                        "output_guard_retries": 1,
+                        "output_guard_violations": ["empty_output"],
+                        "output_guard_initial_violations": ["empty_output"],
+                    },
+                )
+            ],
+        )
+
+        for tr in (clean_trace, retried_trace, repaired_trace):
+            store.save_trace(tr)
+
+        stats = store.get_stats()
+        assert stats["guard_turns"] == 3
+        assert stats["guard_rescued_turns"] == 2
+        assert stats["guard_rescue_rate"] == 66.7
+        assert stats["guard_violations"] == {
+            "c2_multiple_questions:2": 1,
+            "empty_output": 1,
+        }

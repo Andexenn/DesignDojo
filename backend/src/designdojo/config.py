@@ -394,9 +394,13 @@ class Settings(BaseSettings):
         api_key: str | None = None,
         model: str | None = None,
         base_url: str | None = None,
-    ) -> dict[str, str]:
+        disable_thinking: bool | None = None,
+    ) -> dict[str, Any]:
         """Updates provider fields in-memory and returns the persisted key/value delta."""
-        updates: dict[str, str] = {}
+        updates: dict[str, Any] = {}
+        if disable_thinking is not None:
+            self.llm_disable_thinking = bool(disable_thinking)
+            updates["llm_disable_thinking"] = self.llm_disable_thinking
         if provider:
             prov = provider.lower()
             self.llm_provider = prov

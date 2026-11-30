@@ -15,6 +15,12 @@ from designdojo.constants.architecture import (
     SECONDS_PER_YEAR,
     TECHNICAL_COMPONENTS,
 )
+from designdojo.constants.benchmarks import (
+    MODEL_BENCHMARK_ENTRIES,
+    MODEL_PRESETS,
+    evaluate_model_advisory,
+    get_benchmark_summary,
+)
 from designdojo.constants.extraction import (
     FUNC_PATTERNS,
     INQUIRY_PHRASES,
@@ -58,6 +64,10 @@ from designdojo.constants.providers import PROVIDER_DEFAULTS
 
 __all__ = [
     "AGENT_IDS",
+    "MODEL_BENCHMARK_ENTRIES",
+    "MODEL_PRESETS",
+    "evaluate_model_advisory",
+    "get_benchmark_summary",
     "BANNED_PRAISE_PATTERNS",
     "BELT_NUMERIC_SCORE_BANDS",
     "BELT_ORDER",
