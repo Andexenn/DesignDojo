@@ -431,3 +431,52 @@ def test_clarifying_architecture_sketch_advances_after_scoping_while_holding_pre
     )
     assert dec_hold.advance_stage is False
     assert dec_hold.next_speaker == "analyst"
+
+
+def test_panel_renderer_records_empty_output_and_error_fallbacks_honestly() -> None:
+    """Empty LLM content (e.g. exhausted <think> budget) or API error must mark repaired=True."""
+    from designdojo.graph.panel_renderer import PanelRenderer
+    from designdojo.loaders.problem_loader import ProblemLoader
+
+    prob = ProblemLoader.load_problem("url-shortener")
+    state = InterviewState(problem="url-shortener", stage="DEEP_DIVE", turnCount=8)
+    intent = "Under 100x traffic, what breaks first: the database or the cache?"
+
+    # 1. Empty content (thinking-token exhaustion) preserves usage AND marks Guard fallback
+    renderer = PanelRenderer()
+    empty_stub = _FlakyStubLLM(["   "])
+    renderer.llm = empty_stub
+    text, meta = renderer.render_speaker(
+        speaker="skeptic",
+        state=state,
+        user_message="Looks solid.",
+        problem_data=prob,
+        intent_draft=intent,
+    )
+    assert text == intent
+    assert meta["usage"]["total_tokens"] == 22
+    assert meta["output_guard"]["repaired"] is True
+    assert "empty_output" in meta["output_guard"]["violations"]
+    assert "empty_output" in meta["output_guard"]["initial_violations"]
+
+    # 2. Raising API error still returns safe intent_draft AND records llm_call_error fallback
+    class _ErrorLLM:
+        provider = "openai"
+        model = "stub-err-model"
+
+        def generate(self, *args, **kwargs):
+            raise RuntimeError("400 Bad Request")
+
+    renderer.llm = _ErrorLLM()
+    text_err, meta_err = renderer.render_speaker(
+        speaker="skeptic",
+        state=state,
+        user_message="Looks solid.",
+        problem_data=prob,
+        intent_draft=intent,
+    )
+    assert text_err == intent
+    assert meta_err["output_guard"]["repaired"] is True
+    assert "llm_call_error" in meta_err["output_guard"]["initial_violations"]
+    assert "empty_output" in meta_err["output_guard"]["violations"]
+

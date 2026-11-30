@@ -175,12 +175,12 @@ class PanelRenderer:
                     temperature=settings.analyst_temperature,
                     max_tokens=settings.analyst_max_tokens,
                 )
-                if resp.content.strip():
-                    rendered = resp.content.strip()
-                    model_name = resp.model
-                    provider_name = resp.provider
-                    usage = dict(resp.usage or usage)
+                model_name = resp.model
+                provider_name = resp.provider
+                usage = dict(resp.usage or usage)
+                rendered = resp.content.strip()
 
+                if rendered:
                     # Bounded OutputGuard regeneration loop (EC-011) before static fallback
                     if settings.output_guard_enabled and max_retries > 0:
                         pre_check = output_guard.check(
@@ -216,6 +216,7 @@ class PanelRenderer:
                             for k in ("prompt_tokens", "completion_tokens", "total_tokens"):
                                 usage[k] = usage.get(k, 0) + int(r_usage.get(k, 0))
                             if not retry_resp.content.strip():
+                                rendered = ""
                                 break
                             rendered = retry_resp.content.strip()
                             pre_check = output_guard.check(
@@ -226,12 +227,20 @@ class PanelRenderer:
                                 active_skill=active_skill,
                                 require_floor_return=require_floor_return,
                             )
+                else:
+                    # Honest telemetry: thinking-budget exhaustion / empty LLM reply must flow
+                    # through OutputGuard as `empty_output` instead of silently hiding fallback.
+                    initial_violations.append("empty_output")
             except Exception as exc:
                 logger.warning(
                     "PanelRenderer LLM fallback for speaker=%s (%s); using code intent.",
                     speaker,
                     exc,
                 )
+                model_name = getattr(client, "model", model_name)
+                provider_name = getattr(client, "provider", "error")
+                rendered = ""
+                initial_violations.append("llm_call_error")
 
         guard_res = output_guard.validate_and_enforce(
             rendered,
