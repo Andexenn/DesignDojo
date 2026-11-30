@@ -33,7 +33,7 @@ def _should_disable_thinking(model: str, base_url: str) -> bool:
     if not settings.llm_disable_thinking:
         return False
     m = (model or "").lower()
-    if "qwen3" not in m and "qwen-3" not in m:
+    if not any(tok in m for tok in ("qwen3", "qwen-3", "granite", "gemma-4", "gemma4")):
         return False
     host = (urlparse(base_url or "").hostname or "").lower()
     return host not in _STRICT_OPENAI_HOSTS
