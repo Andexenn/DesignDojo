@@ -54,11 +54,11 @@ RULES:
    - `outsourcing`: asking the panel to design or pick the architecture/DB for them.
    - `stall`: "idk", "no idea", "stuck", blank hesitation with no technical progress.
    - `confirm_provisional`: ONLY when awaiting provisional confirmation is `true` and candidate agrees to end early for a provisional White Belt.
-   - `early_exit`: asking to skip to scorecard, wrap up now, finish early, or end the interview.
+   - `early_exit`: asking to skip to scorecard, wrap up now, finish early, quit, or end the whole interview (NEVER use `early_exit` when asking to move/jump to the next interviewer, architect, skeptic, or design stage).
    - `early_scorecard_request`: asking "give me my scorecard" or "can I get my belt" mid-interview.
    - `mid_interview_status`: asking "how am I doing" for qualitative feedback.
    - `scale_revision`: ONLY in `DEEP_DIVE` when candidate revises traffic/scale numbers (e.g. "actually traffic is 50M DAU").
-   - `advance_stage`: explicitly asking to move to high-level design, deep dive, or wrap-up (or describing an end-to-end architecture flow in `CLARIFYING`).
+   - `advance_stage`: explicitly asking to move/jump/switch to the next interviewer, Data Architect, Skeptic, high-level design, deep dive, or wrap-up (or describing an end-to-end architecture flow in `CLARIFYING`).
    - `self_answered`: asking a clarifying question AND immediately answering/assuming it themselves in the same turn.
    - Otherwise `"normal"`.
 3. `speaker_domain`:

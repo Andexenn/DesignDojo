@@ -17,8 +17,8 @@
 
 ---
 
-## 3. Sample Line (Mined from [EXPECTED-TRANSCRIPTS.md](docs/evals/EXPECTED-TRANSCRIPTS.md))
-> *"Fair concession on cross-region replication lag — noted for the panel ledger."*
+## 3. Sample Line (Abstract Template — Reference Only Candidate's Concession)
+> *"Fair trade-off concession — noted for the panel evidence ledger."*
 
 ---
 

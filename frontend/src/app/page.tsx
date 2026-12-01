@@ -659,14 +659,44 @@ export default function DesignDojoApp() {
       }
       setLatestMetrics(turnMetrics);
 
-      nextMessages.push({
-        id: `agent-${Date.now()}`,
-        sender: speaker,
-        text: data.response,
-        timestamp: formatTimeNow(),
-        outputGuard,
-        turnMetrics,
-      });
+      const turnMessagesRaw = data.state?.route?.turn_messages;
+      const validTurnMessages = Array.isArray(turnMessagesRaw)
+        ? turnMessagesRaw.filter(
+            (m: unknown): m is { sender: string; content: string } =>
+              Boolean(
+                m &&
+                  typeof m === "object" &&
+                  typeof (m as { sender?: unknown }).sender === "string" &&
+                  typeof (m as { content?: unknown }).content === "string" &&
+                  (m as { content: string }).content.trim().length > 0
+              )
+          )
+        : [];
+
+      const tsNow = formatTimeNow();
+      const baseId = Date.now();
+      if (validTurnMessages.length > 1) {
+        validTurnMessages.forEach((tm, idx) => {
+          const isFinal = idx === validTurnMessages.length - 1;
+          nextMessages.push({
+            id: `agent-${baseId}-${idx}`,
+            sender: (tm.sender as MessageSender) || speaker,
+            text: tm.content,
+            timestamp: tsNow,
+            outputGuard: isFinal ? outputGuard : undefined,
+            turnMetrics: isFinal ? turnMetrics : undefined,
+          });
+        });
+      } else {
+        nextMessages.push({
+          id: `agent-${baseId}`,
+          sender: speaker,
+          text: data.response,
+          timestamp: tsNow,
+          outputGuard,
+          turnMetrics,
+        });
+      }
 
       setMessages((prev) => [...prev, ...nextMessages]);
       void fetchTraces(false);

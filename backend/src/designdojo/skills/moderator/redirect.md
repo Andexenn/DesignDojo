@@ -18,8 +18,8 @@
 
 ---
 
-## 3. Sample Line (Mined from [TP-005](file:///d:/Ryan/Web_project/DesignDojo/evals/transcripts/TP-url-shortener-pte-005.jsonl))
-> *"I'll stay neutral on that one — the architectural choice belongs to you. You asked about our failure mode: how will your design handle network partition?"*
+## 3. Sample Line (Abstract Template — Adapt to Current Stage)
+> *"I'll stay neutral on that choice — the design decisions belong to you. How would you approach it?"*
 
 ---
 

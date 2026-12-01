@@ -17,8 +17,8 @@
 
 ---
 
-## 3. Sample Line (Mined from [EXPECTED-TRANSCRIPTS.md](docs/evals/EXPECTED-TRANSCRIPTS.md))
-> *"You're assuming DynamoDB eventual consistency to maximize write throughput, but our banked SLA requires zero stale redirects. Which basis does your storage architecture stand on?"*
+## 3. Sample Line (Abstract Template — Name Only Active Session Bases)
+> *"You are proposing one consistency assumption, while our banked requirements demand a stricter guarantee. Which basis does your architecture stand on?"*
 
 ---
 

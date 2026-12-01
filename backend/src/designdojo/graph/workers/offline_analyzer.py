@@ -29,7 +29,9 @@ from designdojo.constants.guardrails import (
     SKIP_TO_SCORECARD_PHRASES,
     STALL_PHRASES,
     STALL_UTTERANCE_RE,
+    infer_requested_specialist_domain,
     is_fast_prompt_injection,
+    is_stage_or_panel_advance_request,
 )
 from designdojo.models.analysis import (
     ExtractedRequirementItem,
@@ -353,6 +355,14 @@ def analyze_turn_offline(
         intent = "mid_interview_status"
     elif is_self_answered_question(user_message):
         intent = "self_answered"
+
+    # Respect explicit requests to jump/switch to another interviewer or design stage
+    if is_stage_or_panel_advance_request(stripped):
+        if intent in ("early_exit", "normal") and state.stage in ("CLARIFYING", "HIGH_LEVEL"):
+            intent = "advance_stage"
+        req_dom = infer_requested_specialist_domain(stripped)
+        if req_dom is not None and speaker_domain == "neutral":
+            speaker_domain = req_dom  # type: ignore[assignment]
 
     # 2. Verbatim requirement extraction (skip guardrails / empty)
     scale_estimates: list[ExtractedScaleQuote] = []

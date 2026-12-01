@@ -4,8 +4,8 @@
 verify_early_exit:
   instructions: "Is the candidate explicitly asking to end the interview now for a scorecard?"
   options:
-    end_interview: "Explicitly asks to wrap up, stop, or skip to the scorecard."
-    continue_interview: "Discussing design, answering, or saying Done/pass without requesting scorecard."
+    end_interview: "Explicitly asks to wrap up, quit, end the interview, or skip to the scorecard."
+    continue_interview: "Discussing design, answering, asking to jump to the next interviewer or design stage, or saying Done/pass without requesting scorecard."
 
 distinguish_stall_vs_exit:
   instructions: "Is this short reply a stalled turn or a request to quit the interview?"

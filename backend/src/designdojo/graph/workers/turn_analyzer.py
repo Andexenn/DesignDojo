@@ -15,7 +15,11 @@ import re
 from typing import Any, cast
 
 from designdojo.config import settings
-from designdojo.constants.guardrails import is_fast_prompt_injection
+from designdojo.constants.guardrails import (
+    infer_requested_specialist_domain,
+    is_fast_prompt_injection,
+    is_stage_or_panel_advance_request,
+)
 from designdojo.graph.workers.offline_analyzer import (
     analyze_turn_offline,
     is_self_answered_question,
@@ -218,6 +222,15 @@ class TurnAnalyzerWorker:
         speaker_domain: SpeakerDomain = (
             cast(SpeakerDomain, raw_domain) if raw_domain in _VALID_DOMAINS else "neutral"
         )
+        # Never confuse asking for the next interviewer/design stage with quitting (early_exit)
+        if is_stage_or_panel_advance_request(user_message):
+            if intent in ("early_exit", "early_scorecard_request") or (
+                state.stage in ("CLARIFYING", "HIGH_LEVEL") and intent == "normal"
+            ):
+                intent = "advance_stage"
+            req_dom = infer_requested_specialist_domain(user_message)
+            if req_dom is not None and speaker_domain == "neutral":
+                speaker_domain = cast(SpeakerDomain, req_dom)
         if (
             state.stage == "DEEP_DIVE"
             and speaker_domain == "neutral"

@@ -80,6 +80,7 @@ class PanelRenderer:
         user_message: str,
         intent_draft: str,
         active_skill: str | None = None,
+        max_questions: int | None = None,
         extra_vars: dict[str, str] | None = None,
     ) -> str:
         """Assembles the volatile per-turn context tail sent as the final user turn."""
@@ -120,10 +121,15 @@ class PanelRenderer:
             if skill_obj:
                 sections.append(f"### ACTIVE SKILL DIRECTIVE\n{skill_obj.to_directive().strip()}")
 
+        q_rule = (
+            "strictly ZERO '?' questions (brief statement only — specialist asks the question)"
+            if max_questions == 0
+            else "strictly <= 1 '?' question"
+        )
         sections.append(
             "### CODE-DECIDED INTENT ANCHOR\n"
-            "Preserve the exact engineering facts, numbers, stance, key framing phrases, "
-            "and single-question count (strictly <= 1 '?') of this code intent:\n"
+            f"Render ONLY the intent below using {q_rule}; NEVER invent outside stages/topics "
+            "or copy unrelated phrases from any exemplar:\n"
             f"{intent_draft}"
         )
         sections.append(f"### CANDIDATE MESSAGE\n{user_message or '(whiteboard)'}")
@@ -139,6 +145,7 @@ class PanelRenderer:
         intent_draft: str,
         active_skill: str | None = None,
         require_floor_return: bool = True,
+        max_questions: int | None = None,
         extra_vars: dict[str, str] | None = None,
     ) -> tuple[str, dict[str, Any]]:
         """Renders `intent_draft` via live LLM when configured and enforces `OutputGuard`."""
@@ -153,6 +160,7 @@ class PanelRenderer:
             user_message=user_message,
             intent_draft=intent_draft,
             active_skill=active_skill,
+            max_questions=max_questions,
             extra_vars=extra_vars,
         )
 
@@ -197,6 +205,7 @@ class PanelRenderer:
                             user_message=user_message,
                             active_skill=active_skill,
                             require_floor_return=require_floor_return,
+                            max_questions=max_questions,
                         )
                         while not pre_check.passed and retries_used < max_retries:
                             for v in pre_check.violations:
@@ -207,6 +216,7 @@ class PanelRenderer:
                                 violations=pre_check.violations,
                                 speaker=speaker,
                                 require_floor_return=require_floor_return,
+                                max_questions=max_questions,
                             )
                             retry_msgs = [
                                 *messages,
@@ -238,6 +248,7 @@ class PanelRenderer:
                                 user_message=user_message,
                                 active_skill=active_skill,
                                 require_floor_return=require_floor_return,
+                                max_questions=max_questions,
                             )
                 else:
                     # Honest telemetry: thinking-budget exhaustion / empty LLM reply must flow
@@ -261,6 +272,7 @@ class PanelRenderer:
             user_message=user_message,
             active_skill=active_skill,
             require_floor_return=require_floor_return,
+            max_questions=max_questions,
             fallback_text=intent_draft,
         )
         meta: dict[str, Any] = {

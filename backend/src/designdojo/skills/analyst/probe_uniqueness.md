@@ -17,8 +17,8 @@
 
 ---
 
-## 3. Sample Line (Mined from [TP-002](file:///d:/Ryan/Web_project/DesignDojo/evals/transcripts/TP-url-shortener-ptb-002.jsonl))
-> *"We have already banked high availability under REQ-002. How is this durability target distinct from what is already locked in?"*
+## 3. Sample Line (Abstract Template — Reference Only Candidate's Already Banked Item)
+> *"We have already captured a similar constraint in our scoping notes. How is this target distinct from what is already established?"*
 
 ---
 

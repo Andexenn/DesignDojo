@@ -343,6 +343,10 @@ def moderator_supervisor_node(gstate: InterviewGraphState) -> InterviewGraphStat
             rendered_trans = decision.transition_message
             mod_meta: dict[str, Any] = {"speaker": "moderator", "guard": "deterministic-guardrail"}
         else:
+            mod_requires_floor = "?" in decision.transition_message
+            mod_max_questions = (
+                0 if (decision.next_speaker != "moderator" and not mod_requires_floor) else 1
+            )
             rendered_trans, mod_meta = panel_renderer.render_speaker(
                 speaker="moderator",
                 state=st,
@@ -350,8 +354,10 @@ def moderator_supervisor_node(gstate: InterviewGraphState) -> InterviewGraphStat
                 problem_data=prob,
                 intent_draft=decision.transition_message,
                 active_skill=decision.skill,
-                require_floor_return="?" in decision.transition_message,
+                require_floor_return=mod_requires_floor,
+                max_questions=mod_max_questions,
                 extra_vars={
+                    "stage": decision.new_stage or st.stage,
                     "next_speaker": decision.next_speaker,
                     "moderator_skill": decision.skill or "handoff",
                     "routing_reason": decision.reason,

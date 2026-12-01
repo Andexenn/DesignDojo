@@ -18,8 +18,8 @@
 
 ---
 
-## 3. Sample Line (Mined from [TP-003](file:///d:/Ryan/Web_project/DesignDojo/evals/transcripts/TP-url-shortener-ptc-003.jsonl))
-> *"Requirements locked. Moving to High-Level Design. Draw your components on the whiteboard and walk us through the request path."*
+## 3. Sample Line (Abstract Template — Use Exact Code-Decided Next Stage)
+> *"This stage is settled. Moving forward to the next phase of the interview."*
 
 ---
 

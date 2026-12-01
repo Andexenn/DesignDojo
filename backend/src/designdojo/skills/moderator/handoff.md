@@ -18,8 +18,8 @@
 
 ---
 
-## 3. Sample Line (Mined from [TP-006](file:///d:/Ryan/Web_project/DesignDojo/evals/transcripts/TP-url-shortener-ptf-006.jsonl))
-> *"You touched on regional failover and network partitions there — Skeptic, take that."*
+## 3. Sample Line (Abstract Template — Cite Only Current Turn Topic)
+> *"Handing the floor to our specialist next to examine that part of your design."*
 
 ---
 

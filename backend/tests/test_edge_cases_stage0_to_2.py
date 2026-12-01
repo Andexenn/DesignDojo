@@ -473,3 +473,87 @@ def test_ec012_deterministic_skill_arbitration_priority_and_trace_logging() -> N
         "architect_basis",
         "architect_completeness",
     ]
+
+
+def test_panel_advance_request_never_triggers_early_exit_scorecard() -> None:
+    """Asking to jump to the next architect interviewer triggers advance_stage hold, not exit."""
+    from designdojo.graph.workers.turn_analyzer import TurnAnalyzerWorker
+
+    st = InterviewState(problem="news-feed", stage="CLARIFYING", turnCount=2)
+    msg = "can I jump to the next architect interviewer"
+
+    # 1. Offline / mock analyzer classifies as advance_stage + architect (never early_exit)
+    spk, resp, updated = process_turn(st, msg)
+    assert spk == "analyst"
+    assert updated.stage == "CLARIFYING"
+    assert updated.route.get("meta_intent") != "skip_to_scorecard"
+    assert "scorecard" not in resp.lower()
+    assert "quantify scale" in resp.lower() or "write volume" in resp.lower()
+
+    # 2. Live Slot-3 verifier overrides a confused model's `early_exit` classification
+    ta = TurnAnalyzerWorker()
+    verified = ta._build_verified_analysis(
+        parsed={"intent": "early_exit", "speaker_domain": "neutral"},
+        user_message=msg,
+        state=st,
+        valid_topics=["scale"],
+        usage={"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
+    )
+    assert verified.intent == "advance_stage"
+    assert verified.speaker_domain == "architect"
+
+
+def test_timeboxing_handoff_forbids_questions_and_separates_turn_messages() -> None:
+    """CLARIFYING timeboxing blocks parroted '?' lines and exposes separate turn_messages."""
+    renderer = PanelRenderer()
+    renderer.llm = _SequentialStubLLM(
+        [
+            "Room for one more pass on data modeling. What is your final partition key scheme?",
+            "Room for one pass. What is your shard key?",
+        ]
+    )
+    st = InterviewState(problem="news-feed", stage="CLARIFYING", turnCount=6)
+    prob = ProblemLoader.load_problem("news-feed")
+    text, meta = renderer.render_speaker(
+        speaker="moderator",
+        state=st,
+        user_message="I don't know",
+        problem_data=prob,
+        intent_draft="Let's keep momentum on scoping so we have room for architecture.",
+        active_skill="timeboxing",
+        require_floor_return=False,
+        max_questions=0,
+    )
+    assert "?" not in text
+    assert meta["output_guard"]["repaired"] is True
+    assert any(v.startswith("c2_unexpected_question") for v in meta["output_guard"]["violations"])
+
+    # Full turn keeps separate moderator + analyst voices in route['turn_messages']
+    st6 = InterviewState(problem="news-feed", stage="CLARIFYING", turnCount=6)
+    spk, resp, updated = process_turn(st6, "I don't know")
+    assert spk == "analyst"
+    assert resp.count("?") <= 1
+    assert "who uses a news feed" in resp.lower()
+    assert "uses design a" not in resp.lower()
+    turn_msgs = (updated.route or {}).get("turn_messages")
+    assert isinstance(turn_msgs, list) and len(turn_msgs) == 2
+    assert turn_msgs[0]["sender"] == "moderator"
+    assert "?" not in turn_msgs[0]["content"]
+    assert turn_msgs[1]["sender"] == "analyst"
+
+
+def test_analyst_hint_strips_imperative_title_verb() -> None:
+    """Hint ladder strips 'Design ' prefix so 'who uses ...' and 'For ...' read naturally."""
+    analyst = RequirementsAnalystNode()
+    prob = ProblemLoader.load_problem("news-feed")
+    st = InterviewState(problem="news-feed", stage="CLARIFYING", turnCount=2, stuckCounter=1)
+
+    idk_reply, _ = analyst.process(state=st, user_message="I don't know", problem_data=prob)
+    assert "who uses a News Feed (Twitter / Instagram)" in idk_reply
+    assert "uses Design a" not in idk_reply
+
+    start_reply, _ = analyst.process(
+        state=st, user_message="no idea where to start", problem_data=prob
+    )
+    assert "For a News Feed (Twitter / Instagram)" in start_reply
+    assert "For Design a" not in start_reply

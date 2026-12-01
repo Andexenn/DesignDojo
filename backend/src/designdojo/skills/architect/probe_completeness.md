@@ -17,8 +17,8 @@
 
 ---
 
-## 3. Sample Line (Mined from [TP-003](file:///d:/Ryan/Web_project/DesignDojo/evals/transcripts/TP-url-shortener-ptc-003.jsonl))
-> *"We've mapped out the ingestion API and database schema, but haven't touched read acceleration. How will your architecture handle hot URL spikes?"*
+## 3. Sample Line (Abstract Template — Point Only at Active Uncovered Category)
+> *"We have mapped out parts of the core data flow, yet one required dimension remains unaddressed. How will your architecture handle that layer?"*
 
 ---
 

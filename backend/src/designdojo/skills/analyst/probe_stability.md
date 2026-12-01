@@ -17,8 +17,8 @@
 
 ---
 
-## 3. Sample Line (Mined from [TP-002](file:///d:/Ryan/Web_project/DesignDojo/evals/transcripts/TP-url-shortener-ptb-002.jsonl))
-> *"In turn 2 you stated 'single-region hosting is acceptable', but now you're requiring active-active multi-region failover. Which commitment holds for our MVP?"*
+## 3. Sample Line (Abstract Template — Quote Only Candidate's Own Prior Words)
+> *"Earlier you committed to one baseline assumption, yet now you are introducing a conflicting requirement. Which commitment holds for our design?"*
 
 ---
 

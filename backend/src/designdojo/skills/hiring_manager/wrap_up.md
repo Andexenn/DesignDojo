@@ -18,8 +18,8 @@
 
 ---
 
-## 3. Sample Line (Mined from [TP-006](file:///d:/Ryan/Web_project/DesignDojo/evals/transcripts/TP-url-shortener-ptf-006.jsonl))
-> *"We've covered scope clarification, high-level components, and deep-dive failure modes. Seven requirements banked, two trade-off reconciliations addressed. That concludes our interview — the panel is calculating your scorecard now."*
+## 3. Sample Line (Abstract Template — Use Only Live Session Counts)
+> *"We have covered requirements, high-level design, and deep-dive trade-offs. That concludes the interview — the panel is compiling your scorecard now."*
 
 ---
 

@@ -18,8 +18,8 @@
 
 ---
 
-## 3. Sample Line (Mined from [TP-006](file:///d:/Ryan/Web_project/DesignDojo/evals/transcripts/TP-url-shortener-ptf-006.jsonl))
-> *"You've banked sub-5ms redirect latency alongside cross-region synchronous database writes. As stated, network physics prevents both from holding. Reconcile or amend."*
+## 3. Sample Line (Abstract Template — Cite Only Active Colliding Requirements)
+> *"Two requirements in your design pull against each other under network latency constraints. Reconcile or amend."*
 
 ---
 

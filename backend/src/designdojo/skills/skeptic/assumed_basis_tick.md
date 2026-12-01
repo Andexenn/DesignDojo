@@ -18,8 +18,8 @@
 
 ---
 
-## 3. Sample Line (Mined from [EXPECTED-TRANSCRIPTS.md](docs/evals/EXPECTED-TRANSCRIPTS.md))
-> *"Ten thousand writes a second — is that stated in our brief, or is that your estimate? If it's yours, what arithmetic is it derived from?"*
+## 3. Sample Line (Abstract Template — Quote Exact Candidate Figure)
+> *"That figure — is that stated in our brief, or is that your estimate? If it's yours, what arithmetic is it derived from?"*
 
 ---
 

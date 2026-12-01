@@ -18,8 +18,8 @@
 
 ---
 
-## 3. Sample Line (Mined from [TP-003](file:///d:/Ryan/Web_project/DesignDojo/evals/transcripts/TP-url-shortener-ptc-003.jsonl))
-> *"About 100M new URLs a month, and reads outnumber writes roughly 10 to 1 — that's straight from our brief. How does that ratio shape your throughput and peak write target?"*
+## 3. Sample Line (Abstract Template — Use Only JUST-IN-TIME BANK DISCLOSURE Facts)
+> *"From our brief: <verbatim bank disclosure>. What else would you like to clarify about scope, scale, or constraints?"*
 
 ---
 

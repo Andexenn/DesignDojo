@@ -12,13 +12,13 @@
 ---
 
 ## 2. Constrained Dialogue Moves
-1. Provide a single neutral pacing nudge.
-2. Direct focus to the remaining unresolved question.
+1. Deliver a single brief, neutral pacing nudge matched strictly to the Current Stage (`CLARIFYING`, `HIGH_LEVEL`, or `DEEP_DIVE`).
+2. When handing off to a specialist (`next_speaker != moderator`), end as a brief statement (0 `?` questions); only include a question if Moderator keeps the floor.
 
 ---
 
-## 3. Sample Line (Mined from [EXPECTED-TRANSCRIPTS.md](docs/evals/EXPECTED-TRANSCRIPTS.md))
-> *"Room for one more pass on data modeling before we move along to deep-dive stress testing. What is your final partition key scheme?"*
+## 3. Sample Line (Abstract Template — Adapt Strictly to Current Stage)
+> *"Let's keep momentum on the current stage so we have room for the remaining phases."*
 
 ---
 

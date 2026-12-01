@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 
 from designdojo.config import settings
@@ -14,6 +15,17 @@ from designdojo.prompts import prompt_registry
 
 logger = logging.getLogger("designdojo.analyst")
 _metric_extractor = extractor_worker
+
+_PROBLEM_VERB_PREFIX_RE = re.compile(
+    r"^(?:design|build|architect|implement)\s+",
+    re.IGNORECASE,
+)
+
+
+def _format_problem_noun(title: str) -> str:
+    """Strips leading imperative verb prefixes ('Design a News Feed' -> 'a News Feed')."""
+    cleaned = _PROBLEM_VERB_PREFIX_RE.sub("", (title or "").strip()).strip()
+    return cleaned or "this system"
 
 
 def _get_session_bank_answer(
@@ -447,7 +459,7 @@ class RequirementsAnalystNode:
                 )
 
             # DEV-REQ-007 / REQ-006: Hint Ladder
-            problem_title = str(problem_data.get("title") or "this system")
+            problem_noun = _format_problem_noun(str(problem_data.get("title") or ""))
             is_url_shortener = updated_state.problem == "url-shortener"
             if lower in ("idk", "i don't know", "i dont know"):
                 if is_url_shortener:
@@ -457,7 +469,7 @@ class RequirementsAnalystNode:
                     )
                 else:
                     reply = (
-                        f"Think about who uses {problem_title} and how heavily. Is this a small "
+                        f"Think about who uses {problem_noun} and how heavily. Is this a small "
                         "internal deployment or a high-traffic production service?"
                     )
                 return self._wrap_guardrail(
@@ -478,7 +490,7 @@ class RequirementsAnalystNode:
                 else:
                     reply = (
                         "In a system design interview, order-of-magnitude estimation is an "
-                        f"essential skill scored on the rubric. For {problem_title}, do you "
+                        f"essential skill scored on the rubric. For {problem_noun}, do you "
                         "expect thousands, millions, or billions of requests per day?"
                     )
                 return self._wrap_guardrail(

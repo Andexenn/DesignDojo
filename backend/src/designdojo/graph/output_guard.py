@@ -72,6 +72,7 @@ class OutputGuard:
         active_skill: str | None = None,
         bank_data: dict[str, Any] | None = None,
         require_floor_return: bool = True,
+        max_questions: int | None = None,
         unasked_bank_answers: list[str] | None = None,
         allowed_banked_text: str = "",
     ) -> OutputGuardResult:
@@ -114,12 +115,17 @@ class OutputGuard:
         if word_count > max_words:
             violations.append(f"word_cap_exceeded:{word_count}>{max_words}")
 
-        # 3. C2: Single focused floor-return question (no bursts, no rhetorical fillers)
+        # 3. C2: Single focused floor-return question (0 questions on Moderator handoff statements)
+        effective_max_q = 1 if max_questions is None else max(0, int(max_questions))
         if stage != "WRAP_UP" and speaker != "hiring_manager":
-            if question_count > 1:
-                violations.append(f"c2_multiple_questions:{question_count}")
+            if question_count > effective_max_q:
+                if effective_max_q == 0:
+                    violations.append(f"c2_unexpected_question:{question_count}")
+                else:
+                    violations.append(f"c2_multiple_questions:{question_count}")
             elif (
-                require_floor_return
+                effective_max_q > 0
+                and require_floor_return
                 and question_count == 0
                 and not IMPERATIVE_HANDBACK_RE.search(text)
             ):
@@ -210,6 +216,7 @@ class OutputGuard:
         violations: list[str],
         speaker: AgentId,
         require_floor_return: bool = True,
+        max_questions: int | None = None,
     ) -> str:
         """Builds a compact repair prompt for bounded OutputGuard regeneration (EC-011)."""
         max_words = (
@@ -217,11 +224,13 @@ class OutputGuard:
             if speaker == "moderator"
             else settings.output_guard_specialist_max_words
         )
-        floor_rule = (
-            "End with exactly ONE focused '?' question (or explicit hand-back)."
-            if require_floor_return
-            else "Use at most ONE '?' question."
-        )
+        effective_max_q = 1 if max_questions is None else max(0, int(max_questions))
+        if effective_max_q == 0:
+            floor_rule = "Write a brief neutral statement with ZERO '?' questions."
+        elif require_floor_return:
+            floor_rule = "End with exactly ONE focused '?' question (or explicit hand-back)."
+        else:
+            floor_rule = "Use at most ONE '?' question."
         return (
             f"Your previous draft violated contract checks ({', '.join(violations)}). "
             f"Rewrite cleanly in <= {max_words} words, strictly in English only: zero praise, "
@@ -276,6 +285,7 @@ class OutputGuard:
         active_skill: str | None = None,
         bank_data: dict[str, Any] | None = None,
         require_floor_return: bool = True,
+        max_questions: int | None = None,
         fallback_text: str | None = None,
         unasked_bank_answers: list[str] | None = None,
         allowed_banked_text: str = "",
@@ -300,6 +310,7 @@ class OutputGuard:
             active_skill=active_skill,
             bank_data=bank_data,
             require_floor_return=require_floor_return,
+            max_questions=max_questions,
             unasked_bank_answers=unasked_bank_answers,
             allowed_banked_text=allowed_banked_text,
         )

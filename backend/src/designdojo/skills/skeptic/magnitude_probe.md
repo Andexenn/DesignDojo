@@ -18,8 +18,8 @@
 
 ---
 
-## 3. Sample Line (Mined from [TP-005](file:///d:/Ryan/Web_project/DesignDojo/evals/transcripts/TP-url-shortener-pte-005.jsonl))
-> *"Earlier you estimated storage growth at 50 GB a month; this database cluster design plans for 5 TB annually. Both figures are yours — reconcile the math."*
+## 3. Sample Line (Abstract Template — Quote Only Candidate's Conflicting Figures)
+> *"Earlier you anchored on a different figure than what your current architecture implies. Both numbers are yours — reconcile the math."*
 
 ---
 

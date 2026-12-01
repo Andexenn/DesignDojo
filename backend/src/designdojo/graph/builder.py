@@ -90,6 +90,7 @@ def process_turn(
             original_content=raw_original_message,
         )
     )
+    pre_turn_msg_count = len(updated_state.messages)
 
     # Load problem canon
     problem_data: dict[str, Any] = ProblemLoader.load_problem(updated_state.problem)
@@ -248,8 +249,17 @@ def process_turn(
             context_tokens = max(1, round(active_chars / 4)) if active_chars > 0 else 0
             context_estimated = context_tokens > 0
 
+        new_assistant_msgs = [
+            {"sender": m.sender, "content": m.content}
+            for m in final_state.messages[pre_turn_msg_count:]
+            if m.role == "assistant" and m.content.strip()
+        ]
+        if not new_assistant_msgs and response_text.strip():
+            new_assistant_msgs = [{"sender": speaker, "content": response_text}]
+
         final_state.route = {
             **(final_state.route or {}),
+            "turn_messages": new_assistant_msgs,
             "turn_metrics": {
                 "duration_ms": turn_duration_ms,
                 "llm_latency_ms": round(llm_latency_ms, 1),

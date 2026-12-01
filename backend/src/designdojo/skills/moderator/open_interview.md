@@ -18,8 +18,8 @@
 
 ---
 
-## 3. Sample Line (Mined from [TP-002](file:///d:/Ryan/Web_project/DesignDojo/evals/transcripts/TP-url-shortener-ptb-002.jsonl))
-> *"Welcome to the Dojo. On our panel today: our Product Owner, Data Architect, Scalability Skeptic, and Hiring Manager. Today's challenge: Design a URL Shortener (TinyURL / Bitly). Read the brief as written. The floor is yours — what clarifying questions do you have before we look at architecture?"*
+## 3. Sample Line (Abstract Template — Use Only Current Session Brief)
+> *"Welcome to the Dojo. Read the challenge brief as written — what clarifying questions do you have about scope, scale, or constraints?"*
 
 ---
 

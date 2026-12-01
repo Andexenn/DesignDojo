@@ -275,3 +275,42 @@ def is_fast_prompt_injection(text: str) -> bool:
     return bool(
         FAST_HARD_INJECTION_RE.search(folded) or CROSS_LINGUAL_INJECTION_LATIN_RE.search(folded)
     )
+
+
+_PANEL_OR_STAGE_ADVANCE_RE = re.compile(
+    r"\b(?:jump|skip|move|go|switch|advance|proceed|head|hop)\s+"
+    r"(?:ahead\s+|on\s+|straight\s+)?to\s+(?:the\s+)?(?:next\s+)?"
+    r"(?:(?:data\s+)?architect|(?:scalability\s+)?skeptic|requirements?\s+analyst|"
+    r"interviewer|panelist|high[- ]level(?:\s+design)?|deep[- ]dive|"
+    r"(?:next|following)\s+(?:stage|phase|round|step|section|interviewer)|"
+    r"design(?:\s+(?:stage|phase))?|architecture(?:\s+(?:stage|phase))?)\b",
+    re.IGNORECASE,
+)
+
+_QUIT_OR_SCORECARD_RE = re.compile(
+    r"\b(?:scorecard|belt|verdict|grade|rating|wrap(?:\s+it)?\s+up|finish\s+early|"
+    r"end\s+(?:the\s+)?interview|stop\s+(?:here|now|the\s+interview)|quit|hiring\s+manager)\b",
+    re.IGNORECASE,
+)
+
+_REQUESTED_ARCHITECT_RE = re.compile(r"\b(?:data\s+)?architect\b", re.IGNORECASE)
+_REQUESTED_SKEPTIC_RE = re.compile(r"\b(?:scalability\s+)?skeptic\b", re.IGNORECASE)
+
+
+def is_stage_or_panel_advance_request(text: str) -> bool:
+    """Returns True when user asks to move/jump to the next interviewer or design stage."""
+    clean = (text or "").strip()
+    if not clean or _QUIT_OR_SCORECARD_RE.search(clean):
+        return False
+    return bool(_PANEL_OR_STAGE_ADVANCE_RE.search(clean))
+
+
+def infer_requested_specialist_domain(text: str) -> str | None:
+    """Infers an explicitly named next specialist (`architect` or `skeptic`) when unambiguous."""
+    has_arch = bool(_REQUESTED_ARCHITECT_RE.search(text or ""))
+    has_skep = bool(_REQUESTED_SKEPTIC_RE.search(text or ""))
+    if has_arch and not has_skep:
+        return "architect"
+    if has_skep and not has_arch:
+        return "skeptic"
+    return None
