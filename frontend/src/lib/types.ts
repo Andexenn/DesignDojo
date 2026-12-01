@@ -26,10 +26,12 @@ export interface OutputGuardSummary {
 
 export interface TurnMetricsSummary {
   duration_ms: number;
+  llm_latency_ms?: number;
   prompt_tokens: number;
   completion_tokens: number;
   total_tokens: number;
   context_tokens: number;
+  context_estimated?: boolean;
   tokens_per_sec: number;
   session_tokens_used: number;
   max_session_tokens: number;

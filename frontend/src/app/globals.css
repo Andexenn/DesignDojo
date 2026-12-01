@@ -184,38 +184,27 @@ body {
   animation: dojo-kumite-border 2.2s ease-in-out infinite;
 }
 
-@keyframes dojo-shimmer {
+@keyframes dojo-text-shimmer {
   0% {
-    background-position: -220% 0;
+    background-position: 120% 0;
   }
   100% {
-    background-position: 220% 0;
+    background-position: -120% 0;
   }
 }
 
-@keyframes dojo-scan {
-  0% {
-    transform: translateX(-100%);
-  }
-  100% {
-    transform: translateX(260%);
-  }
-}
-
-.animate-dojo-shimmer {
+.dojo-text-shimmer {
   background: linear-gradient(
-    90deg,
-    rgba(255, 255, 255, 0.04) 0%,
-    rgba(56, 189, 248, 0.14) 35%,
-    rgba(234, 88, 12, 0.12) 55%,
-    rgba(255, 255, 255, 0.04) 100%
+    100deg,
+    rgba(148, 163, 184, 0.52) 32%,
+    rgba(248, 250, 252, 0.96) 50%,
+    rgba(148, 163, 184, 0.52) 68%
   );
-  background-size: 220% 100%;
-  animation: dojo-shimmer 1.8s ease-in-out infinite;
-}
-
-.animate-dojo-scan {
-  animation: dojo-scan 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  background-size: 240% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: dojo-text-shimmer 2.1s linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -228,9 +217,13 @@ body {
   .animate-dojo-dot-2,
   .animate-dojo-dot-3,
   .animate-kumite-pulse,
-  .animate-dojo-shimmer,
-  .animate-dojo-scan {
+  .dojo-text-shimmer {
     animation: none !important;
     transition: none !important;
+  }
+
+  .dojo-text-shimmer {
+    background: none;
+    color: var(--fg-muted);
   }
 }

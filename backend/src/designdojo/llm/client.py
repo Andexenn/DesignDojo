@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 from typing import Any
 from urllib.parse import urlparse
 
@@ -61,6 +62,41 @@ def _normalize_usage(data_usage: dict[str, Any]) -> dict[str, int]:
     }
 
 
+def _extract_timings_tps(data: dict[str, Any]) -> float:
+    """Extracts model decode speed (tok/s) from llama.cpp `timings` or Ollama `eval_*` fields."""
+    timings = data.get("timings")
+    if isinstance(timings, dict):
+        pps = timings.get("predicted_per_second")
+        if isinstance(pps, (int, float)) and pps > 0:
+            return round(float(pps), 1)
+        pred_n = timings.get("predicted_n")
+        pred_ms = timings.get("predicted_ms")
+        if (
+            isinstance(pred_n, (int, float))
+            and isinstance(pred_ms, (int, float))
+            and pred_n > 0
+            and pred_ms > 0
+        ):
+            return round(float(pred_n) / (float(pred_ms) / 1000.0), 1)
+    eval_count = data.get("eval_count")
+    eval_duration_ns = data.get("eval_duration")
+    if (
+        isinstance(eval_count, (int, float))
+        and isinstance(eval_duration_ns, (int, float))
+        and eval_count > 0
+        and eval_duration_ns > 0
+    ):
+        return round(float(eval_count) / (float(eval_duration_ns) / 1e9), 1)
+    return 0.0
+
+
+def _estimate_tokens_from_text(text: str) -> int:
+    stripped = (text or "").strip()
+    if not stripped:
+        return 0
+    return max(1, round(len(stripped) / 4))
+
+
 class LLMMessage(BaseModel):
     role: str  # "system", "user", "assistant"
     content: str
@@ -71,6 +107,8 @@ class LLMResponse(BaseModel):
     model: str
     provider: str
     usage: dict[str, int] = Field(default_factory=dict)
+    latency_ms: float = 0.0
+    tokens_per_sec: float = 0.0
 
 
 class UniversalLLMClient:
@@ -202,6 +240,33 @@ class UniversalLLMClient:
         payload = sanitize_unicode(raw_payload)
         return endpoint, headers, payload
 
+    def _finalize_response_telemetry(
+        self,
+        response: LLMResponse,
+        messages: list[dict[str, str]],
+        latency_ms: float,
+    ) -> LLMResponse:
+        """Populates per-call latency, usage fallbacks (for proxies omitting usage), and tok/s."""
+        usage = dict(response.usage or {})
+        pt = int(usage.get("prompt_tokens", 0) or 0)
+        ct = int(usage.get("completion_tokens", 0) or 0)
+        if ct == 0 and response.content.strip():
+            ct = _estimate_tokens_from_text(response.content)
+            if pt == 0:
+                pt = sum(_estimate_tokens_from_text(m.get("content", "")) for m in messages)
+            usage = {
+                "prompt_tokens": pt,
+                "completion_tokens": ct,
+                "total_tokens": pt + ct,
+            }
+        tps = float(response.tokens_per_sec or 0.0)
+        if tps <= 0.0 and ct > 0 and latency_ms > 0:
+            tps = round(ct / (latency_ms / 1000.0), 1)
+        response.usage = usage
+        response.latency_ms = round(latency_ms, 1)
+        response.tokens_per_sec = tps
+        return response
+
     def _parse_openai_response(self, data: dict[str, Any]) -> LLMResponse:
         choice = data["choices"][0]
         raw_content = choice.get("message", {}).get("content") or ""
@@ -211,6 +276,7 @@ class UniversalLLMClient:
             model=data.get("model", self.model),
             provider=self.provider,
             usage=_normalize_usage(data.get("usage", {})),
+            tokens_per_sec=_extract_timings_tps(data),
         )
 
     def _post_sync(
@@ -233,9 +299,13 @@ class UniversalLLMClient:
         max_tokens: int,
     ) -> LLMResponse:
         endpoint, headers, payload = self._build_openai_request(messages, temperature, max_tokens)
+        t0 = time.perf_counter()
         resp = self._post_sync(endpoint, headers, payload)
         resp.raise_for_status()
-        return self._parse_openai_response(resp.json())
+        parsed = self._parse_openai_response(resp.json())
+        return self._finalize_response_telemetry(
+            parsed, messages, (time.perf_counter() - t0) * 1000.0
+        )
 
     def _build_anthropic_request(
         self,
@@ -295,9 +365,13 @@ class UniversalLLMClient:
         endpoint, headers, payload = self._build_anthropic_request(
             messages, temperature, max_tokens
         )
+        t0 = time.perf_counter()
         resp = self._post_sync(endpoint, headers, payload)
         resp.raise_for_status()
-        return self._parse_anthropic_response(resp.json())
+        parsed = self._parse_anthropic_response(resp.json())
+        return self._finalize_response_telemetry(
+            parsed, messages, (time.perf_counter() - t0) * 1000.0
+        )
 
     def _build_gemini_request(
         self,
@@ -352,9 +426,13 @@ class UniversalLLMClient:
         max_tokens: int,
     ) -> LLMResponse:
         endpoint, headers, payload = self._build_gemini_request(messages, temperature, max_tokens)
+        t0 = time.perf_counter()
         resp = self._post_sync(endpoint, headers, payload)
         resp.raise_for_status()
-        return self._parse_gemini_response(resp.json())
+        parsed = self._parse_gemini_response(resp.json())
+        return self._finalize_response_telemetry(
+            parsed, messages, (time.perf_counter() - t0) * 1000.0
+        )
 
     async def agenerate(
         self,
@@ -389,23 +467,38 @@ class UniversalLLMClient:
             endpoint, headers, payload = self._build_openai_request(
                 formatted_msgs, eff_temp, eff_max_tokens
             )
+            t0 = time.perf_counter()
             resp = await client.post(endpoint, headers=headers, json=payload, timeout=self.timeout)
             resp.raise_for_status()
-            return self._parse_openai_response(resp.json())
+            return self._finalize_response_telemetry(
+                self._parse_openai_response(resp.json()),
+                formatted_msgs,
+                (time.perf_counter() - t0) * 1000.0,
+            )
         if self.provider == "anthropic":
             endpoint, headers, payload = self._build_anthropic_request(
                 formatted_msgs, eff_temp, eff_max_tokens
             )
+            t0 = time.perf_counter()
             resp = await client.post(endpoint, headers=headers, json=payload, timeout=self.timeout)
             resp.raise_for_status()
-            return self._parse_anthropic_response(resp.json())
+            return self._finalize_response_telemetry(
+                self._parse_anthropic_response(resp.json()),
+                formatted_msgs,
+                (time.perf_counter() - t0) * 1000.0,
+            )
         if self.provider == "gemini":
             endpoint, headers, payload = self._build_gemini_request(
                 formatted_msgs, eff_temp, eff_max_tokens
             )
+            t0 = time.perf_counter()
             resp = await client.post(endpoint, headers=headers, json=payload, timeout=self.timeout)
             resp.raise_for_status()
-            return self._parse_gemini_response(resp.json())
+            return self._finalize_response_telemetry(
+                self._parse_gemini_response(resp.json()),
+                formatted_msgs,
+                (time.perf_counter() - t0) * 1000.0,
+            )
         return self._mock_response(messages, system_prompt)
 
     def _mock_response(

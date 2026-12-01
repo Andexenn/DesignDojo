@@ -172,14 +172,22 @@ def process_turn(
         # Record summary metrics & accumulate session token budget (EC-019)
         usage = meta.get("usage", {})
         analysis_usage = meta.get("turn_analysis_usage", {})
+        mod_meta = meta.get("moderator_meta")
+        mod_usage = (
+            mod_meta.get("usage", {})
+            if isinstance(mod_meta, dict) and speaker != "moderator"
+            else {}
+        )
         prompt_tokens = (
             int(usage.get("prompt_tokens", 0))
             + int(analysis_usage.get("prompt_tokens", 0))
+            + int(mod_usage.get("prompt_tokens", 0))
             + translation_usage["prompt_tokens"]
         )
         completion_tokens = (
             int(usage.get("completion_tokens", 0))
             + int(analysis_usage.get("completion_tokens", 0))
+            + int(mod_usage.get("completion_tokens", 0))
             + translation_usage["completion_tokens"]
         )
         turn_total_tokens = (
@@ -194,6 +202,13 @@ def process_turn(
                     + int(analysis_usage.get("completion_tokens", 0))
                 )
             )
+            + int(
+                mod_usage.get("total_tokens")
+                or (
+                    int(mod_usage.get("prompt_tokens", 0))
+                    + int(mod_usage.get("completion_tokens", 0))
+                )
+            )
             + translation_usage["total_tokens"]
         )
         max_session_tokens = max(1000, int(settings.max_session_tokens))
@@ -202,22 +217,47 @@ def process_turn(
             final_state.budgetDegraded = True
 
         turn_duration_ms = round((time.perf_counter() - turn_t0) * 1000.0, 1)
-        tokens_per_sec = (
-            round(completion_tokens / (turn_duration_ms / 1000.0), 1)
-            if completion_tokens > 0 and turn_duration_ms > 0
-            else 0.0
+        llm_tps = float(meta.get("llm_tokens_per_sec", 0.0) or 0.0)
+        if llm_tps <= 0.0 and isinstance(mod_meta, dict):
+            llm_tps = float(mod_meta.get("llm_tokens_per_sec", 0.0) or 0.0)
+        llm_latency_ms = float(meta.get("llm_latency_ms", 0.0) or 0.0)
+        speaker_completion_tokens = int(usage.get("completion_tokens", 0) or 0)
+        if llm_tps > 0.0:
+            tokens_per_sec = round(llm_tps, 1)
+        elif speaker_completion_tokens > 0 and llm_latency_ms > 0.0:
+            tokens_per_sec = round(speaker_completion_tokens / (llm_latency_ms / 1000.0), 1)
+        elif completion_tokens > 0 and turn_duration_ms > 0.0:
+            tokens_per_sec = round(completion_tokens / (turn_duration_ms / 1000.0), 1)
+        else:
+            tokens_per_sec = 0.0
+
+        # Active single-call prompt window (never double-counted across OutputGuard retries)
+        context_tokens = (
+            int(meta.get("context_prompt_tokens", 0) or 0)
+            or int(usage.get("prompt_tokens", 0) or 0)
+            or int(analysis_usage.get("prompt_tokens", 0) or 0)
         )
-        context_tokens = int(usage.get("prompt_tokens", 0)) or int(
-            analysis_usage.get("prompt_tokens", 0)
-        )
+        context_estimated = False
+        if context_tokens <= 0:
+            compacted_idx = int(final_state.memory.compacted_up_to_index)
+            active_chars = sum(
+                len(m.content or "") for m in final_state.messages[compacted_idx:]
+            )
+            active_chars += len(final_state.memory.summary or "")
+            active_chars += len(final_state.whiteboard or "")
+            context_tokens = max(1, round(active_chars / 4)) if active_chars > 0 else 0
+            context_estimated = context_tokens > 0
+
         final_state.route = {
             **(final_state.route or {}),
             "turn_metrics": {
                 "duration_ms": turn_duration_ms,
+                "llm_latency_ms": round(llm_latency_ms, 1),
                 "prompt_tokens": prompt_tokens,
                 "completion_tokens": completion_tokens,
                 "total_tokens": turn_total_tokens,
                 "context_tokens": context_tokens,
+                "context_estimated": context_estimated,
                 "tokens_per_sec": tokens_per_sec,
                 "session_tokens_used": final_state.sessionTokensUsed,
                 "max_session_tokens": max_session_tokens,

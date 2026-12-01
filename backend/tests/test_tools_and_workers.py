@@ -260,6 +260,65 @@ def test_process_turn_exposes_turn_metrics():
     assert isinstance(tm, dict)
     assert tm["duration_ms"] >= 0.0
     assert tm["tokens_per_sec"] >= 0.0
+    assert tm["context_tokens"] > 0
+    assert tm["context_estimated"] is True
     assert tm["max_session_tokens"] >= 1000
     assert tm["context_messages"] >= 1
     assert tm["total_messages"] >= 1
+
+
+def test_llm_client_extracts_llama_timings_and_computes_fallback_tps():
+    """LLMClient parses llama.cpp `timings.predicted_per_second` and falls back to latency."""
+    from designdojo.llm.client import UniversalLLMClient
+
+    client = UniversalLLMClient(
+        provider="openai",
+        api_key="local",
+        base_url="http://127.0.0.1:8080/v1",
+        model="qwen3.5:4B",
+    )
+
+    llama_payload = {
+        "model": "qwen3.5:4B",
+        "choices": [{"message": {"content": "What throughput do you expect?"}}],
+        "usage": {"prompt_tokens": 512, "completion_tokens": 12, "total_tokens": 524},
+        "timings": {"predicted_per_second": 14.8, "predicted_n": 12, "predicted_ms": 810.0},
+    }
+    parsed = client._parse_openai_response(llama_payload)
+    finalized = client._finalize_response_telemetry(
+        parsed,
+        [{"role": "user", "content": "hi"}],
+        latency_ms=2500.0,
+    )
+    assert finalized.tokens_per_sec == 14.8
+    assert finalized.latency_ms == 2500.0
+    assert finalized.usage["prompt_tokens"] == 512
+
+    cloud_payload = {
+        "model": "gpt-4o-mini",
+        "choices": [{"message": {"content": "How many reads per second?"}}],
+        "usage": {"prompt_tokens": 400, "completion_tokens": 40, "total_tokens": 440},
+    }
+    cloud_parsed = client._parse_openai_response(cloud_payload)
+    cloud_final = client._finalize_response_telemetry(
+        cloud_parsed,
+        [{"role": "user", "content": "hi"}],
+        latency_ms=2000.0,
+    )
+    assert cloud_final.tokens_per_sec == 20.0
+    assert cloud_final.latency_ms == 2000.0
+
+
+def test_start_interview_populates_initial_turn_metrics(tmp_path):
+    """start_interview() initializes baseline context telemetry so Turn 0 never shows 0 tok."""
+    from designdojo.graph.checkpointer import InterviewCheckpointer
+    from designdojo.services.interview_service import InterviewService
+
+    svc = InterviewService(checkpointer=InterviewCheckpointer(str(tmp_path / "cp.db")))
+    started = svc.start_interview(problem_id="url-shortener")
+    tm = (started.state.route or {}).get("turn_metrics")
+    assert isinstance(tm, dict)
+    assert tm["context_tokens"] > 0
+    assert tm["context_estimated"] is True
+    assert tm["context_messages"] == 1
+    assert tm["max_session_tokens"] >= 1000

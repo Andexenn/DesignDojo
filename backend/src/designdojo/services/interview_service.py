@@ -11,6 +11,7 @@ from typing import cast
 
 from fastapi import HTTPException
 
+from designdojo.config import settings
 from designdojo.constants.interview import make_speaking_turns
 from designdojo.core.credentials import RequestCredentials, scoped_request_credentials
 from designdojo.graph.builder import process_turn
@@ -89,6 +90,8 @@ class InterviewService:
             f"before we consider architecture?"
         )
 
+        initial_context_est = max(1, round(len(opening_msg) / 4))
+        active_provider = settings.resolve_provider()
         initial_state = InterviewState(
             problem=chosen_id,
             stage="CLARIFYING",
@@ -109,6 +112,26 @@ class InterviewService:
                     content=opening_msg,
                 )
             ],
+            route={
+                "turn_metrics": {
+                    "duration_ms": 0.0,
+                    "llm_latency_ms": 0.0,
+                    "prompt_tokens": 0,
+                    "completion_tokens": 0,
+                    "total_tokens": 0,
+                    "context_tokens": initial_context_est,
+                    "context_estimated": True,
+                    "tokens_per_sec": 0.0,
+                    "session_tokens_used": 0,
+                    "max_session_tokens": max(1000, int(settings.max_session_tokens)),
+                    "context_messages": 1,
+                    "total_messages": 1,
+                    "compaction_count": 0,
+                    "model": settings.get_provider_model(active_provider),
+                    "jev_invoked": False,
+                    "jev_latency_ms": 0.0,
+                }
+            },
         )
 
         self.checkpointer.save_state(session_id, initial_state)

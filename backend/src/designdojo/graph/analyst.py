@@ -552,6 +552,9 @@ class RequirementsAnalystNode:
         model_name = "fallback-analyst"
         provider_name = "fallback"
         usage: dict[str, int] = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+        context_prompt_tokens = 0
+        llm_latency_ms = 0.0
+        llm_tokens_per_sec = 0.0
         retries_used = 0
         initial_violations: list[str] = []
         max_retries = max(0, int(settings.output_guard_max_retries))
@@ -581,6 +584,10 @@ class RequirementsAnalystNode:
                 model_name = response.model
                 provider_name = response.provider
                 usage = dict(response.usage or usage)
+                context_prompt_tokens = int(usage.get("prompt_tokens", 0) or 0)
+                llm_latency_ms += float(getattr(response, "latency_ms", 0.0) or 0.0)
+                if float(getattr(response, "tokens_per_sec", 0.0) or 0.0) > 0:
+                    llm_tokens_per_sec = float(getattr(response, "tokens_per_sec", 0.0))
 
                 # Bounded OutputGuard regeneration loop (EC-011) before static fallback
                 if (
@@ -623,6 +630,9 @@ class RequirementsAnalystNode:
                         r_usage = retry_resp.usage or {}
                         for k in ("prompt_tokens", "completion_tokens", "total_tokens"):
                             usage[k] = usage.get(k, 0) + int(r_usage.get(k, 0))
+                        llm_latency_ms += float(getattr(retry_resp, "latency_ms", 0.0) or 0.0)
+                        if float(getattr(retry_resp, "tokens_per_sec", 0.0) or 0.0) > 0:
+                            llm_tokens_per_sec = float(getattr(retry_resp, "tokens_per_sec", 0.0))
                         if not retry_resp.content.strip():
                             break
                         raw_content = retry_resp.content.strip()
@@ -657,6 +667,9 @@ class RequirementsAnalystNode:
             "model": model_name,
             "provider": provider_name,
             "usage": usage,
+            "context_prompt_tokens": context_prompt_tokens,
+            "llm_latency_ms": round(llm_latency_ms, 1),
+            "llm_tokens_per_sec": round(llm_tokens_per_sec, 1),
             "system_prompt": system_prompt,
             "turn_context": turn_user_message,
             "active_skill": active_skill,
