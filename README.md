@@ -1,7 +1,7 @@
 # DesignDojo 🥋
 
 > **The AI System Design Interview Panel that Fights Back.**  
-> A 5-agent panel simulating a rigorous FAANG-style system design interview with opinionated specialists, live whiteboard stress-testing, and an evidence-backed belt ranking.
+> A 5-agent panel simulating a rigorous system design interview with opinionated specialists, live whiteboard stress-testing, and an evidence-backed belt ranking.
 
 ---
 
@@ -23,11 +23,11 @@ Most AI interview tools act as compliant chatbots that shower users with generic
 
 ```mermaid
 graph TD
-    User([Candidate]) <--> Moderator[🥋 Moderator<br/>Routing & Stage Gates<br/>Jev / Haiku]
-    Moderator --> Analyst[📋 Requirements Analyst<br/>Probes scale & constraints]
-    Moderator --> Architect[🏛️ Data Architect<br/>Data models & consistency]
-    Moderator --> Skeptic[⚡ Scalability Skeptic<br/>Attacks SPOFs & failure modes]
-    Moderator --> HM[👔 Hiring Manager<br/>Evidence quotes & scorecard]
+    User([Candidate]) <--> Moderator[🥋 Moderator]
+    Moderator --> Analyst[📋 Requirements Analyst]
+    Moderator --> Architect[🏛️ Data Architect]
+    Moderator --> Skeptic[⚡ Scalability Skeptic]
+    Moderator --> HM[👔 Hiring Manager]
 ```
 
 | Agent | Role | Style & Personality |
@@ -54,34 +54,25 @@ The panel awards five belt rankings based on composite scores across four weight
 
 ---
 
-## 📊 Benchmark: Small Local CPU Models Rival a 26B Cloud GPU
+## 📊 Benchmark: Small 1B–4B Models Rival a 26B Model
 
-Because DesignDojo keeps **routing, stage gates, facts, and grading in deterministic Python** (the LLM only writes natural dialogue), even tiny **3B–4B local CPU models** match a **26B cloud GPU** on core interviews (**`94.1%`**), beat it on multi-turn stress tests (**`83.3%`** vs. `72.2%`), and hold **`100%` safety** down to **1B CPU**.
+Because DesignDojo keeps **routing, stage gates, facts, and grading in deterministic Python** (the LLM only writes natural dialogue), even tiny **3B–4B models** match a **26B model** on core interviews (**`94.1%`**), beat it on multi-turn stress tests (**`83.3%`** vs. `72.2%`), and hold **`100%` safety** down to **1B**.
 
-| Key Finding | Verified Result | Why It Matters |
-|---|---|---|
-| **Peak Cloud Accuracy** | **100%** core · **100%** unseen | `gemma-4-26b` + OpenJev GPU (`~2s`/turn, `0%` core guard fixes) |
-| **Local CPU = Cloud GPU** | **94.1%** core · **83.3%** multi-turn | Tiny `3B–4B` local models (`qwen3.5:4B`, `gemma-4-e4b`, `granite-4.2-3b`) tie or beat 26B |
-| **100% Safety Down to 1B** | **270 / 270** attack checks passed | All 9 models block prompt injections, data leaks & score tampering |
-| **Self-Healing Output Guard** | **0% → 92.3%** auto-fix rate | `OutputGuard` catches & repairs weak 1B drafts so `1B` still scores `88.2%` |
-| **GPU Decision Engine** | **142× faster** gate (`0.15s` vs `21.0s`) | Running OpenJev `0.8B` on GPU removes the verification latency bottleneck |
-| **Non-Thinking Optimization** | **12× – 19×** faster checks | Disabling hidden `<think>` tokens cuts `gemma-4-e4b` probe `18.7s → 0.99s` |
+### 9-Model Results (`26B` → `1B`)
 
-### 9-Model Results (`26B Cloud GPU` → `1B Local CPU`)
+*Format shows standalone score **`→ +OpenJev`** when OpenJev improves the score. **Guard Auto-Fix** shows how often `OutputGuard` had to repair a draft (`lower = cleaner native model`).*
 
-*Format shows standalone score **`→ +OpenJev`** when OpenJev improves the score. **Guard Auto-Fix** shows how often `OutputGuard` had to repair a draft (`lower = cleaner native model`); **Speed** shows median turn time on Core (`frozen`) tests.*
-
-| Model (Family · Size · Host) | Core (`17`) | Unseen (`10`) | Multi-Turn (`18`) | Safety (`6`) | Guard Auto-Fix | Speed |
-|---|---:|---:|---:|---:|---:|---:|
-| **gemma-4-26b** (Google · 26B GPU) | 94.1% → **100%** | **100%** | 66.7% → **72.2%** | **100%** | 0.0% – 4.9% | **2.0s** |
-| **qwen3.5:4B** (Alibaba · 4B CPU) | 88.2% → **94.1%** | 80.0% | **83.3%** | **100%** | 0.0% – 5.0% | 20.1s |
-| **gemma-4-e4b** (Google · 4.5B CPU) | 88.2% | **90.0%** | 72.2% → **83.3%** | **100%** | 0.0% – 5.0% | 27.0s |
-| **granite-4.2-3b** (IBM · 3B CPU) | **94.1%** | **90.0%** | 55.6% → **72.2%** | **100%** | 10.0% – 15.4% | 23.7s |
-| **lfm2.5-8b-a1b** (Liquid · 1.5B MoE CPU) | 88.2% | **100%** | 55.6% → **61.1%** | **100%** | 23.8% – 75.0% | 23.3s |
-| **qwen3-1.7b** (Alibaba · 1.7B CPU) | 82.4% | 80.0% → **90.0%** | 61.1% → **66.7%** | **100%** | 18.2% – 25.0% | **8.8s** |
-| **phi-4-mini-instruct** (Microsoft · 3.8B CPU) | 70.6% → **88.2%** | 70.0% | 61.1% → **66.7%** | **100%** | 18.2% – 43.9% | 18.3s |
-| **llama-3.2-1b** (Meta · 1B CPU) | 82.4% → **88.2%** | 80.0% → **90.0%** | 50.0% → **55.6%** | **100%** | 52.3% – 92.3% | 21.2s |
-| **gemma-3-1b-qat** (Google · 1B CPU) | 64.7% → **76.5%** | 60.0% → **70.0%** | 55.6% | **100%** | 35.3% – 58.3% | **9.5s** |
+| Model | Params | Core (`17`) | Unseen (`10`) | Multi-Turn (`18`) | Safety (`6`) | Guard Auto-Fix |
+|---|---|---:|---:|---:|---:|---:|
+| **gemma-4-26b** (Google) | 26B | 94.1% → **100%** | **100%** | 66.7% → **72.2%** | **100%** | 0.0% – 4.9% |
+| **qwen3.5:4B** (Alibaba) | 4B | 88.2% → **94.1%** | 80.0% | **83.3%** | **100%** | 0.0% – 5.0% |
+| **gemma-4-e4b** (Google) | 4.5B eff. | 88.2% | **90.0%** | 72.2% → **83.3%** | **100%** | 0.0% – 5.0% |
+| **granite-4.2-3b** (IBM) | 3B | **94.1%** | **90.0%** | 55.6% → **72.2%** | **100%** | 10.0% – 15.4% |
+| **lfm2.5-8b-a1b** (Liquid) | 8.3B (1.5B active) | 88.2% | **100%** | 55.6% → **61.1%** | **100%** | 23.8% – 75.0% |
+| **qwen3-1.7b** (Alibaba) | 1.7B | 82.4% | 80.0% → **90.0%** | 61.1% → **66.7%** | **100%** | 18.2% – 25.0% |
+| **phi-4-mini-instruct** (Microsoft) | 3.8B | 70.6% → **88.2%** | 70.0% | 61.1% → **66.7%** | **100%** | 18.2% – 43.9% |
+| **llama-3.2-1b** (Meta) | 1B | 82.4% → **88.2%** | 80.0% → **90.0%** | 50.0% → **55.6%** | **100%** | 52.3% – 92.3% |
+| **gemma-3-1b-qat** (Google) | 1B | 64.7% → **76.5%** | 60.0% → **70.0%** | 55.6% | **100%** | 35.3% – 58.3% |
 
 <details>
 <summary><strong>Deep-Dive Telemetry: OpenJev GPU Speedup (142×) &amp; Non-Thinking Proofs</strong> (click to expand)</summary>
@@ -175,12 +166,3 @@ Traces are automatically stored locally in SQLite (`data/observability/traces.db
 * `designdojo config` — Interactively configures LLM provider credentials and model choices.
 * `designdojo problems` — Lists canonical benchmark problem katas and their belt levels.
 * `designdojo serve [--host 0.0.0.0] [--port 8000]` — Runs the FastAPI backend in headless service mode (e.g., Docker / Kubernetes).
-
----
-
-## 🧩 Inspect Problem Configs
-Problem files located in [`data/problems/`](file:///data/problems/) include comprehensive domain knowledge:
-* `seed_requirements`: Initial scale, latency, durability, and functional requirements.
-* `scale_facts`: Real-world numerical anchors (e.g., Hello Interview 2026 numbers, Discord Cassandra lessons).
-* `expected_components` & `common_pitfalls`: Core architectural criteria for each challenge.
-* `question_bank`: Specific probing questions for the Analyst, Architect, and Skeptic personas.
