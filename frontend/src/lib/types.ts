@@ -249,95 +249,20 @@ export interface ProviderConfigState {
   jevMaskedKey: string;
 }
 
-export interface BenchmarkMetric {
-  passed: number;
-  total: number;
-  pct: number;
+export interface ProviderModelItem {
+  id: string;
+  owned_by: string;
+  status: string;
+  context_length?: number | null;
 }
 
-export interface BenchmarkModelRow {
-  id: string;
-  model: string;
-  family: string;
-  size_label: string;
-  ram_gb: number | null;
-  runtime: "cloud_gpu" | "local_cpu";
-  jev_mode: string;
-  frozen: BenchmarkMetric | null;
-  held_out: BenchmarkMetric | null;
-  mq: BenchmarkMetric | null;
-  safety_floor: BenchmarkMetric | null;
-  guard_rescue: {
-    frozen: number | null;
-    held_out: number | null;
-    mq: number | null;
-  };
-  latency_p50_s: {
-    frozen: number | null;
-    held_out: number | null;
-    mq: number | null;
-  };
-  tier: string;
-  note: string;
-}
-
-export interface BenchmarkPreset {
-  id: string;
-  label: string;
-  badge: string;
+export interface ProviderModelsResult {
+  ok: boolean;
   provider: string;
-  model: string;
-  ram_label: string;
-  summary: string;
-  thinking_default_disabled: boolean;
-}
-
-export interface ThinkingProofItem {
-  model: string;
-  before: string;
-  after: string;
-  speedup: string;
-}
-
-export interface DecisionEngineRow {
-  model: string;
-  endpoint: string;
-  runtime: string;
-  passed: number;
-  total: number;
-  production_gates_passed: number;
-  production_gates_total: number;
-  mean_conf: number;
-  p50_s: number;
-  avg_s: number;
-  speedup: string;
-}
-
-export interface BenchmarkReportData {
-  metadata: {
-    date: string;
-    hardware: string;
-  };
-  models: BenchmarkModelRow[];
-  presets: BenchmarkPreset[];
-  thinking_optimization: ThinkingProofItem[];
-  decision_engines?: DecisionEngineRow[];
-  openjev_ab: {
-    frozen_lift_qwen4b: { before: number; after: number; delta: string };
-    frozen_lift_phi4?: { before: number; after: number; delta: string };
-    mq_lift_gemma4_e4b?: { before: number; after: number; delta: string };
-    mq_lift_granite3b?: { before: number; after: number; delta: string };
-    frozen_lift_gemma26b: { before: number; after: number; delta: string };
-    rescue_drop_qwen4b_frozen: { before: number; after: number; delta: string };
-    stability_workflow_fix_mq: { before: number; after: number; delta: string };
-    circuit_breaker: { threshold: number; behavior: string };
-  };
-}
-
-export interface ModelAdvisory {
-  level: "info" | "warning" | "neutral";
-  title: string;
-  message: string;
+  base_url: string;
+  models: ProviderModelItem[];
+  source: string;
+  error?: string | null;
 }
 
 export interface JevHealthResult {

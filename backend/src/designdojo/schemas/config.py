@@ -121,3 +121,31 @@ class JevHealthCheckResponse(BaseModel):
     rss_gib: float | None = None
     duration_ms: float = 0.0
     error: str | None = None
+
+
+class ProviderModelsRequest(BaseModel):
+    """Parameters to query available model IDs from the active or supplied LLM endpoint."""
+
+    provider: str | None = Field(default=None, description="LLM provider name")
+    base_url: str | None = Field(default=None, description="LLM base URL override")
+    api_key: str | None = Field(default=None, description="Optional API key override")
+
+
+class ProviderModelItem(BaseModel):
+    """Single discovered model entry from an LLM server or provider API."""
+
+    id: str
+    owned_by: str = ""
+    status: str = ""
+    context_length: int | None = None
+
+
+class ProviderModelsResponse(BaseModel):
+    """Result of querying a provider or self-hosted server for available model IDs."""
+
+    ok: bool
+    provider: str
+    base_url: str = ""
+    models: list[ProviderModelItem] = Field(default_factory=list)
+    source: str = ""
+    error: str | None = None

@@ -1,10 +1,8 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   AlertCircle,
-  AlertTriangle,
-  BarChart3,
   Check,
   ChevronDown,
   ChevronRight,
@@ -13,6 +11,9 @@ import {
   Loader2,
   Lock,
   Network,
+  Plus,
+  RefreshCw,
+  Search,
   Settings,
   ShieldCheck,
   Sparkles,
@@ -21,15 +22,45 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { getModelAdvisory } from "@/lib/benchmark-data";
 import type {
-  BenchmarkPreset,
   DeploymentCapabilities,
   JevHealthResult,
   ProviderConfigState,
+  ProviderModelItem,
+  ProviderModelsResult,
   SshTunnelConnectPayload,
   SshTunnelStatus,
 } from "@/lib/types";
+
+const CUSTOM_MODELS_STORAGE_KEY = "designdojo_custom_models_v1";
+
+function loadCustomModels(): Record<string, string[]> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_MODELS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object") return {};
+    const out: Record<string, string[]> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (Array.isArray(v)) {
+        out[k] = v.filter((x): x is string => typeof x === "string" && x.trim().length > 0);
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function saveCustomModels(next: Record<string, string[]>): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(CUSTOM_MODELS_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore quota or storage restriction errors
+  }
+}
 
 const PRIVATE_OR_LOCAL_URL_RE =
   /^https?:\/\/(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|[^/:]+\.(local|internal|lan|ts\.net))(?::\d+)?(?:\/|$)/i;
@@ -40,10 +71,13 @@ interface ConfigModalProps {
   capabilities: DeploymentCapabilities;
   configData: ProviderConfigState;
   providerDefaults: Record<string, { model: string; base_url: string }>;
-  presets?: BenchmarkPreset[];
-  onOpenBenchmarks?: () => void;
   onChange: (next: ProviderConfigState) => void;
   onSave: () => Promise<void>;
+  onFetchModels: (
+    provider: string,
+    baseUrl: string,
+    apiKey: string
+  ) => Promise<ProviderModelsResult>;
   onClearKeys: () => void;
   onConnectOpenRouter: () => Promise<void>;
   onTestJev: () => Promise<JevHealthResult>;
@@ -62,10 +96,9 @@ export function ConfigModal({
   capabilities,
   configData,
   providerDefaults,
-  presets = [],
-  onOpenBenchmarks,
   onChange,
   onSave,
+  onFetchModels,
   onClearKeys,
   onConnectOpenRouter,
   onTestJev,
@@ -82,6 +115,15 @@ export function ConfigModal({
   const [saving, setSaving] = useState(false);
   const [connectingPkce, setConnectingPkce] = useState(false);
 
+  // Dynamic server models & user-saved custom model IDs
+  const [serverModels, setServerModels] = useState<ProviderModelItem[]>([]);
+  const [modelsLoading, setModelsLoading] = useState(false);
+  const [modelsHint, setModelsHint] = useState<string | null>(null);
+  const [modelFilter, setModelFilter] = useState("");
+  const [customModelsByProvider, setCustomModelsByProvider] = useState<Record<string, string[]>>(
+    () => loadCustomModels()
+  );
+
   // Local / VPN SSH tunnel UI state
   const [sshExpanded, setSshExpanded] = useState(false);
   const [sshHost, setSshHost] = useState("");
@@ -92,10 +134,48 @@ export function ConfigModal({
   const [sshBusy, setSshBusy] = useState(false);
   const [sshError, setSshError] = useState<string | null>(null);
 
+  const syncModels = useCallback(async () => {
+    if (!isOpen) return;
+    if (capabilities.mode === "cloud" && configData.credentialMode === "free_tier") return;
+    setModelsLoading(true);
+    setModelsHint(null);
+    try {
+      const res = await onFetchModels(
+        configData.provider,
+        configData.baseUrl,
+        configData.apiKey
+      );
+      if (res.ok) {
+        setServerModels(res.models || []);
+        setModelsHint(
+          res.models.length === 0 ? "No models returned by this endpoint." : null
+        );
+      } else {
+        setServerModels([]);
+        setModelsHint(res.error || "Unable to list server models.");
+      }
+    } catch {
+      setServerModels([]);
+      setModelsHint("Could not query server models.");
+    } finally {
+      setModelsLoading(false);
+    }
+  }, [
+    isOpen,
+    capabilities.mode,
+    configData.credentialMode,
+    configData.provider,
+    configData.baseUrl,
+    configData.apiKey,
+    onFetchModels,
+  ]);
+
   useEffect(() => {
     if (!isOpen) {
       setJevHealth(null);
       setSshError(null);
+      setModelsHint(null);
+      setModelFilter("");
       return;
     }
     if (capabilities.ssh_tunnel_supported) {
@@ -107,6 +187,15 @@ export function ConfigModal({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [isOpen, onClose, capabilities.ssh_tunnel_supported, onRefreshSsh]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (capabilities.mode === "cloud" && configData.credentialMode === "free_tier") return;
+    const timer = window.setTimeout(() => {
+      void syncModels();
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [isOpen, capabilities.mode, configData.credentialMode, configData.provider, configData.baseUrl, syncModels]);
 
   useEffect(() => {
     if (!sshStatus) return;
@@ -136,8 +225,35 @@ export function ConfigModal({
     !saving && !missingCloudLlmKey && !invalidCloudLlmUrl && !missingJevUrl && !missingJevKey;
 
   const hasStoredTabKey = isCloud && Boolean(configData.apiKey.trim() || configData.jevApiKey.trim());
-  const advisory = getModelAdvisory(configData.model, configData.llmDisableThinking);
   const showNonThinkingControl = !isCloud || configData.credentialMode === "byok";
+
+  const activeProviderKey = configData.provider || "openai";
+  const savedCustomModels = customModelsByProvider[activeProviderKey] || [];
+  const trimmedModel = configData.model.trim();
+  const canSaveCurrentModel =
+    Boolean(trimmedModel) &&
+    !savedCustomModels.some((m) => m.toLowerCase() === trimmedModel.toLowerCase());
+
+  const handleAddCustomModel = () => {
+    if (!trimmedModel || !canSaveCurrentModel) return;
+    const nextList = [trimmedModel, ...savedCustomModels];
+    const nextMap = { ...customModelsByProvider, [activeProviderKey]: nextList };
+    setCustomModelsByProvider(nextMap);
+    saveCustomModels(nextMap);
+  };
+
+  const handleRemoveCustomModel = (modelId: string) => {
+    const nextList = savedCustomModels.filter((m) => m !== modelId);
+    const nextMap = { ...customModelsByProvider, [activeProviderKey]: nextList };
+    setCustomModelsByProvider(nextMap);
+    saveCustomModels(nextMap);
+  };
+
+  const filteredServerModels = modelFilter.trim()
+    ? serverModels.filter((m) =>
+        m.id.toLowerCase().includes(modelFilter.trim().toLowerCase())
+      )
+    : serverModels;
 
   const handleToggleJev = () => {
     const nextEnabled = !configData.jevEnabled;
@@ -396,14 +512,183 @@ export function ConfigModal({
 
             <div className="space-y-3">
               <div>
-                <label className="block text-slate-400 mb-1.5">Model</label>
-                <input
-                  type="text"
-                  value={configData.model}
-                  onChange={(e) => onChange({ ...configData, model: e.target.value })}
-                  placeholder="openai/gpt-4o-mini"
-                  className="w-full bg-obsidian border border-white/[0.1] focus:border-katana/60 rounded-xl px-3 py-2.5 text-slate-100 placeholder-slate-500 font-mono focus:outline-none transition-colors"
-                />
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-slate-400">Model</label>
+                  <button
+                    type="button"
+                    disabled={modelsLoading}
+                    onClick={() => void syncModels()}
+                    className="text-[11px] text-katana hover:text-sky-300 disabled:text-slate-500 flex items-center gap-1 transition-colors"
+                    title="Fetch available model IDs from server"
+                  >
+                    <RefreshCw className={`w-3 h-3 ${modelsLoading ? "animate-spin" : ""}`} />
+                    <span>{modelsLoading ? "Syncing..." : "Sync models"}</span>
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={configData.model}
+                    onChange={(e) => onChange({ ...configData, model: e.target.value })}
+                    placeholder="openai/gpt-4o-mini"
+                    className="flex-1 min-w-0 bg-obsidian border border-white/[0.1] focus:border-katana/60 rounded-xl px-3 py-2.5 text-slate-100 placeholder-slate-500 font-mono focus:outline-none transition-colors"
+                  />
+                  <button
+                    type="button"
+                    disabled={!canSaveCurrentModel}
+                    onClick={handleAddCustomModel}
+                    title={
+                      canSaveCurrentModel
+                        ? `Save "${trimmedModel}" to quick model list`
+                        : "Already in saved models"
+                    }
+                    className="h-[42px] px-3 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] disabled:opacity-35 border border-white/[0.1] text-slate-200 flex items-center gap-1 shrink-0 transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add</span>
+                  </button>
+                </div>
+
+                {/* Saved Custom Models */}
+                {savedCustomModels.length > 0 && (
+                  <div className="mt-2.5 space-y-1.5">
+                    <span className="text-[10px] font-mono uppercase tracking-wider text-slate-500 block">
+                      Saved Models
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {savedCustomModels.map((mid) => {
+                        const active =
+                          trimmedModel.toLowerCase() === mid.toLowerCase();
+                        return (
+                          <div
+                            key={mid}
+                            className={`inline-flex items-center rounded-lg border text-[11px] font-mono transition-colors ${
+                              active
+                                ? "bg-torii/15 border-torii/45 text-white"
+                                : "bg-obsidian/80 border-white/[0.08] text-slate-300 hover:border-white/[0.18]"
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => onChange({ ...configData, model: mid })}
+                              className="px-2.5 py-1 text-left"
+                            >
+                              {mid}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveCustomModel(mid)}
+                              aria-label={`Remove ${mid}`}
+                              className="pr-1.5 pl-0.5 py-1 text-slate-500 hover:text-rose-300 transition-colors"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Server-Discovered Models */}
+                {serverModels.length > 0 && (
+                  <div className="mt-2.5 space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-mono uppercase tracking-wider text-slate-500">
+                        Available on Server ({serverModels.length})
+                      </span>
+                    </div>
+
+                    {serverModels.length <= 16 ? (
+                      <div className="flex flex-wrap gap-1.5">
+                        {serverModels.map((m) => {
+                          const active =
+                            trimmedModel.toLowerCase() === m.id.toLowerCase();
+                          const isLoaded = m.status.toLowerCase() === "loaded";
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() => onChange({ ...configData, model: m.id })}
+                              title={
+                                [
+                                  m.id,
+                                  m.status ? `status: ${m.status}` : "",
+                                  m.context_length
+                                    ? `ctx: ${Math.round(m.context_length / 1024)}k`
+                                    : "",
+                                ]
+                                  .filter(Boolean)
+                                  .join(" · ")
+                              }
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-mono transition-colors ${
+                                active
+                                  ? "bg-torii/15 border-torii/45 text-white"
+                                  : "bg-obsidian/80 border-white/[0.08] text-slate-300 hover:border-white/[0.18]"
+                              }`}
+                            >
+                              {m.status && (
+                                <span
+                                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                    isLoaded ? "bg-bamboo" : "bg-slate-600"
+                                  }`}
+                                />
+                              )}
+                              <span>{m.id}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="space-y-1.5">
+                        <div className="relative">
+                          <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                          <input
+                            type="text"
+                            value={modelFilter}
+                            onChange={(e) => setModelFilter(e.target.value)}
+                            placeholder={`Filter ${serverModels.length} server models...`}
+                            className="w-full bg-obsidian border border-white/[0.08] focus:border-katana/50 rounded-xl pl-8 pr-3 py-1.5 text-[11px] text-slate-200 placeholder-slate-500 font-mono focus:outline-none"
+                          />
+                        </div>
+                        <div className="relative">
+                          <select
+                            value={
+                              filteredServerModels.some(
+                                (m) => m.id.toLowerCase() === trimmedModel.toLowerCase()
+                              )
+                                ? serverModels.find(
+                                    (m) => m.id.toLowerCase() === trimmedModel.toLowerCase()
+                                  )?.id || ""
+                                : ""
+                            }
+                            onChange={(e) => {
+                              if (e.target.value) {
+                                onChange({ ...configData, model: e.target.value });
+                              }
+                            }}
+                            className="w-full appearance-none bg-obsidian border border-white/[0.1] focus:border-katana/60 rounded-xl pl-3 pr-9 py-2 text-slate-100 font-mono text-[11px] focus:outline-none"
+                          >
+                            <option value="">
+                              Choose a model ID ({filteredServerModels.length})...
+                            </option>
+                            {filteredServerModels.slice(0, 120).map((m) => (
+                              <option key={m.id} value={m.id}>
+                                {m.id}
+                              </option>
+                            ))}
+                          </select>
+                          <ChevronDown className="w-3.5 h-3.5 text-slate-400 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {!modelsLoading && modelsHint && serverModels.length === 0 && (
+                  <p className="mt-1.5 text-[11px] text-slate-500">{modelsHint}</p>
+                )}
               </div>
 
               <div>
@@ -432,128 +717,46 @@ export function ConfigModal({
               </div>
             )}
 
-            {/* Benchmarked Model Presets + Thinking Optimization */}
+            {/* Self-Hosted Non-Thinking Toggle */}
             {showNonThinkingControl && (
-              <div className="p-3.5 rounded-xl bg-obsidian/70 border border-white/[0.08] space-y-3">
-                {presets.length > 0 && (
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-medium text-slate-300">
-                        Benchmarked Model Presets
-                      </span>
-                      {onOpenBenchmarks && (
-                        <button
-                          type="button"
-                          onClick={onOpenBenchmarks}
-                          className="text-[11px] text-katana hover:text-sky-300 flex items-center gap-1 transition-colors"
-                        >
-                          <BarChart3 className="w-3 h-3" />
-                          <span>Compare 9 Models</span>
-                        </button>
-                      )}
-                    </div>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      {presets.map((p) => {
-                        const selected =
-                          configData.model.trim().toLowerCase() === p.model.toLowerCase();
-                        return (
-                          <button
-                            key={p.id}
-                            type="button"
-                            onClick={() =>
-                              onChange({
-                                ...configData,
-                                model: p.model,
-                                llmDisableThinking: true,
-                              })
-                            }
-                            title={p.summary}
-                            className={`text-left px-2.5 py-1.5 rounded-lg border transition-colors ${
-                              selected
-                                ? "bg-torii/15 border-torii/45 text-white"
-                                : "bg-tatami/70 border-white/[0.07] hover:border-white/[0.15] text-slate-300"
-                            }`}
-                          >
-                            <div className="flex items-center justify-between gap-1">
-                              <span className="font-mono text-[11px] font-semibold truncate">
-                                {p.label}
-                              </span>
-                              <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-white/[0.06] text-slate-300 shrink-0">
-                                {p.badge}
-                              </span>
-                            </div>
-                            <span className="text-[10px] text-slate-500 block truncate">
-                              {p.ram_label}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                <div className="pt-2 border-t border-white/[0.06] flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <Zap
-                        className={`w-3.5 h-3.5 ${
-                          configData.llmDisableThinking ? "text-bamboo" : "text-slate-500"
-                        }`}
-                      />
-                      <span className="font-medium text-slate-200">
-                        Non-Thinking Mode (Self-Hosted)
-                      </span>
-                    </div>
-                    <p className="text-[10px] text-slate-400 mt-0.5">
-                      Sends <code className="font-mono">enable_thinking=False</code> for Qwen3,
-                      Granite &amp; Gemma-4.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={configData.llmDisableThinking}
-                    aria-label="Toggle Non-Thinking optimization"
-                    onClick={() =>
-                      onChange({
-                        ...configData,
-                        llmDisableThinking: !configData.llmDisableThinking,
-                      })
-                    }
-                    className={`relative w-10 h-6 rounded-full transition-colors duration-200 shrink-0 focus:outline-none ${
-                      configData.llmDisableThinking ? "bg-bamboo" : "bg-white/[0.12]"
-                    }`}
-                  >
-                    <span
-                      className={`block w-4 h-4 rounded-full bg-white shadow transition-transform duration-200 ${
-                        configData.llmDisableThinking ? "translate-x-5" : "translate-x-1"
+              <div className="p-3.5 rounded-xl bg-obsidian/70 border border-white/[0.08] flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <Zap
+                      className={`w-3.5 h-3.5 ${
+                        configData.llmDisableThinking ? "text-bamboo" : "text-slate-500"
                       }`}
                     />
-                  </button>
-                </div>
-
-                {/* Live Model Advisory Banner */}
-                <div
-                  className={`px-3 py-2 rounded-lg border text-[11px] flex items-start gap-2 ${
-                    advisory.level === "warning"
-                      ? "bg-amber-500/10 border-amber-500/30 text-amber-200"
-                      : advisory.level === "info"
-                        ? "bg-katana/10 border-katana/25 text-sky-200"
-                        : "bg-white/[0.03] border-white/[0.07] text-slate-300"
-                  }`}
-                >
-                  {advisory.level === "warning" ? (
-                    <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
-                  ) : (
-                    <ShieldCheck className="w-3.5 h-3.5 text-katana shrink-0 mt-0.5" />
-                  )}
-                  <div className="min-w-0">
-                    <span className="font-semibold block">{advisory.title}</span>
-                    <span className="text-[10px] opacity-90 leading-relaxed block mt-0.5">
-                      {advisory.message}
+                    <span className="font-medium text-slate-200">
+                      Non-Thinking Mode (Self-Hosted)
                     </span>
                   </div>
+                  <p className="text-[10px] text-slate-400 mt-0.5">
+                    Sends <code className="font-mono">enable_thinking=False</code> for Qwen3,
+                    Granite &amp; Gemma-4.
+                  </p>
                 </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={configData.llmDisableThinking}
+                  aria-label="Toggle Non-Thinking optimization"
+                  onClick={() =>
+                    onChange({
+                      ...configData,
+                      llmDisableThinking: !configData.llmDisableThinking,
+                    })
+                  }
+                  className={`relative w-10 h-6 rounded-full transition-colors duration-200 shrink-0 focus:outline-none ${
+                    configData.llmDisableThinking ? "bg-bamboo" : "bg-white/[0.12]"
+                  }`}
+                >
+                  <span
+                    className={`block w-4 h-4 rounded-full bg-white shadow transition-transform duration-200 ${
+                      configData.llmDisableThinking ? "translate-x-5" : "translate-x-1"
+                    }`}
+                  />
+                </button>
               </div>
             )}
           </div>

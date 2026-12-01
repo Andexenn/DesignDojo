@@ -169,3 +169,94 @@ def test_benchmarks_endpoint_and_advisory():
     assert evaluate_model_advisory("qwen3.5:4B", disable_thinking=False)["level"] == "warning"
     assert evaluate_model_advisory("lfm2.5-8b-a1b", disable_thinking=True)["level"] == "warning"
     assert evaluate_model_advisory("phi-4-mini-instruct")["level"] == "warning"
+
+
+def test_list_provider_models_discovery_and_cloud_ssrf(tmp_path: Path, monkeypatch):
+    """Tests POST /api/config/models parsing (llama/Ollama) and cloud SSRF guard."""
+    from designdojo.services import config_service as cs_mod
+
+    class _FakeResp:
+        def __init__(self, status_code: int, payload: dict):
+            self.status_code = status_code
+            self._payload = payload
+
+        def raise_for_status(self) -> None:
+            if self.status_code >= 400:
+                raise RuntimeError(f"HTTP {self.status_code}")
+
+        def json(self) -> dict:
+            return self._payload
+
+    class _FakeAsyncClient:
+        async def get(self, url: str, headers=None, params=None, timeout=None):
+            _ = (headers, params, timeout)
+            if url == "http://192.168.20.166:8080/v1/models":
+                return _FakeResp(
+                    200,
+                    {
+                        "data": [
+                            {
+                                "id": "qwen3.5:4B",
+                                "owned_by": "llamacpp",
+                                "status": {"value": "loaded"},
+                                "context_length": 262144,
+                            },
+                            {
+                                "id": "gemma-4-e4b",
+                                "owned_by": "llamacpp",
+                                "status": {"value": "unloaded"},
+                                "context_length": 131072,
+                            },
+                        ]
+                    },
+                )
+            if url == "http://localhost:11434/api/tags":
+                return _FakeResp(
+                    200,
+                    {"models": [{"name": "qwen2.5-coder:7b"}, {"name": "llama3.1:8b"}]},
+                )
+            return _FakeResp(404, {})
+
+    monkeypatch.setattr(cs_mod, "get_async_http_client", lambda: _FakeAsyncClient())
+
+    local_settings = Settings(_env_file=None, llm_provider="openai", deployment_mode="local")
+    local_service = ConfigService(settings=local_settings, config_path=tmp_path / "c1.json")
+    app.dependency_overrides[get_config_service] = lambda: local_service
+    try:
+        res = client.post(
+            "/api/config/models",
+            json={"provider": "openai", "base_url": "http://192.168.20.166:8080/v1"},
+        )
+        assert res.status_code == 200
+        body = res.json()
+        assert body["ok"] is True
+        assert body["source"] == "openai-models"
+        assert [m["id"] for m in body["models"]] == ["qwen3.5:4B", "gemma-4-e4b"]
+        assert body["models"][0]["status"] == "loaded"
+        assert body["models"][0]["context_length"] == 262144
+
+        res_ollama = client.post(
+            "/api/config/models",
+            json={"provider": "ollama", "base_url": "http://localhost:11434"},
+        )
+        assert res_ollama.status_code == 200
+        ol = res_ollama.json()
+        assert ol["ok"] is True
+        assert [m["id"] for m in ol["models"]] == ["qwen2.5-coder:7b", "llama3.1:8b"]
+
+        cloud_settings = Settings(
+            _env_file=None,
+            llm_provider="openrouter",
+            deployment_mode="cloud",
+        )
+        cloud_service = ConfigService(settings=cloud_settings, config_path=tmp_path / "c2.json")
+        app.dependency_overrides[get_config_service] = lambda: cloud_service
+        blocked = client.post(
+            "/api/config/models",
+            json={"provider": "openai", "base_url": "http://192.168.20.166:8080/v1"},
+        )
+        assert blocked.status_code == 200
+        assert blocked.json()["ok"] is False
+        assert blocked.json()["source"] == "validation"
+    finally:
+        app.dependency_overrides.pop(get_config_service, None)

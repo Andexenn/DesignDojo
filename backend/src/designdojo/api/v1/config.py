@@ -14,6 +14,8 @@ from designdojo.schemas.config import (
     ConfigUpdateResponse,
     JevHealthCheckRequest,
     JevHealthCheckResponse,
+    ProviderModelsRequest,
+    ProviderModelsResponse,
     SshTunnelConnectRequest,
     SshTunnelStatusResponse,
 )
@@ -54,6 +56,15 @@ async def test_jev_connection(
 ) -> JevHealthCheckResponse:
     """Asynchronously probes the configured or supplied OpenJev `/health` endpoint."""
     return await service.acheck_jev_health(payload)
+
+
+@router.post("/models", response_model=ProviderModelsResponse)
+async def list_provider_models(
+    payload: ProviderModelsRequest,
+    service: ConfigService = Depends(get_config_service),
+) -> ProviderModelsResponse:
+    """Discovers available model IDs from a configured or supplied LLM server/provider."""
+    return await service.alist_provider_models(payload)
 
 
 @router.get("/ssh/status", response_model=SshTunnelStatusResponse)

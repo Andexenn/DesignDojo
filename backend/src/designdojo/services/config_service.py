@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlparse
 
 from fastapi import HTTPException
@@ -16,6 +17,7 @@ from designdojo.config import (
 from designdojo.core.sanitizer import redact_secrets
 from designdojo.core.ssh_tunnel import SshTunnelConfig, ssh_tunnel_manager
 from designdojo.core.url_guard import is_private_or_local_url, validate_outbound_url
+from designdojo.llm.http_pool import get_async_http_client
 from designdojo.llm.openjev_client import OpenJevClient, openjev_client
 from designdojo.schemas.config import (
     CapabilitiesResponse,
@@ -25,6 +27,9 @@ from designdojo.schemas.config import (
     JevHealthCheckRequest,
     JevHealthCheckResponse,
     ProviderDefault,
+    ProviderModelItem,
+    ProviderModelsRequest,
+    ProviderModelsResponse,
     SshTunnelConnectRequest,
     SshTunnelStatusResponse,
 )
@@ -39,6 +44,84 @@ def _mask_key(key: str) -> str:
 def _is_valid_http_url(raw_url: str) -> bool:
     parsed = urlparse(raw_url.strip())
     return parsed.scheme in ("http", "https") and bool(parsed.netloc)
+
+
+def _extract_model_status(raw_status: Any) -> str:
+    if isinstance(raw_status, dict):
+        return str(raw_status.get("value") or "")
+    if isinstance(raw_status, str):
+        return raw_status
+    return ""
+
+
+def _parse_openai_models_payload(data: Any) -> list[ProviderModelItem]:
+    items = data.get("data") if isinstance(data, dict) else None
+    if not isinstance(items, list):
+        return []
+    out: list[ProviderModelItem] = []
+    seen: set[str] = set()
+    for raw in items:
+        if not isinstance(raw, dict):
+            continue
+        mid = str(raw.get("id") or "").strip()
+        if not mid or mid in seen:
+            continue
+        seen.add(mid)
+        ctx = raw.get("context_length")
+        out.append(
+            ProviderModelItem(
+                id=mid,
+                owned_by=str(raw.get("owned_by") or ""),
+                status=_extract_model_status(raw.get("status")),
+                context_length=int(ctx) if isinstance(ctx, int | float) and ctx > 0 else None,
+            )
+        )
+    return out
+
+
+def _parse_ollama_tags_payload(data: Any) -> list[ProviderModelItem]:
+    items = data.get("models") if isinstance(data, dict) else None
+    if not isinstance(items, list):
+        return []
+    out: list[ProviderModelItem] = []
+    seen: set[str] = set()
+    for raw in items:
+        if not isinstance(raw, dict):
+            continue
+        mid = str(raw.get("name") or raw.get("model") or "").strip()
+        if not mid or mid in seen:
+            continue
+        seen.add(mid)
+        out.append(ProviderModelItem(id=mid, owned_by="ollama"))
+    return out
+
+
+def _parse_gemini_models_payload(data: Any) -> list[ProviderModelItem]:
+    items = data.get("models") if isinstance(data, dict) else None
+    if not isinstance(items, list):
+        return []
+    out: list[ProviderModelItem] = []
+    seen: set[str] = set()
+    for raw in items:
+        if not isinstance(raw, dict):
+            continue
+        methods = raw.get("supportedGenerationMethods")
+        if isinstance(methods, list) and methods and "generateContent" not in methods:
+            continue
+        raw_name = str(raw.get("name") or "").strip()
+        mid = raw_name.removeprefix("models/")
+        if not mid or mid in seen:
+            continue
+        seen.add(mid)
+        ctx = raw.get("inputTokenLimit")
+        out.append(
+            ProviderModelItem(
+                id=mid,
+                owned_by="google",
+                context_length=int(ctx) if isinstance(ctx, int | float) and ctx > 0 else None,
+            )
+        )
+    return out
 
 
 class ConfigService:
@@ -317,3 +400,176 @@ class ConfigService:
         """Closes the managed local SSH tunnel if active."""
         self._require_local_ssh_mode()
         return SshTunnelStatusResponse(**ssh_tunnel_manager.disconnect())
+
+    async def alist_provider_models(
+        self, payload: ProviderModelsRequest
+    ) -> ProviderModelsResponse:
+        """Queries the active or supplied LLM endpoint for available model IDs."""
+        is_cloud = self.settings.deployment_mode == "cloud"
+        raw_prov = (
+            payload.provider
+            if payload.provider is not None and payload.provider.strip()
+            else (
+                "openrouter"
+                if is_cloud
+                else self.settings.resolve_provider()
+            )
+        )
+        eff_provider = raw_prov.strip().lower()
+
+        if eff_provider == "mock":
+            return ProviderModelsResponse(
+                ok=True,
+                provider="mock",
+                models=[ProviderModelItem(id="mock-analyst", owned_by="mock")],
+                source="mock",
+            )
+
+        default_url = PROVIDER_DEFAULTS.get(eff_provider, {}).get("base_url", "")
+        if payload.base_url is not None and payload.base_url.strip():
+            raw_url = payload.base_url.strip()
+        elif not is_cloud:
+            raw_url = (
+                self.settings.get_provider_base_url(eff_provider, for_openai_compat=False)
+                or default_url
+            ).strip()
+        else:
+            raw_url = default_url.strip()
+
+        eff_key = (
+            payload.api_key.strip()
+            if payload.api_key is not None and payload.api_key.strip()
+            else ("" if is_cloud else self.settings.get_provider_api_key(eff_provider))
+        ).strip()
+
+        try:
+            eff_url = validate_outbound_url(
+                raw_url,
+                deployment_mode=self.settings.deployment_mode,
+                kind="llm",
+                provider=eff_provider,
+            )
+        except HTTPException as exc:
+            return ProviderModelsResponse(
+                ok=False,
+                provider=eff_provider,
+                base_url=raw_url,
+                source="validation",
+                error=str(exc.detail),
+            )
+
+        client = get_async_http_client()
+        try:
+            if eff_provider == "ollama":
+                clean = eff_url.rstrip("/")
+                root = clean[:-3] if clean.endswith("/v1") else clean
+                resp = await client.get(f"{root}/api/tags", timeout=6.0)
+                if resp.status_code == 200:
+                    models = _parse_ollama_tags_payload(resp.json())
+                    return ProviderModelsResponse(
+                        ok=True,
+                        provider=eff_provider,
+                        base_url=eff_url,
+                        models=models,
+                        source="ollama-tags",
+                    )
+                resp_v1 = await client.get(f"{root}/v1/models", timeout=6.0)
+                resp_v1.raise_for_status()
+                return ProviderModelsResponse(
+                    ok=True,
+                    provider=eff_provider,
+                    base_url=eff_url,
+                    models=_parse_openai_models_payload(resp_v1.json()),
+                    source="openai-models",
+                )
+
+            if eff_provider == "gemini":
+                if not eff_key:
+                    return ProviderModelsResponse(
+                        ok=False,
+                        provider=eff_provider,
+                        base_url=eff_url,
+                        source="gemini-models",
+                        error="Enter a Gemini API key to list models.",
+                    )
+                resp = await client.get(
+                    f"{eff_url.rstrip('/')}/models",
+                    params={"key": eff_key},
+                    timeout=6.0,
+                )
+                resp.raise_for_status()
+                return ProviderModelsResponse(
+                    ok=True,
+                    provider=eff_provider,
+                    base_url=eff_url,
+                    models=_parse_gemini_models_payload(resp.json()),
+                    source="gemini-models",
+                )
+
+            if eff_provider == "anthropic":
+                if not eff_key:
+                    return ProviderModelsResponse(
+                        ok=False,
+                        provider=eff_provider,
+                        base_url=eff_url,
+                        source="anthropic-models",
+                        error="Enter an Anthropic API key to list models.",
+                    )
+                resp = await client.get(
+                    f"{eff_url.rstrip('/')}/models",
+                    headers={
+                        "x-api-key": eff_key,
+                        "anthropic-version": "2023-06-01",
+                    },
+                    timeout=6.0,
+                )
+                resp.raise_for_status()
+                return ProviderModelsResponse(
+                    ok=True,
+                    provider=eff_provider,
+                    base_url=eff_url,
+                    models=_parse_openai_models_payload(resp.json()),
+                    source="anthropic-models",
+                )
+
+            # OpenAI, OpenRouter, Groq, or self-hosted OpenAI-compatible (llama.cpp / vLLM)
+            is_local = not is_cloud and is_private_or_local_url(
+                eff_url, trusted_hosts=self.settings.trusted_private_hosts_set
+            )
+            if not eff_key and not is_local and eff_provider != "openrouter":
+                return ProviderModelsResponse(
+                    ok=False,
+                    provider=eff_provider,
+                    base_url=eff_url,
+                    source="openai-models",
+                    error=f"Enter an API key to list models from {eff_provider}.",
+                )
+
+            headers: dict[str, str] = {}
+            if eff_key:
+                headers["Authorization"] = f"Bearer {eff_key}"
+            elif is_local:
+                headers["Authorization"] = "Bearer local"
+
+            endpoint = f"{eff_url.rstrip('/')}/models"
+            resp = await client.get(endpoint, headers=headers, timeout=6.0)
+            if resp.status_code == 404 and not eff_url.rstrip("/").endswith("/v1"):
+                resp = await client.get(
+                    f"{eff_url.rstrip('/')}/v1/models", headers=headers, timeout=6.0
+                )
+            resp.raise_for_status()
+            return ProviderModelsResponse(
+                ok=True,
+                provider=eff_provider,
+                base_url=eff_url,
+                models=_parse_openai_models_payload(resp.json()),
+                source="openai-models",
+            )
+        except Exception as exc:
+            return ProviderModelsResponse(
+                ok=False,
+                provider=eff_provider,
+                base_url=eff_url,
+                source="error",
+                error=redact_secrets(exc),
+            )

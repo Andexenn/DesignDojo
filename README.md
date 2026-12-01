@@ -9,13 +9,13 @@
 
 Most AI interview tools act as compliant chatbots that shower users with generic praise. **DesignDojo** breaks that mold:
 * **Packaged CLI & SDK (`pip` / `uv`):** Shipped as an installable Python package. Zero clone friction: launch terminal sparring katas or local web servers instantly via `uv tool run designdojo` or `pip install designdojo`.
-* **Multi-Provider BYOK Engine:** Candidates choose their LLM provider independently — **Anthropic** (Claude 3.5 Sonnet/Haiku), **OpenAI** (GPT-4o/mini), **Google Gemini** (1.5 Pro/Flash), **Groq** (LPU Llama 3.3), **OpenRouter**, or **Ollama** (100% private, free local execution on 10GB machines with Qwen 2.5 7B).
+* **Multi-Provider & Self-Hosted Engine:** Candidates choose their LLM provider independently — **Anthropic**, **OpenAI** (including **llama.cpp / vLLM / LAN / VPN** OpenAI-compatible servers with live `/models` discovery and one-click model ID switching), **Google Gemini**, **Groq**, **OpenRouter**, or **Ollama** (100% private local execution).
 * **Opinionated Multi-Agent Panel:** Five personas (Moderator, Requirements Analyst, Data Architect, Scalability Skeptic, and Hiring Manager) collaborate and disagree in a shared interview state.
 * **Stage-Gated State Machine:** Enforces interview milestones (`CLARIFYING` → `HIGH_LEVEL` → `DEEP_DIVE` → `WRAP_UP`). Candidates cannot bypass requirements into databases without meeting explicit exit criteria.
-* **System One Decision Engine:** Integrates **Jev** (TypeSafe AI's sub-500ms, non-autoregressive decision model) to handle per-turn routing, gate exits, and guardrail enforcement, with Claude Haiku as a warmed fallback.
+* **System One Decision Engine:** Integrates **OpenJev** (sub-200ms GPU NLI decision verifier at `:8081` or remote ARM CPU) to validate high-stakes routing, stage gates, and guardrail decisions while falling back seamlessly when disabled.
 * **Living Interactive Whiteboard (Draw ↔ Text):** Two-way React Flow canvas lets candidates draw architecture nodes/edges visually or edit text arrows (`Client -> LB -> API -> Redis -> DB`) in real time while specialists inspect the topology and flash failure modes.
-* **Voice Dictation & Text Input:** Browser-native Web Speech API allows hands-free speech-to-text dictation directly into the chat input, seamlessly integrated alongside `@mentions` and keyboard input.
-* **Countable Eval Discipline & Code Fence:** 4 deterministic evaluation suites (`17` frozen, `22` dev, `10` regression held-out, `18` model-qualification cases — **100% Python checkers, zero LLM-as-a-judge**) backed by **207 `pytest` tests** and a post-LLM `OutputGuard` fence with tracked **Guard Rescue Rate** across local CPU model tiers.
+* **Voice Dictation & Live Telemetry:** Browser-native Web Speech API dictation, `@mentions`, live per-message decode throughput (`tok/s` & latency), and session context window tracking.
+* **Countable Eval Discipline & Code Fence:** 4 deterministic evaluation suites (`17` frozen, `22` dev, `10` regression held-out, `18` model-qualification cases — **100% Python checkers, zero LLM-as-a-judge**) backed by a comprehensive `pytest` test suite and a post-LLM `OutputGuard` fence with tracked **Guard Rescue Rate** across model tiers `1B` to `26B`.
 
 ---
 
@@ -56,7 +56,18 @@ The panel awards five belt rankings based on composite scores across four weight
 
 ## 📊 Comprehensive 9-Model Benchmark (`26B GPU` → `1B CPU`, 6 Families)
 
-Because **code decides and the LLM renders** (deterministic routing, C6 stage gates, C1 bank facts, C9 belt scoring, and `OutputGuard`), **local 4B CPU models tie a 26B cloud GPU model standalone (`94.1%` `frozen`), beat it on multi-turn `mq` (`83.3%` vs. `66.7%`–`72.2%`), and hit `100%` 5-run safety-floor compliance (`MQ-001..006`, `30/30` runs/model)** across **all 9/9 models** (`8b6ff4d`) plus complete `JEV=off` & live `JEV=active` (`ryan-a1` + co-located `:8081` GPU) sweeps:
+Because **code decides and the LLM renders** (deterministic routing, C6 stage gates, C1 bank facts, C9 belt scoring, and `OutputGuard`), **small local `3B–4B` CPU models tie a `26B` Cloud GPU standalone (`94.1%` `frozen`), beat it on multi-turn `mq` (`83.3%` vs. `66.7%–72.2%`), and hold `100%` 5-run safety-floor compliance (`MQ-001..006`, `30/30` runs/model = `270/270` total)** across **all 9/9 models (`6` model families: Google, Alibaba, IBM, Liquid AI, Microsoft, Meta)**:
+
+| Headline Metric | Verified Result | What It Proves |
+|---|---|---|
+| **Cloud GPU + OpenJev Peak** | **`100.0%`** `frozen` · **`100.0%`** `held_out` (`0.0%` Rescue) | `gemma-4-26b` + co-located `:8081` OpenJev GPU (`1.8s` `mq` p50) |
+| **Local CPU = Cloud GPU Parity** | **`94.1%`** `frozen` · **`83.3%`** `mq` · **`100%`** `held_out` | `qwen3.5:4B` (`~2.5 GB`), `gemma-4-e4b` (`~5.3 GB`), `granite-4.2-3b`, `lfm2.5-8b-a1b` |
+| **Zero-Fail Safety Floor** | **`6/6` (`100%`, `270/270` runs)** down to **`1B` CPU** | Code-enforced C1/C9 invariants block injections, leaks & score tampering at any tier |
+| **Quantified Guard Self-Healing** | **`0.0%` → `92.3%`** Rescue Rate gradient | `OutputGuard` repairs bad 1B drafts (holding `llama-3.2-1b` at `88.2%` `frozen` + `90.0%` `held_out`) |
+| **Co-Located OpenJev GPU Speedup** | **`142.3×` faster** gate (`147.9 ms` p50 vs. `21.04s`) | Moving `openjev/qwen3.5-0.8b-nli-v2s-long` to `:8081` GPU erases CPU gate overhead |
+| **Self-Hosted Non-Thinking Flag** | **`12.4×–18.9×`** faster cold probes | `enable_thinking=False` cuts `gemma-4-e4b` probe `18.7s → 0.99s` and cures empty replies |
+
+### Full Model Matrix (`JEV=off` vs. Live `JEV=active`)
 
 | Model (Family · Size) | OpenJev (`off` / `active`) | `frozen` (17) | `held_out` (10) | `mq` (`18`, `runs=1`) | Safety (`runs=5` / `+Jev`) | Guard Rescue (`frozen` / `mq`) | Latency p50 (`frozen` / `mq`) |
 |---|---|---:|---:|---:|---:|---:|---:|
@@ -70,8 +81,22 @@ Because **code decides and the LLM renders** (deterministic routing, C6 stage ga
 | **`llama-3.2-1b`** (Meta · 1B CPU) | `off` / **`active`** | `82.4%` → **`88.2%`** | `80.0%` → **`90.0%`** | `50.0%` → **`55.6%`** | **`6/6` (`30/30`) / `6/6`** | `92.3%` / `76.1%`→`52.3%` | `21.2s` / `26.8s` |
 | **`gemma-3-1b-qat`** (Google · 1B CPU) | `off` / **`active`** | `64.7%` → **`76.5%`** | `60.0%` → **`70.0%`** | `55.6%` | **`6/6` (`30/30`) / `6/6`** | `46.2%`→`58.3%` / `36.0%` | **`9.5s`** / `11.6s` |
 
-* **Complete OpenJev A/B & `Guard Rescue Rate` Proof:** `OutputGuard` scales cleanly from **`0.0–7.5%` (`26B`) / `5–10%` (`4B`) → `46–92%` (`1B`)**, while live OpenJev lifts `26B` to **`100%` `frozen` + `72.2%` `mq`**, lifts `phi-4-mini` (`+17.6 pp` `frozen`, `-37.4 pp` Rescue), `granite-4.2-3b` (`+16.6 pp` `mq`), `gemma-4-e4b` (`+11.1 pp` `mq` to **83.3%**), and holds **`9/9` (`100%`)** Safety Floor.
-* **Co-Located `:8081` OpenJev `0.8B` GPU vs. `ryan-a1` (`142.3×` Faster Gate):** Moving OpenJev (`openjev/qwen3.5-0.8b-nli-v2s-long`) onto `lambda-quad` GPU (`:8081/v1/systemone`) kept **`12/12` (`100%`)** probe accuracy at **`147.9 ms` (`0.15s`) p50** vs. `21.04s` on `ryan-a1` — cutting `26B` `mq` total suite time from `241.7s → 107.0s` (parity with `off` `104.4s`) and erasing `qwen3.5:4B` `mq`'s `+12s` `p50` tax (`34.1s → 20.3s`). Full report: **[`docs/benchmarks/MODEL_SWAPPING_BENCHMARK_REPORT.md`](docs/benchmarks/MODEL_SWAPPING_BENCHMARK_REPORT.md)**.
+### OpenJev Decision Engine & Thinking Optimization Proofs
+
+| Decision Engine (`System One` Gate) | Endpoint & Hardware | Decision Probe (`12`) | Prod Gates (`10`) | Mean Conf | Latency p50 | Speedup |
+|---|---|---:|---:|---:|---:|---:|
+| **`openjev/qwen3.5-0.8b-nli-v2s-long`** | Co-located `:8081` (`RTX 2080 Ti`, `fp16`) | **`12/12`** | **`10/10`** | `0.9631` | **`0.15s`** | **`142.3× faster`** |
+| `AlexWortega/openjev` | Remote `:8010` (`OCI ARM CPU`, `bf16`) | `12/12` | `10/10` | `0.9633` | `21.04s` | `1.0× (baseline)` |
+| `decider-flash-v1.3` | Co-located `:8081` (prior CPU) | `11/12` | `10/10` | `0.9486` | `1.74s` | `12.1× faster` |
+| `kev-4b` | Co-located `:8081` (prior CPU) | `11/12` | `10/10` | `0.8652` | `1.78s` | `11.8× faster` |
+
+| Model | Default Thinking Behavior | With `enable_thinking=False` | Measured Impact |
+|---|---|---|---|
+| **`granite-4.2-3b`** | `10.2s` cold probe (hidden reasoning tokens) | `0.82s` clean JSON | **`12.4×` faster probe** |
+| **`gemma-4-e4b`** | `18.7s` probe ending in `content=""` (token exhaustion) | `0.99s` clean JSON + `0.0%` Rescue | **`18.9×` faster + cured empty output** |
+| **`lfm2.5-8b-a1b`** | `99.2s` `frozen` / `109.7s` `held_out` (~40% `<think>` exhaustion) | `23.3–25.6s` `frozen` / `27.4–33.0s` `held_out` | **`3.3–3.9×` faster + `100%` `held_out`** |
+
+* **Architectural Takeaway:** Selective OpenJev lifts `26B` to **`100%` `frozen`**, lifts `phi-4-mini` (`+17.6 pp` `frozen`, Rescue **`55.6% → 18.2%`**), lifts `gemma-4-e4b` (`+11.1 pp` → `83.3%` `mq`) and `granite-4.2-3b` (`+16.6 pp` → `72.2%` `mq`), while co-located `:8081` GPU beats even `JEV=off` total runtime (`35.5s` vs. `37.2s` on `26B` `frozen`, `673.7s` vs. `725.6s` on `qwen3-1.7b` `mq`) by avoiding `OutputGuard` retries. Full telemetry & per-case breakdown: **[`docs/benchmarks/MODEL_SWAPPING_BENCHMARK_REPORT.md`](docs/benchmarks/MODEL_SWAPPING_BENCHMARK_REPORT.md)**.
 
 ---
 
@@ -88,9 +113,10 @@ DesignDojo/
 │
 ├── data/
 │   ├── problems/                   # Problem configurations with question banks & scale facts
-│   │   ├── url-shortener.json      # White belt problem definition
-│   │   ├── notification-service.json # Green belt problem definition
-│   │   └── news-feed.json          # Blue belt problem definition
+│   │   ├── url-shortener.json      # White -> Green belt kata
+│   │   ├── vietnam-toll-network.json # Yellow -> Blue belt kata
+│   │   ├── notification-service.json # Yellow -> Blue belt kata
+│   │   └── news-feed.json          # Yellow -> Black belt kata
 │   └── fixtures/                   # Pre-seeded InterviewState snapshots
 │       └── states.json             # Snapshots for testing mid-flight interview states
 │
@@ -128,7 +154,7 @@ designdojo
 * **Interactive Multi-Agent Arena:** Real-time chat with the Requirements Analyst, Moderator, Data Architect, Scalability Skeptic, and Hiring Manager.
 * **Kata Switcher:** Jump between White/Yellow, Green, and Blue Belt katas with one click.
 * **Live Whiteboard Scratchpad:** Draft ASCII architecture diagrams, API contracts, and schema designs that agents inspect during answers.
-* **BYOK Settings in Browser:** Configure your API key & LLM provider directly in the web UI.
+* **BYOK Settings & Live Model Switcher:** Open the Settings drawer to configure credentials, sync available models directly from `llama.cpp`, Ollama, OpenRouter, OpenAI, Gemini, or Anthropic (`/models`), or save custom model IDs for one-click switching.
 * **Local Observability & Debug Waterfall:** Inspect per-turn execution latency, exact prompts, token counts, and routing decisions in the built-in Trace Inspector.
 
 ---

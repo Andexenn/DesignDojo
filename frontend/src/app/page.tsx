@@ -6,15 +6,12 @@ import {
   AlertTriangle,
   ArrowLeft,
   Award,
-  BarChart3,
   Check,
   PanelRight,
   RotateCcw,
   Settings,
   ShieldAlert,
-  ShieldCheck,
 } from "lucide-react";
-import { BenchmarkModal } from "@/components/BenchmarkModal";
 import { ChatComposer } from "@/components/ChatComposer";
 import { ConfigModal } from "@/components/ConfigModal";
 import { DojoLobby } from "@/components/DojoLobby";
@@ -23,7 +20,6 @@ import { ScorecardModal } from "@/components/ScorecardModal";
 import { TraceDrawer } from "@/components/TraceDrawer";
 import { WaitingAnswerCard } from "@/components/WaitingAnswerCard";
 import { WorkspaceDrawer } from "@/components/WorkspaceDrawer";
-import { DEFAULT_BENCHMARK_REPORT } from "@/lib/benchmark-data";
 import {
   buildRequestAuthHeaders,
   clearByokSession,
@@ -43,7 +39,6 @@ import {
 } from "@/lib/dojo-constants";
 import type {
   AgentId,
-  BenchmarkReportData,
   ChatMessageItem,
   CoverageTopic,
   DeploymentCapabilities,
@@ -53,6 +48,7 @@ import type {
   OutputGuardSummary,
   ProblemMeta,
   ProviderConfigState,
+  ProviderModelsResult,
   RequirementsSnapshot,
   ScorecardResult,
   SshTunnelConnectPayload,
@@ -129,9 +125,6 @@ export default function DesignDojoApp() {
   const [isScorecardOpen, setIsScorecardOpen] = useState<boolean>(false);
   const [isConfigOpen, setIsConfigOpen] = useState<boolean>(false);
   const [isTraceOpen, setIsTraceOpen] = useState<boolean>(false);
-  const [isBenchmarkOpen, setIsBenchmarkOpen] = useState<boolean>(false);
-  const [benchmarkReport, setBenchmarkReport] =
-    useState<BenchmarkReportData>(DEFAULT_BENCHMARK_REPORT);
 
   // Observability state
   const [traces, setTraces] = useState<TraceSummary[]>([]);
@@ -323,26 +316,11 @@ export default function DesignDojoApp() {
     }
   }, []);
 
-  const fetchBenchmarks = useCallback(async () => {
-    try {
-      const res = await fetch(apiUrl("/api/benchmarks"));
-      if (res.ok) {
-        const data = (await res.json()) as BenchmarkReportData;
-        if (Array.isArray(data?.models) && data.models.length > 0) {
-          setBenchmarkReport(data);
-        }
-      }
-    } catch {
-      // Keep bundled verified report fallback
-    }
-  }, []);
-
   // Run initial hydration strictly once on mount + handle OpenRouter PKCE callback
   useEffect(() => {
     void fetchProblems();
     void fetchConfig();
     void fetchTraces(false);
-    void fetchBenchmarks();
 
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
@@ -852,6 +830,49 @@ export default function DesignDojoApp() {
     }
   };
 
+  const fetchProviderModels = useCallback(
+    async (
+      provider: string,
+      baseUrl: string,
+      apiKey: string
+    ): Promise<ProviderModelsResult> => {
+      try {
+        const res = await fetch(apiUrl("/api/config/models"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            provider: provider.trim() || undefined,
+            base_url: baseUrl.trim() || undefined,
+            api_key: apiKey.trim() || undefined,
+          }),
+        });
+        if (res.ok) {
+          return (await res.json()) as ProviderModelsResult;
+        }
+        const errData = await res.json().catch(() => ({}));
+        const detail = typeof errData.detail === "string" ? errData.detail : null;
+        return {
+          ok: false,
+          provider,
+          base_url: baseUrl,
+          models: [],
+          source: "error",
+          error: detail || `Failed to list models (HTTP ${res.status})`,
+        };
+      } catch {
+        return {
+          ok: false,
+          provider,
+          base_url: baseUrl,
+          models: [],
+          source: "error",
+          error: "Could not contact backend model discovery endpoint.",
+        };
+      }
+    },
+    []
+  );
+
   const clearAllTraces = async () => {
     try {
       await fetch(apiUrl("/api/traces"), { method: "DELETE" });
@@ -886,7 +907,6 @@ export default function DesignDojoApp() {
           providerLabel={configData.provider}
           jevEnabled={configData.jevEnabled}
           traceCount={traces.length}
-          onOpenBenchmarks={() => setIsBenchmarkOpen(true)}
           onOpenConfig={() => setIsConfigOpen(true)}
           onOpenTraces={() => {
             setIsTraceOpen(true);
@@ -998,15 +1018,6 @@ export default function DesignDojoApp() {
                 {hasUnreadNotes && !isWorkspaceOpen && (
                   <span className="w-1.5 h-1.5 rounded-full bg-bamboo absolute -top-0.5 -right-0.5" />
                 )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setIsBenchmarkOpen(true)}
-                className="w-8 h-8 rounded-lg border border-white/[0.07] hover:bg-white/[0.05] text-slate-400 hover:text-torii flex items-center justify-center transition-colors"
-                title="9-Model Benchmark & OutputGuard Proof"
-              >
-                <BarChart3 className="w-3.5 h-3.5" />
               </button>
 
               <button
@@ -1161,28 +1172,19 @@ export default function DesignDojoApp() {
                             <span className="text-xs font-semibold text-slate-200">
                               {agent.name}
                             </span>
-                            {guard && !guardIntervened && (
-                              <span
-                                className="inline-flex items-center gap-1 text-[10px] font-mono text-bamboo/85"
-                                title={`OutputGuard verified cleanly (${guard.word_count}w, ${guard.question_count}q)`}
-                              >
-                                <ShieldCheck className="w-3 h-3" />
-                                <span className="hidden sm:inline">
-                                  Guard OK · {guard.word_count}w
-                                </span>
-                              </span>
-                            )}
                             {m.turnMetrics && (
                               <span
                                 className="inline-flex items-center gap-1.5 text-[10px] font-mono text-slate-500 tabular-nums"
                                 title={`Context: ${m.turnMetrics.context_estimated ? "~" : ""}${m.turnMetrics.context_tokens.toLocaleString()} tok · Output: ${m.turnMetrics.completion_tokens.toLocaleString()} tok · Turn: ${(m.turnMetrics.duration_ms / 1000).toFixed(2)}s${m.turnMetrics.model ? ` · ${m.turnMetrics.model}` : ""}`}
                               >
                                 {m.turnMetrics.tokens_per_sec > 0 && (
-                                  <span className="text-slate-400">
-                                    {m.turnMetrics.tokens_per_sec.toFixed(1)} tok/s
-                                  </span>
+                                  <>
+                                    <span className="text-slate-400">
+                                      {m.turnMetrics.tokens_per_sec.toFixed(1)} tok/s
+                                    </span>
+                                    <span>·</span>
+                                  </>
                                 )}
-                                <span>·</span>
                                 <span>{(m.turnMetrics.duration_ms / 1000).toFixed(1)}s</span>
                                 {m.turnMetrics.jev_invoked && (
                                   <span className="text-bamboo/85">
@@ -1284,7 +1286,7 @@ export default function DesignDojoApp() {
                 </div>
               </div>
 
-              {/* Minimal Context & Throughput Strip */}
+              {/* Minimal Context Status Strip */}
               <div className="px-4 sm:px-6 pt-1 shrink-0">
                 <div className="max-w-3xl mx-auto px-3 py-1.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11px] font-mono text-slate-500 tabular-nums">
                   {(() => {
@@ -1300,70 +1302,39 @@ export default function DesignDojoApp() {
 
                     return (
                       <>
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
-                          <span
-                            className="inline-flex items-center gap-1.5"
-                            title={
-                              latestMetrics?.context_estimated
-                                ? "Estimated active conversation context tokens"
-                                : "Exact prompt tokens sent in the latest model context window"
-                            }
-                          >
-                            <span>Context</span>
-                            <span className="text-slate-200 font-medium">
-                              {ctxPrefix}
-                              {formatCompactTokens(ctxTokens)} tok
-                            </span>
-                            <span className="text-slate-600">
-                              ({ctxMsgs} {ctxMsgs === 1 ? "msg" : "msgs"}
-                              {compactions > 0 ? ` · compacted ×${compactions}` : ""})
-                            </span>
+                        <span
+                          className="inline-flex items-center gap-1.5 min-w-0"
+                          title={
+                            latestMetrics?.context_estimated
+                              ? "Estimated active conversation context tokens"
+                              : "Exact prompt tokens sent in the latest model context window"
+                          }
+                        >
+                          <span>Context</span>
+                          <span className="text-slate-200 font-medium">
+                            {ctxPrefix}
+                            {formatCompactTokens(ctxTokens)} tok
                           </span>
-
-                          <span className="text-white/[0.1] hidden sm:inline">·</span>
-
-                          <span
-                            className="hidden sm:inline-flex items-center gap-2"
-                            title={`Session token budget: ${used.toLocaleString()} / ${maxBudget.toLocaleString()} tokens (${pct}%)`}
-                          >
-                            <span>
-                              Session {formatCompactTokens(used)}/{formatCompactTokens(maxBudget)}
-                            </span>
-                            <span className="w-12 h-1 rounded-full bg-white/[0.08] overflow-hidden inline-block">
-                              <span
-                                className={`block h-full rounded-full transition-all duration-500 ${barColor}`}
-                                style={{ width: `${Math.max(used > 0 ? 4 : 0, pct)}%` }}
-                              />
-                            </span>
+                          <span className="text-slate-600">
+                            ({ctxMsgs} {ctxMsgs === 1 ? "msg" : "msgs"}
+                            {compactions > 0 ? ` · compacted ×${compactions}` : ""})
                           </span>
-                        </div>
+                        </span>
 
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          {isLoading ? (
-                            <span className="dojo-text-shimmer">
-                              Generating · {elapsedSeconds}s
-                            </span>
-                          ) : latestMetrics && latestMetrics.tokens_per_sec > 0 ? (
+                        <span
+                          className="inline-flex items-center gap-2 shrink-0"
+                          title={`Session token budget: ${used.toLocaleString()} / ${maxBudget.toLocaleString()} tokens (${pct}%)`}
+                        >
+                          <span>
+                            Session {formatCompactTokens(used)}/{formatCompactTokens(maxBudget)}
+                          </span>
+                          <span className="w-12 h-1 rounded-full bg-white/[0.08] overflow-hidden inline-block">
                             <span
-                              title={`Decode speed: ${latestMetrics.tokens_per_sec.toFixed(1)} tok/s · Output: ${latestMetrics.completion_tokens.toLocaleString()} tok · Total turn: ${(latestMetrics.duration_ms / 1000).toFixed(2)}s${latestMetrics.model ? ` · ${latestMetrics.model}` : ""}`}
-                            >
-                              <span className="text-slate-200 font-medium">
-                                {latestMetrics.tokens_per_sec.toFixed(1)} tok/s
-                              </span>
-                              <span className="text-slate-600 ml-1.5">
-                                · {(latestMetrics.duration_ms / 1000).toFixed(1)}s
-                              </span>
-                            </span>
-                          ) : latestMetrics && latestMetrics.duration_ms > 0 ? (
-                            <span className="text-slate-400">
-                              {(latestMetrics.duration_ms / 1000).toFixed(1)}s
-                            </span>
-                          ) : (
-                            <span className="text-slate-600">
-                              {latestMetrics?.model || configData.model || "Idle"}
-                            </span>
-                          )}
-                        </div>
+                              className={`block h-full rounded-full transition-all duration-500 ${barColor}`}
+                              style={{ width: `${Math.max(used > 0 ? 4 : 0, pct)}%` }}
+                            />
+                          </span>
+                        </span>
                       </>
                     );
                   })()}
@@ -1398,24 +1369,6 @@ export default function DesignDojoApp() {
       )}
 
       {/* Modals & Drawers */}
-      <BenchmarkModal
-        isOpen={isBenchmarkOpen}
-        onClose={() => setIsBenchmarkOpen(false)}
-        report={benchmarkReport}
-        activeModel={configData.model}
-        onApplyModel={(modelName, disableThinking) => {
-          setIsBenchmarkOpen(false);
-          setConfigError(null);
-          setConfigData((prev) => ({
-            ...prev,
-            credentialMode: capabilities.mode === "cloud" ? "byok" : prev.credentialMode,
-            model: modelName,
-            llmDisableThinking: disableThinking,
-          }));
-          setIsConfigOpen(true);
-        }}
-      />
-
       <ConfigModal
         isOpen={isConfigOpen}
         onClose={() => {
@@ -1426,16 +1379,12 @@ export default function DesignDojoApp() {
         capabilities={capabilities}
         configData={configData}
         providerDefaults={providerDefaults}
-        presets={benchmarkReport.presets}
-        onOpenBenchmarks={() => {
-          setIsConfigOpen(false);
-          setIsBenchmarkOpen(true);
-        }}
         onChange={(next) => {
           setConfigError(null);
           setConfigData(next);
         }}
         onSave={saveConfig}
+        onFetchModels={fetchProviderModels}
         onClearKeys={clearCloudKeys}
         onConnectOpenRouter={handleConnectOpenRouter}
         onTestJev={testJevConnection}
