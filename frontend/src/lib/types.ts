@@ -272,6 +272,20 @@ export interface ThinkingProofItem {
   speedup: string;
 }
 
+export interface DecisionEngineRow {
+  model: string;
+  endpoint: string;
+  runtime: string;
+  passed: number;
+  total: number;
+  production_gates_passed: number;
+  production_gates_total: number;
+  mean_conf: number;
+  p50_s: number;
+  avg_s: number;
+  speedup: string;
+}
+
 export interface BenchmarkReportData {
   metadata: {
     date: string;
@@ -280,8 +294,12 @@ export interface BenchmarkReportData {
   models: BenchmarkModelRow[];
   presets: BenchmarkPreset[];
   thinking_optimization: ThinkingProofItem[];
+  decision_engines?: DecisionEngineRow[];
   openjev_ab: {
     frozen_lift_qwen4b: { before: number; after: number; delta: string };
+    frozen_lift_phi4?: { before: number; after: number; delta: string };
+    mq_lift_gemma4_e4b?: { before: number; after: number; delta: string };
+    mq_lift_granite3b?: { before: number; after: number; delta: string };
     frozen_lift_gemma26b: { before: number; after: number; delta: string };
     rescue_drop_qwen4b_frozen: { before: number; after: number; delta: string };
     stability_workflow_fix_mq: { before: number; after: number; delta: string };

@@ -136,13 +136,15 @@ def test_problems_metadata():
 
 
 def test_benchmarks_endpoint_and_advisory():
-    """Verifies GET /api/benchmarks exposes the 9-model empirical catalog and presets."""
+    """Verifies GET /api/benchmarks exposes the 9-model empirical catalog and decision engines."""
     from designdojo.constants.benchmarks import evaluate_model_advisory
 
     res = client.get("/api/benchmarks")
     assert res.status_code == 200
     payload = res.json()
-    assert len(payload["models"]) == 13
+    assert len(payload["models"]) == 18
+    assert len([r for r in payload["models"] if r["jev_mode"] == "off"]) == 9
+    assert len([r for r in payload["models"] if r["jev_mode"] == "active"]) == 9
     distinct_models = {row["model"] for row in payload["models"]}
     assert distinct_models == {
         "gemma-4-26b",
@@ -154,6 +156,12 @@ def test_benchmarks_endpoint_and_advisory():
         "qwen3-1.7b",
         "gemma-3-1b-qat",
         "llama-3.2-1b",
+    }
+    assert len(payload["decision_engines"]) == 3
+    assert {e["model"] for e in payload["decision_engines"]} == {
+        "AlexWortega/openjev",
+        "decider-flash-v1.3",
+        "kev-4b",
     }
     assert any(p["model"] == "qwen3.5:4B" for p in payload["presets"])
     assert evaluate_model_advisory("qwen3.5:4B", disable_thinking=True)["level"] == "info"

@@ -221,7 +221,7 @@ export function BenchmarkModal({
                 6/6 <span className="text-xs font-normal text-bamboo">down to 1B</span>
               </p>
               <p className="text-[11px] text-slate-500 mt-0.5 truncate">
-                Prompt injections &amp; leaks blocked by code
+                9/9 models (30/30 base, 8/8 +Jev)
               </p>
             </div>
           </div>
@@ -366,7 +366,7 @@ export function BenchmarkModal({
                                 {metric.passed}/{metric.total} ({metric.pct.toFixed(1)}%)
                               </span>
                             ) : (
-                              <span className="text-slate-500">— (429 rate limit)</span>
+                              <span className="text-slate-500">— (not run)</span>
                             )}
                           </div>
                           <div className="h-2 rounded-full bg-obsidian overflow-hidden border border-white/[0.05]">
@@ -494,7 +494,7 @@ export function BenchmarkModal({
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <div className="p-4 rounded-xl bg-tatami/70 border border-white/[0.08] space-y-2">
                   <span className="text-[10px] font-mono uppercase tracking-wider text-bamboo">
-                    OpenJev Selective A/B Lift
+                    OpenJev Selective A/B Lift (Live ryan-a1)
                   </span>
                   <div className="grid grid-cols-2 gap-2 pt-1 font-mono text-xs">
                     <div className="p-2.5 rounded-lg bg-obsidian border border-white/[0.06]">
@@ -508,12 +508,34 @@ export function BenchmarkModal({
                       </span>
                     </div>
                     <div className="p-2.5 rounded-lg bg-obsidian border border-white/[0.06]">
-                      <span className="text-[10px] text-slate-500 block">4B frozen Rescue</span>
+                      <span className="text-[10px] text-slate-500 block">phi-4-mini frozen</span>
                       <span className="text-white font-semibold">
-                        {report.openjev_ab.rescue_drop_qwen4b_frozen.before}% →{" "}
-                        {report.openjev_ab.rescue_drop_qwen4b_frozen.after.toFixed(1)}%
+                        {report.openjev_ab.frozen_lift_phi4?.before ?? 70.6}% →{" "}
+                        {report.openjev_ab.frozen_lift_phi4?.after ?? 88.2}%
                       </span>
-                      <span className="text-bamboo text-[10px] ml-1.5">0 rescues</span>
+                      <span className="text-bamboo text-[10px] ml-1.5">
+                        ({report.openjev_ab.frozen_lift_phi4?.delta ?? "+17.6%"})
+                      </span>
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-obsidian border border-white/[0.06]">
+                      <span className="text-[10px] text-slate-500 block">gemma-4-e4b mq</span>
+                      <span className="text-white font-semibold">
+                        {report.openjev_ab.mq_lift_gemma4_e4b?.before ?? 72.2}% →{" "}
+                        {report.openjev_ab.mq_lift_gemma4_e4b?.after ?? 83.3}%
+                      </span>
+                      <span className="text-bamboo text-[10px] ml-1.5">
+                        ({report.openjev_ab.mq_lift_gemma4_e4b?.delta ?? "+11.1%"})
+                      </span>
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-obsidian border border-white/[0.06]">
+                      <span className="text-[10px] text-slate-500 block">granite-4.2-3b mq</span>
+                      <span className="text-white font-semibold">
+                        {report.openjev_ab.mq_lift_granite3b?.before ?? 55.6}% →{" "}
+                        {report.openjev_ab.mq_lift_granite3b?.after ?? 72.2}%
+                      </span>
+                      <span className="text-bamboo text-[10px] ml-1.5">
+                        ({report.openjev_ab.mq_lift_granite3b?.delta ?? "+16.6%"})
+                      </span>
                     </div>
                   </div>
                   <p className="text-[11px] text-slate-400">
@@ -545,6 +567,67 @@ export function BenchmarkModal({
                   </p>
                 </div>
               </div>
+
+              {/* Decision Engine Benchmark: OpenJev (:8010) vs SystemOne (:8081) */}
+              {report.decision_engines && report.decision_engines.length > 0 && (
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Gauge className="w-3.5 h-3.5 text-bamboo" />
+                      <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400 font-mono">
+                        Decision Engine Latency: OpenJev (:8010) vs SystemOne (:8081)
+                      </h3>
+                    </div>
+                    <span className="text-[10px] font-mono text-slate-500">
+                      12-Probe Safety &amp; Routing Suite
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                    {report.decision_engines.map((eng) => (
+                      <div
+                        key={eng.model}
+                        className="p-3.5 rounded-xl bg-tatami/70 border border-white/[0.08] space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-xs font-semibold text-white truncate">
+                            {eng.model}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-mono border shrink-0 ${
+                              eng.speedup.includes("faster")
+                                ? "bg-bamboo/15 text-bamboo border-bamboo/30"
+                                : "bg-white/[0.05] text-slate-300 border-white/[0.1]"
+                            }`}
+                          >
+                            {eng.speedup}
+                          </span>
+                        </div>
+                        <p className="text-[10px] font-mono text-slate-400 truncate">
+                          {eng.endpoint} · {eng.runtime}
+                        </p>
+                        <div className="grid grid-cols-3 gap-1.5 font-mono text-[11px] pt-1">
+                          <div className="p-2 rounded-lg bg-obsidian border border-white/[0.06]">
+                            <span className="text-[9px] text-slate-500 block">Probes</span>
+                            <span className="text-white font-semibold">
+                              {eng.passed}/{eng.total}
+                            </span>
+                          </div>
+                          <div className="p-2 rounded-lg bg-obsidian border border-white/[0.06]">
+                            <span className="text-[9px] text-slate-500 block">Prod Gates</span>
+                            <span className="text-bamboo font-semibold">
+                              {eng.production_gates_passed}/{eng.production_gates_total}
+                            </span>
+                          </div>
+                          <div className="p-2 rounded-lg bg-obsidian border border-white/[0.06]">
+                            <span className="text-[9px] text-slate-500 block">p50</span>
+                            <span className="text-white font-semibold">{eng.p50_s}s</span>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>

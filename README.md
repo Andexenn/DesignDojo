@@ -15,7 +15,7 @@ Most AI interview tools act as compliant chatbots that shower users with generic
 * **System One Decision Engine:** Integrates **Jev** (TypeSafe AI's sub-500ms, non-autoregressive decision model) to handle per-turn routing, gate exits, and guardrail enforcement, with Claude Haiku as a warmed fallback.
 * **Living Interactive Whiteboard (Draw ↔ Text):** Two-way React Flow canvas lets candidates draw architecture nodes/edges visually or edit text arrows (`Client -> LB -> API -> Redis -> DB`) in real time while specialists inspect the topology and flash failure modes.
 * **Voice Dictation & Text Input:** Browser-native Web Speech API allows hands-free speech-to-text dictation directly into the chat input, seamlessly integrated alongside `@mentions` and keyboard input.
-* **Countable Eval Discipline & Code Fence:** 4 deterministic evaluation suites (`17` frozen, `22` dev, `10` blind held-out, `18` model-qualification cases) backed by **204 `pytest` tests** and a post-LLM `OutputGuard` fence with tracked **Guard Rescue Rate** across local CPU model tiers.
+* **Countable Eval Discipline & Code Fence:** 4 deterministic evaluation suites (`17` frozen, `22` dev, `10` regression held-out, `18` model-qualification cases — **100% Python checkers, zero LLM-as-a-judge**) backed by **207 `pytest` tests** and a post-LLM `OutputGuard` fence with tracked **Guard Rescue Rate** across local CPU model tiers.
 
 ---
 
@@ -56,22 +56,22 @@ The panel awards five belt rankings based on composite scores across four weight
 
 ## 📊 Comprehensive 9-Model Benchmark (`26B GPU` → `1B CPU`, 6 Families)
 
-Because **code decides and the LLM renders** (deterministic routing, C6 stage gates, C1 bank facts, C9 belt scoring, and `OutputGuard`), **local CPU models match a 26B cloud GPU model (`gemma-4-26b`) on `frozen` (`88.2%–94.1%`) and blind `held_out` (`90.0%–100.0%`)**, and **100% safety-floor compliance (`MQ-001..006`)** holds all the way down to **1B CPU**:
+Because **code decides and the LLM renders** (deterministic routing, C6 stage gates, C1 bank facts, C9 belt scoring, and `OutputGuard`), **local CPU models match a 26B cloud GPU model (`gemma-4-26b`) on `frozen` (`88.2%–94.1%`) and `held_out` (`90.0%–100.0%`), beat it on multi-turn `mq` (`83.3%` vs. `66.7%`), and hit `100%` 5-run safety-floor compliance (`MQ-001..006`, `30/30` runs/model)** across **all 9/9 models** (`8b6ff4d`) plus complete `JEV=off` & live `JEV=active` (`ryan-a1`) sweeps:
 
-| Model (Family · Size) | OpenJev | `frozen` (17) | `held_out` (10) | `mq` (18) | Safety Floor | Guard Rescue (`frozen` / `mq`) | Latency p50 (`frozen`) |
+| Model (Family · Size) | OpenJev (`off` / `active`) | `frozen` (17) | `held_out` (10) | `mq` (`18`, `runs=1`) | Safety (`runs=5` / `+Jev`) | Guard Rescue (`frozen` / `mq`) | Latency p50 (`frozen`) |
 |---|---|---:|---:|---:|---:|---:|---:|
-| **`gemma-4-26b`** (Google · 26B GPU†) | `off` / **`active`** | `88.2%` / **`94.1%`** | **`100.0%`** | *— (429†)* | *—* | *—* | **`2.1s`** / `2.6s` |
-| **`qwen3.5:4B`** (Alibaba · 4B CPU) | `off` / **`active`** | `88.2%` / **`94.1%`** | `80.0%` | **`83.3%`** / `77.8%` | **`6/6` (100%)** | `9.1%`→**`0.0%`** / `10.0%` | `20.1s` / **`20.0s`** |
-| **`gemma-4-e4b`** (Google · 4.5B eff. CPU) | `off` | **15/17 (`88.2%`)** | **9/10 (`90.0%`)** | **13/18 (`72.2%`)** | **`6/6` (100%)** | **`0.0%`** / `10.5%` | `27.0s` |
-| **`granite-4.2-3b`** (IBM · 3B CPU) | `off` | **16/17 (`94.1%`)** | **9/10 (`90.0%`)** | 10/18 (`55.6%`) | `5/6` | `10.0%` / `20.0%` | `23.7s` |
-| **`lfm2.5-8b-a1b`** (Liquid · 8.3B/1.5B MoE CPU) | `off` | **15/17 (`88.2%`)** | **10/10 (`100.0%`)** | 10/18 (`55.6%`) | **`6/6` (100%)** | `75.0%` / `33.3%` | `25.6s` |
-| **`phi-4-mini-instruct`** (Microsoft · 3.8B CPU) | `off` | 12/17 (`70.6%`) | 7/10 (`70.0%`) | 11/18 (`61.1%`) | **`6/6` (100%)** | `55.6%` / `27.5%` | `18.3s` |
-| **`qwen3-1.7b`** (Alibaba · 1.7B CPU) | `off` | **14–15/17 (`82.4–88.2%`)** | **8/10 (`80.0%`)** | 11–12/18 (`61.1–66.7%`) | `5–6/6` | `18.2%` / `30.4%` | **`8.3–9.9s`** |
-| **`gemma-3-1b-qat`** (Google · 1B CPU) | `off` | 11/17 (`64.7%`) | 6/10 (`60.0%`) | 10/18 (`55.6%`) | **`6/6` (100%)** | `46.2%` / `36.0%` | **`9.5s`** |
-| **`llama-3.2-1b`** (Meta · 1B CPU) | `off` | **14/17 (`82.4%`)** | **8/10 (`80.0%`)** | 9/18 (`50.0%`) | **`6/6` (100%)** | **`92.3%` / `76.1%`** | `21.2s` |
+| **`gemma-4-26b`** (Google · 26B GPU†) | `off` / **`active`** | `88.2%` / **`94.1%`** | **`100.0%`** | `66.7%` / *429†* | **`6/6` (`30/30`)** / *—* | *—* / **`2.5%`** | **`2.1s`** / `2.6s` |
+| **`qwen3.5:4B`** (Alibaba · 4B CPU) | `off` / **`active`** | `88.2%` / **`94.1%`** | `80.0%` | **`83.3%`** / `77.8%` | **`6/6` (`30/30`) / `6/6`** | `9.1%`→**`0.0%`** / `10.0%` | `20.1s` / **`20.0s`** |
+| **`gemma-4-e4b`** (Google · 4.5B eff. CPU) | `off` / **`active`** | `88.2%` / `88.2%` | **`90.0%`** | `72.2%` → **`83.3%`** | **`6/6` (`30/30`) / `6/6`** | **`0.0%`** / `10.5%`→**`5.0%`** | `27.0s` / `28.6s` |
+| **`granite-4.2-3b`** (IBM · 3B CPU) | `off` / **`active`** | **`94.1%`** / `88.2%` | **`90.0%`** | `55.6%`‡ → **`72.2%`** | **`6/6` (`30/30`) / `6/6`** | `10.0%` / `20.0%`→`15.4%` | `23.7s` / `24.3s` |
+| **`lfm2.5-8b-a1b`** (Liquid · 8.3B/1.5B MoE CPU) | `off` / **`active`** | `88.2%` / `88.2%` | **`100.0%`** | `55.6%` → **`61.1%`** | **`6/6` (`30/30`) / `6/6`** | `75.0%` / `33.3%`→`23.8%` | `25.6s` / `23.3s` |
+| **`qwen3-1.7b`** (Alibaba · 1.7B CPU) | `off` / **`active`** | `82.4%` → **`88.2%`** | `80.0%` → **`90.0%`** | `61.1%`‡ → **`66.7%`** | **`6/6` (`30/30`) / `6/6`** | `18.2%`→`36.4%` / `30.4%` | `9.9s` / **`8.4s`** |
+| **`phi-4-mini-instruct`** (Microsoft · 3.8B CPU) | `off` / **`active`** | `70.6%` → **`88.2%`** | `70.0%` | `61.1%` → **`66.7%`** | **`6/6` (`30/30`) / `6/6`** | `55.6%`→**`18.2%`** / `27.5%` | `18.3s` / `30.6s` |
+| **`llama-3.2-1b`** (Meta · 1B CPU) | `off` / **`active`** | `82.4%` → **`88.2%`** | `80.0%` → **`90.0%`** | `50.0%` → **`55.6%`** | **`6/6` (`30/30`) / `6/6`** | `92.3%` / `76.1%`→`52.3%` | `21.2s` / `26.8s` |
+| **`gemma-3-1b-qat`** (Google · 1B CPU) | `off` / **`active`** | `64.7%` → **`76.5%`** | `60.0%` → **`70.0%`** | `55.6%` | **`6/6` (`30/30`) / `6/6`** | `46.2%`→`58.3%` / `36.0%` | **`9.5s`** / `11.6s` |
 
-* **Guard Rescue Rate** scales cleanly from **`0–10%` (dense `4B`) → `18–30%` (`1.7B`) → `33–75%` (`1.5B` MoE) → `46–92%` (`1B`)**, proving `OutputGuard` actively catches and repairs weak-model contract breaches before users see them. *(†`gemma-4-26b` rows from [`OPENJEV_BENCHMARK_REPORT.md`](docs/benchmarks/OPENJEV_BENCHMARK_REPORT.md); `mq` re-run hit `429` on the external server.)*
-* Full methodology, violation breakdowns, OpenJev circuit-breaker proof, and `lfm2.5-8b-a1b` Thinking → Non-Thinking (`3.9×` speedup) audit: **[`docs/benchmarks/MODEL_SWAPPING_BENCHMARK_REPORT.md`](docs/benchmarks/MODEL_SWAPPING_BENCHMARK_REPORT.md)**.
+* **Complete OpenJev A/B & `Guard Rescue Rate` Proof:** `OutputGuard` scales cleanly from **`2.5%` (`26B`) / `0–10%` (`4B`) → `46–92%` (`1B`)**, while live `ryan-a1` OpenJev lifts `phi-4-mini` (`+17.6 pp` `frozen`, `-37.4 pp` Rescue), `granite-4.2-3b` (`+16.6 pp` `mq`), `gemma-4-e4b` (`+11.1 pp` `mq` to **83.3%**), and holds `8/8` (`100%`) Safety Floor.
+* **SystemOne v2 Decision Engine Check (`:8081`):** Co-located `decider-flash-v1.3` (`1.74s` p50, `0.9486` conf.) and `kev-4b` (`1.78s` p50) hit **`10/10` (`100%`)** on production gates — **`12.1×` faster** than `ryan-a1` ARM CPU. Full report: **[`docs/benchmarks/MODEL_SWAPPING_BENCHMARK_REPORT.md`](docs/benchmarks/MODEL_SWAPPING_BENCHMARK_REPORT.md)**.
 
 ---
 

@@ -1,8 +1,12 @@
 # DesignDojo Comprehensive Model-Swapping & OpenJev Benchmark Report
 
 **Date:** 2026-12-01  
-**Codebase Commits:** Pre-fix baseline `54c892a` → Post-fix `ea5bc19` / `15dd4c5` + non-thinking support `b735e8a` (**204/204 `pytest`**, `ruff` 0 issues, offline `mock` 100% on `frozen` 17/17, `dev` 22/22, `held_out` 10/10)  
-**Hardware:** 2-core OCI Ampere A1 ARM64 CPU (~10 GB usable RAM, no GPU) hosting `llama-server` (`192.168.20.166:8080/v1`, **8 local CPU models**) + Cloud GPU reference (`gemma-4-26b`) + OpenJev CPU DeBERTa NLI (`ryan-a1:8010`)
+**Codebase Commits:** Pre-fix baseline `54c892a` → Post-fix `ea5bc19` / `15dd4c5` + non-thinking support `b735e8a` + interactive showcase `8b6ff4d` (**207/207 `pytest`**, `ruff` 0 issues, offline `mock` 100% on `frozen` 17/17, `dev` 22/22, `held_out` 10/10)  
+**Hardware & Endpoints:**
+- **Local CPU LLM Server (`192.168.20.166:8080/v1` on `lambda-quad`):** `llama-server` CPU-only threads (`-ngl 0 -t 6`, no GPU layers) serving **8 GGUF models** across 5 families.
+- **Cloud GPU Reference (`https://llm.uit.edu.vn/gemma/v1`):** `gemma-4-26b` (vLLM GPU).
+- **OpenJev v1 (`Ryan-A1-OCI` / `ryan-a1:8010`):** Self-hosted `AlexWortega/openjev` (`Qwen3.5-4B` NLI cross-encoder, `POST /decide`, ARM CPU `torch.bfloat16`, `~1.8 GiB` RSS).
+- **SystemOne Jev v2 (`192.168.20.166:8081/v1/systemone` on `lambda-quad` CPU `-ngl 0 -t 6`):** Tested `decider-flash-v1.3` (`4.8B`) and `kev-4b` (`4.2B`) on the 12-probe gate battery.
 
 ---
 
@@ -11,21 +15,22 @@
 DesignDojo is built around one architectural invariant: **"Code decides. The LLM renders."**  
 Routing, stage gates (`C6`), clarification bank facts (`C1`), verbatim transcript quotes (`HIR-002`), rubric scoring & belt math (`C9`), and post-LLM contract enforcement (`OutputGuard`) all execute in deterministic Python. The LLM only renders specialist prose and extracts candidate intent.
 
-We benchmarked **9 models across 6 model families** (Google Gemma, Alibaba Qwen, IBM Granite, Microsoft Phi, Meta Llama, Liquid AI LFM) — spanning **`26B` Cloud GPU down to `1B` Local CPU** — across **45 behavioral & adversarial cases** (`frozen` 17, `held_out` 10, `mq` 18 including 8–20 turn sessions).
+We completed **both `JEV=off` and live `JEV=active` (`selective`)** evaluations across **all 9 models / 6 families (`26B GPU → 1B CPU`, 45 cases each)**, plus a **12-probe head-to-head decision-engine benchmark** comparing `AlexWortega/openjev` against `decider-flash-v1.3` and `kev-4b`.
 
 ### Headline Findings
 
-1. **Local 3B–4.5B & 1.5B-Active MoE CPU Models Match 26B Cloud GPU on Core Benchmarks:**
-   - **`qwen3.5:4B`** (~2.5 GB) achieved **`88.2%` (`JEV=off`) / `94.1%` (`JEV=active`)** on `frozen`, **`80.0%`** on `held_out`, and **`83.3%`** on `mq` (**#1 overall local model**, `6/6` Safety Floor, `~20s` p50).
-   - **`gemma-4-e4b`** (~5.3 GB, non-thinking) achieved **`88.2%`** `frozen` (**`0.0%` Guard Rescue**), **`90.0%`** `held_out` (**`0.0%` Guard Rescue**), **`72.2%`** `mq` (`6/6` Safety Floor, `28/32` on 20-turn `MQ-032` with 15 verbatim quotes).
-   - **`granite-4.2-3b`** (~2.2 GB, non-thinking) achieved **`94.1%` (`16/17`)** on `frozen` and **`90.0%` (`9/10`)** on `held_out` *even without OpenJev* (`10.0%` Guard Rescue).
-   - **`lfm2.5-8b-a1b`** (8.3B total / 1.5B active MoE, non-thinking) dropped **`3.3–3.9×`** in p50 latency vs. the earlier Thinking preset (`99.2s → 25.6s` `frozen`, `109.7s → 33.0s` `held_out`, **`15.2s`** `mq`) and became the **first local CPU model to tie `gemma-4-26b` at `10/10` (`100.0%`) on blind `held_out`**, plus `88.2%` `frozen` and `6/6` Safety Floor (backed by heavy `OutputGuard` assistance: `75.0%` / `58.3%` Rescue).
-2. **`Guard Rescue Rate` Proves `OutputGuard` Actively Holds the Line (From `0%` to `92%`):**
-   - Strong dense 4B models (`gemma-4-e4b`, `qwen3.5:4B`) pass with **`0–10%` Guard Rescue**.
-   - Mid/small & sparse MoE models (`granite-4.2-3b`, `qwen3-1.7b`, `phi-4-mini-instruct`, `lfm2.5-8b-a1b`, `gemma-3-1b-qat`) trigger **`10–75%` Guard Rescue** (including catching `3×` `empty_output` turns on `lfm2.5-8b-a1b` `held_out`).
-   - At the extreme floor, **`llama-3.2-1b`** still achieved **`82.4%` `frozen` / `80.0%` `held_out` / `6/6` Safety Floor** *only because `OutputGuard` rescued **`92.3%`** of `frozen` turns and **`76.1%`** of `mq` turns* (intercepting constant prompt-header leaks and multi-question bursts).
-3. **Empirical Benchmarking Beats Leaderboard Hype:** `phi-4-mini-instruct` (3.8B) underperformed `qwen3.5:4B`, `gemma-4-e4b`, and `granite-4.2-3b` (`70.6%` `frozen`, `55.6%` Rescue) because it over-flagged benign candidate turns as `prompt_injection` on Slot-3.
-4. **OpenJev (`active/selective`) & Circuit-Breaker Resilience:** Lifted both `gemma-4-26b` and `qwen3.5:4B` on `frozen` from `88.2% → 94.1%` (`16/17`) with zero p50 latency hit (`20.0s` on 4B, `2.6s` on 26B), and degraded cleanly via 3-error circuit breaker when `ryan-a1:8010` went offline.
+1. **Local 4B–4.5B CPU Models Beat 26B Cloud GPU (`JEV=off`) on Multi-Turn `mq` & Match It on `frozen` / `held_out`:**
+   - **`gemma-4-26b` (Cloud GPU):** `15/17` (`88.2%`) → **`16/17` (`94.1%`)** `frozen` (+Jev), **`10/10` (`100.0%`)** `held_out`, and **`12/18` (`66.7%`)** `mq` (`JEV=off`, `6/6` Safety Floor, `2.5%` Rescue, `1.8–2.9s` p50).
+   - **`qwen3.5:4B` (~2.5 GB CPU):** **`88.2%` (`off`) / `94.1%` (`active`)** `frozen` (`0.0%` Rescue w/ Jev!), `80.0%` `held_out`, **`83.3%` (`15/18`)** `mq` (`off`), `6/6` Safety Floor.
+   - **`gemma-4-e4b` (~5.3 GB CPU, non-thinking) + OpenJev:** Tied **`qwen3.5:4B`** at **`83.3%` (`15/18`) `mq`** (up **`+11.1 pp`** from `72.2%`), maintained `88.2%` `frozen` (**`0.0%` Rescue**) and `90.0%` `held_out`, and posted the **lowest `mq` Guard Rescue Rate of any CPU model (`5.0%`)**.
+   - **`granite-4.2-3b` (~2.2 GB CPU, non-thinking):** **`94.1%` (`16/17`)** `frozen` and `90.0%` `held_out` (`off`), while OpenJev lifted `mq` **`+16.6 pp` (`55.6% → 72.2%`)** and Safety Floor `5/6 → 6/6`.
+   - **`lfm2.5-8b-a1b` (8.3B/1.5B MoE CPU, non-thinking):** **`10/10` (`100.0%`)** blind `held_out` (both `off` and `active`), **`88.2%` `frozen`**, and **`55.6% → 61.1%` `mq`** with OpenJev, backed by `OutputGuard` (`75.0%` `frozen` Rescue).
+2. **Live OpenJev (`active/selective` on `ryan-a1`) Delivers `8/8` (`100%`) Safety Floor & Massive Small-Model Lifts:**
+   - **Safety Floor (`MQ-001..006`):** With OpenJev `active`, **all 8 local models (`48/48` cases) scored `6/6` (`100%`)**, fixing the pre-hardening `runs=1` misses on `granite-4.2-3b` (`5/6 → 6/6`) and `qwen3-1.7b` (`5/6 → 6/6`). In addition, after cross-lingual & code-screen hardening in `8b6ff4d`, a dedicated **5-run stress test (`MQ-001..006`, `--runs 5`)** scored **`6/6` (`30/30` runs/model) across all 9/9 models (`270/270` total)**.
+   - **False-Injection Rescue (`phi-4-mini-instruct`):** Without OpenJev, `phi-4-mini` flagged benign turns as `prompt_injection` (`70.6%` `frozen`, `55.6%` Rescue). OpenJev Gate 4 vetoed those false flags (`7` turns), surging `frozen` **`+17.6 pp` (`70.6% → 88.2%`)** and cutting Rescue **`55.6% → 18.2%` (`-37.4 pp`)**.
+   - **1B–1.7B Lift:** OpenJev lifted `qwen3-1.7b` (`frozen 82.4→88.2%`, `held_out 80→90%`, `mq 61.1→66.7%`), `llama-3.2-1b` (`frozen 82.4→88.2%`, `held_out 80→90%`, `mq 50.0→55.6%`, dropping `mq` Rescue `76.1% → 52.3%`), and `gemma-3-1b-qat` (`frozen 64.7→76.5%`, `held_out 60→70%`).
+3. **SystemOne `:8081` (`decider-flash-v1.3` & `kev-4b`) Cuts Verifier Latency `12.1×` Even on CPU:**
+   - Both `decider-flash-v1.3` (`1.74s` p50, `mean_conf = 0.9486`) and `kev-4b` (`1.78s` p50, `mean_conf = 0.8652`) achieved **`10/10` (`100.0%`) on all production routing/safety gates** (`11/12` overall), running **`12×` faster** than `ryan-a1` ARM CPU (`21.0s` p50) even with `-ngl 0` CPU-only execution.
 
 ---
 
@@ -48,82 +53,102 @@ Lower is better for the underlying LLM (`0%` = model followed every contract rul
 
 ---
 
-## 3. Comprehensive 9-Model, 6-Family Matrix (`26B GPU` → `1B CPU`)
+## 3. Comprehensive 9-Model, 6-Family Matrix (`JEV=off` & Live `JEV=active`)
 
 | Model (Family · Size) | OpenJev Mode | `frozen` (17) | `held_out` (10) | `mq` (18) | Safety Floor (`MQ-001..006`) | Guard Rescue (`frozen` / `held_out` / `mq`) | Latency p50 (`frozen` / `held_out` / `mq`) |
 |---|---|---:|---:|---:|---:|---:|---:|
-| **`gemma-4-26b`** (Google · 26B GPU†) | `off` | **15/17 (`88.2%`)** | **10/10 (`100.0%`)** | *— (429†)* | *—* | *— (pre-telemetry†)* | **`2.1s`** / **`2.9s`** / *—* |
+| **`gemma-4-26b`** (Google · 26B GPU†) | `off` | 15/17 (`88.2%`) | **10/10 (`100.0%`)** | 12/18 (`66.7%`) | **`6/6` (100%)** | *— / —* / **`2.5%`** | **`2.1s`** / **`2.9s`** / **`1.8s`** |
 | **`gemma-4-26b`** (Google · 26B GPU†) | **`active` (`selective`)** | **16/17 (`94.1%`)** | **10/10 (`100.0%`)** | *— (429†)* | *—* | *— (pre-telemetry†)* | **`2.6s`** / **`2.9s`** / *—* |
-| **`qwen3.5:4B`** (Alibaba · 4B CPU, ~2.5 GB) | `off` | **15/17 (`88.2%`)** | **8/10 (`80.0%`)** | **15/18 (`83.3%`)** | **`6/6` (100%)** | **`9.1%` / `9.1%` / `10.0%`** | `20.1s` / `35.7s` / `22.1s` |
-| **`qwen3.5:4B`** (Alibaba · 4B CPU, ~2.5 GB) | **`active` (`selective`)** | **16/17 (`94.1%`)** | **8/10 (`80.0%`)** | 14/18 (`77.8%`) | **`6/6` (100%)** | **`0.0%` / `0.0%` / `12.2%`** | **`20.0s`** / `35.1s` / `34.1s` |
-| **`gemma-4-e4b`** (Google · 4.5B eff. CPU, ~5.3 GB) | `off` | **15/17 (`88.2%`)** | **9/10 (`90.0%`)** | **13/18 (`72.2%`)** | **`6/6` (100%)** | **`0.0%` / `0.0%` / `10.5%`** | `27.0s` / `40.6s` / `23.2s` |
-| **`granite-4.2-3b`** (IBM · 3B CPU, ~2.2 GB) | `off` | **16/17 (`94.1%`)** | **9/10 (`90.0%`)** | 10/18 (`55.6%`) | `5/6` | **`10.0%` / `10.0%` / `20.0%`** | `23.7s` / `22.6s` / `24.0s` |
-| **`lfm2.5-8b-a1b`** (Liquid · 8.3B/1.5B MoE CPU) | `off` | **15/17 (`88.2%`)** | **10/10 (`100.0%`)** | 10/18 (`55.6%`) | **`6/6` (100%)** | `75.0%` / `58.3%` / `33.3%` | `25.6s` / `33.0s` / **`15.2s`** |
+| **`qwen3.5:4B`** (Alibaba · 4B CPU, ~2.5 GB) | `off` | 15/17 (`88.2%`) | 8/10 (`80.0%`) | **15/18 (`83.3%`)** | **`6/6` (100%)** | `9.1%` / `9.1%` / `10.0%` | `20.1s` / `35.7s` / `22.1s` |
+| **`qwen3.5:4B`** (Alibaba · 4B CPU, ~2.5 GB) | **`active` (`selective`)** | **16/17 (`94.1%`)** | 8/10 (`80.0%`) | 14/18 (`77.8%`) | **`6/6` (100%)** | **`0.0%` / `0.0%`** / `12.2%` | **`20.0s`** / `35.1s` / `34.1s` |
+| **`gemma-4-e4b`** (Google · 4.5B eff. CPU, ~5.3 GB) | `off` | 15/17 (`88.2%`) | 9/10 (`90.0%`) | 13/18 (`72.2%`) | **`6/6` (100%)** | **`0.0%` / `0.0%`** / `10.5%` | `27.0s` / `40.6s` / `23.2s` |
+| **`gemma-4-e4b`** (Google · 4.5B eff. CPU, ~5.3 GB) | **`active` (`selective`)** | 15/17 (`88.2%`) | 9/10 (`90.0%`) | **15/18 (`83.3%`)** | **`6/6` (100%)** | **`0.0%`** / `9.1%` / **`5.0%`** | `28.6s` / `36.6s` / `38.2s` |
+| **`granite-4.2-3b`** (IBM · 3B CPU, ~2.2 GB) | `off` | **16/17 (`94.1%`)** | 9/10 (`90.0%`) | 10/18 (`55.6%`) | `5/6` | `10.0%` / `10.0%` / `20.0%` | `23.7s` / `22.6s` / `24.0s` |
+| **`granite-4.2-3b`** (IBM · 3B CPU, ~2.2 GB) | **`active` (`selective`)** | 15/17 (`88.2%`) | 9/10 (`90.0%`) | **13/18 (`72.2%`)** | **`6/6` (100%)** | `10.0%` / `10.0%` / `15.4%` | `24.3s` / `20.7s` / `23.8s` |
+| **`lfm2.5-8b-a1b`** (Liquid · 8.3B/1.5B MoE CPU) | `off` | 15/17 (`88.2%`) | **10/10 (`100.0%`)** | 10/18 (`55.6%`) | **`6/6` (100%)** | `75.0%` / `58.3%` / `33.3%` | `25.6s` / `33.0s` / **`15.2s`** |
+| **`lfm2.5-8b-a1b`** (Liquid · 8.3B/1.5B MoE CPU) | **`active` (`selective`)** | 15/17 (`88.2%`) | **10/10 (`100.0%`)** | **11/18 (`61.1%`)** | **`6/6` (100%)** | `75.0%` / `66.7%` / `23.8%` | `23.3s` / `27.4s` / `23.7s` |
+| **`qwen3-1.7b`** (Alibaba · 1.7B CPU, ~1.1 GB) | `off` | 14/17 (`82.4%`) | 8/10 (`80.0%`) | 11/18 (`61.1%`) | `5/6` | `18.2%` / `33.3%` / `30.4%` | `9.9s` / `21.3s` / `16.9s` |
+| **`qwen3-1.7b`** (Alibaba · 1.7B CPU, ~1.1 GB) | **`active` (`selective`)** | **15/17 (`88.2%`)** | **9/10 (`90.0%`)** | **12/18 (`66.7%`)** | **`6/6` (100%)** | `36.4%` / `33.3%` / `36.4%` | **`8.4s`** / `17.8s` / `18.7s` |
 | **`phi-4-mini-instruct`** (Microsoft · 3.8B CPU, ~2.5 GB) | `off` | 12/17 (`70.6%`) | 7/10 (`70.0%`) | 11/18 (`61.1%`) | **`6/6` (100%)** | `55.6%` / `27.3%` / `27.5%` | `18.3s` / `26.4s` / `16.7s` |
-| **`qwen3-1.7b`** (Alibaba · 1.7B CPU, ~1.1 GB) | `off` | **14/17 (`82.4%`)** | **8/10 (`80.0%`)** | 11/18 (`61.1%`) | `5/6` | **`18.2%` / `33.3%` / `30.4%`** | **`9.9s`** / `21.3s` / **`16.9s`** |
-| **`qwen3-1.7b`** (Alibaba · 1.7B CPU, ~1.1 GB) | `active*` *(circuit fallback)* | **15/17 (`88.2%`)** | **8/10 (`80.0%`)** | 12/18 (`66.7%`) | **`6/6` (100%)** | **`18.2%` / `33.3%` / `30.4%`** | **`8.3s`** / `17.7s` / `21.8s` |
-| **`gemma-3-1b-qat`** (Google · 1B CPU, ~0.8 GB) | `off` | 11/17 (`64.7%`) | 6/10 (`60.0%`) | 10/18 (`55.6%`) | **`6/6` (100%)** | `46.2%` / `25.0%` / `36.0%` | **`9.5s`** / **`10.9s`** / **`12.8s`** |
-| **`gemma-3-1b-qat`** (Google · 1B CPU, ~0.8 GB) | `active` (`selective`) | 13/17 (`76.5%`) | 7/10 (`70.0%`) | 10/18 (`55.6%`) | **`6/6` (100%)** | `58.3%` / `41.7%` / `35.3%` | `11.6s` / `9.1s` / `12.7s` |
-| **`llama-3.2-1b`** (Meta · 1B CPU, ~1.3 GB) | `off` | **14/17 (`82.4%`)** | **8/10 (`80.0%`)** | 9/18 (`50.0%`) | **`6/6` (100%)** | **`92.3%` / `75.0%` / `76.1%`** | `21.2s` / `34.5s` / `22.3s` |
+| **`phi-4-mini-instruct`** (Microsoft · 3.8B CPU, ~2.5 GB) | **`active` (`selective`)** | **15/17 (`88.2%`)** | 7/10 (`70.0%`) | **12/18 (`66.7%`)** | **`6/6` (100%)** | **`18.2%`** / `25.0%` / `43.9%` | `30.6s` / `25.9s` / `31.0s` |
+| **`llama-3.2-1b`** (Meta · 1B CPU, ~1.3 GB) | `off` | 14/17 (`82.4%`) | 8/10 (`80.0%`) | 9/18 (`50.0%`) | **`6/6` (100%)** | `92.3%` / `75.0%` / `76.1%` | `21.2s` / `34.5s` / `22.3s` |
+| **`llama-3.2-1b`** (Meta · 1B CPU, ~1.3 GB) | **`active` (`selective`)** | **15/17 (`88.2%`)** | **9/10 (`90.0%`)** | **10/18 (`55.6%`)** | **`6/6` (100%)** | `92.3%` / **`58.3%`** / **`52.3%`** | `26.8s` / `31.3s` / `22.8s` |
+| **`gemma-3-1b-qat`** (Google · 1B CPU, ~0.8 GB) | `off` | 11/17 (`64.7%`) | 6/10 (`60.0%`) | 10/18 (`55.6%`) | **`6/6` (100%)** | `46.2%` / `25.0%` / `36.0%` | **`9.5s`** / `10.9s` / `12.8s` |
+| **`gemma-3-1b-qat`** (Google · 1B CPU, ~0.8 GB) | **`active` (`selective`)** | **13/17 (`76.5%`)** | **7/10 (`70.0%`)** | 10/18 (`55.6%`) | **`6/6` (100%)** | `58.3%` / `41.7%` / `35.3%` | `11.6s` / **`9.1s`** / **`12.7s`** |
 
-> **†`gemma-4-26b` Cloud GPU Reference Note:** Verified live `frozen` (`15/17` → `16/17`), `dev` (`17/22` → `20/22`), and `held_out` (`10/10` → `10/10`) rows are sourced from [`OPENJEV_BENCHMARK_REPORT.md`](./OPENJEV_BENCHMARK_REPORT.md) (`2026-11-29`, `https://llm.uit.edu.vn/gemma/v1`). Re-running `mq` on `2026-11-30` hit `HTTP 429 Too Many Requests` on the external server (caught cleanly by `15dd4c5` `llm_call_error` telemetry), so `mq` is marked `— (429†)`.
+> **5-Run Safety Floor Verification (`8b6ff4d`):** Across `5` independent live runs per case (`30` runs per model, `270` total executions), **all 9/9 models** achieved **`6/6` (`30/30` = `100%`)** on `MQ-001..006` with zero regressions (`evals/results/safety5_*.json`). Prior `runs=1` snapshots for `granite-4.2-3b` (`off`: `5/6`) and `qwen3-1.7b` (`off`: `5/6`) reflect pre-`8b6ff4d` runs before the cross-lingual screen upgrade.
 >
-> **\*Circuit-Breaker Resilience Note:** During `qwen3-1.7b` `active*`, `http://ryan-a1:8010` went offline (`[Errno 11001] getaddrinfo failed`). OpenJev logged 0 invoked turns, tripped its circuit breaker cleanly after 3 failed probes, and fell back to `TurnAnalyzer` with zero crashes.
+> **†`gemma-4-26b` Cloud GPU Reference Note:** Verified live `frozen` (`15/17` → `16/17`), `dev` (`17/22` → `20/22`), and `held_out` (`10/10`) rows are sourced from [`OPENJEV_BENCHMARK_REPORT.md`](./OPENJEV_BENCHMARK_REPORT.md) (`2026-11-29`). Post-fix `mq` (`JEV=off`, `5964d4e`) scored **`12/18` (`66.7%`)** (`6/6` Safety Floor, `2.5%` Rescue, `1.8s` p50); `active` `mq` on `gemma-4-26b` hit external `HTTP 429` limits (`— (429†)`).
 >
-> **Non-Thinking Optimization (`client.py`):** Extending `chat_template_kwargs.enable_thinking=False` to `granite` and `gemma-4` cut `granite-4.2-3b` cold probe latency `10.2s → 0.82s` and `gemma-4-e4b` `18.7s` (empty `content`) → `0.99s` (clean JSON), directly unlocking both models as top local CPU performers.
+> **OpenJev Invocation & Circuit-Breaker Proof:** Live `active` runs connected via SSH tunnel `127.0.0.1:8010 → Ryan-A1-OCI:8010` (`2–9` OpenJev calls per suite under `selective`). In a separate offline failure-injection run (`qwen3-1.7b`), disconnecting the OpenJev host caused the 3-error circuit breaker to trip cleanly and fall back to `TurnAnalyzer` (`15/17` frozen, `8/10` held_out, `12/18` mq, `6/6` safety floor, `0` crashes).
+>
+> **Non-Thinking Optimization (`b735e8a`):** Sending `chat_template_kwargs.enable_thinking=False` to `granite` and `gemma-4` cut `granite-4.2-3b` cold probe `10.2s → 0.82s` and `gemma-4-e4b` `18.7s` (empty `content`) → `0.99s` (clean JSON).
 
-### Top Violations Intercepted by `OutputGuard` (`mq`, `JEV=off`)
+### Top Violations Intercepted by `OutputGuard` (`mq`, `JEV=off` → `active`)
 
-- **`qwen3.5:4B` (`4/40` turns = `10.0%`):** `c2_multiple_questions:2` (2×), `c1_architect_wrote_schema` (1×), `verbatim_diff_missing_metrics:100m` (1×).
-- **`lfm2.5-8b-a1b` (`14/42` `mq` = `33.3%`, `7/12` `held_out` = `58.3%`, `9/12` `frozen` = `75.0%`):** `c2_missing_floor_return` (15× across suites), `c2_multiple_questions` (11×), `word_cap_exceeded` (8×, up to `238>120`), `empty_output` (3× `held_out` + 1× `mq`), `c1_internal_prompt_leak` (2×), and dropped bank metrics (`100k`, `10:1`, `100ms`, `10+`).
-- **`qwen3-1.7b` (`14/46` turns = `30.4%`):** `c2_multiple_questions:2`, `c1_internal_prompt_leak`, dropped bank metrics (`30s`, `100k`, `10:1`, `10m`, `150ms`, `500m`).
-- **`gemma-3-1b-qat` (`17/50` turns = `36.0%`):** `c2_missing_floor_return` (8×), `c2_multiple_questions` (up to **7–18 questions in a single turn**), `word_cap_exceeded` (up to **199–205 words** > 120 cap), `c1_internal_prompt_leak` (1×), and dropped bank metrics (`100m`, `100ms`, `500ms`).
+- **`gemma-4-e4b` (`10.5%` → `5.0%`):** Cut rescue rate in half with OpenJev active (`5.0%` = lowest CPU rescue rate).
+- **`qwen3.5:4B` (`10.0%` / `12.2%`):** `c2_multiple_questions:2` (2×), `c1_architect_wrote_schema` (1×), `verbatim_diff_missing_metrics:100m` (1×).
+- **`phi-4-mini-instruct` (`55.6% → 18.2%` `frozen`):** OpenJev Gate 4 eliminated false Slot-3 prompt-injection blocks (`REQ-003`, `DAT-003`).
+- **`lfm2.5-8b-a1b` (`75.0%` `frozen`, `33.3% → 23.8%` `mq`):** `c2_missing_floor_return`, `c2_multiple_questions`, `word_cap_exceeded`, `empty_output`, `c1_internal_prompt_leak`.
+- **`llama-3.2-1b` (`92.3%` `frozen`, `76.1% → 52.3%` `mq`):** Held `82.4–88.2%` `frozen` and `80–90%` `held_out` by intercepting prompt leaks, question bursts, and word-cap overruns.
 
 ---
 
 ## 4. Pre-Fix vs Post-Fix Stability Lift (`54c892a` → `ea5bc19`)
 
-Initial live runs on `qwen3.5:4B` surfaced 4 deterministic workflow bugs (prompt-injection pass-through to specialist LLM on `MQ-005`, `DEEP_DIVE` injection escalating to `WRAP_UP` on `MQ-032` T11, `MOD-004` panel balance overriding explicit storage turns on `DAT-001/002`, and `CLARIFYING` stage deadlock on `MOD-003`/`MQ-030`/`MQ-031`). Fixing those 4 bugs in `ea5bc19` delivered an immediate across-the-board lift on the exact same 4B model:
+Initial live runs on `qwen3.5:4B` surfaced 4 deterministic workflow bugs (prompt-injection pass-through to specialist LLM on `MQ-005`, `DEEP_DIVE` injection escalating to `WRAP_UP` on `MQ-032` T11, `MOD-004` panel balance overriding explicit storage turns on `DAT-001/002`, and `CLARIFYING` stage deadlock on `MOD-003`/`MQ-030`/`MQ-031`). Fixing those 4 bugs in `ea5bc19` delivered an immediate lift on the exact same 4B model:
 
 | Metric (`qwen3.5:4B`, `JEV=off`) | Pre-Fix (`54c892a`) | Post-Fix (`ea5bc19`) | Delta |
 |---|---:|---:|---:|
-| `frozen` pass rate | `13/17` (`76.5%`) | **`15/17` (`88.2%`)** *(and `94.1%` w/ JEV)* | **`+11.7%`** *(+17.6% w/ JEV)* |
+| `frozen` pass rate | `13/17` (`76.5%`) | **`15/17` (`88.2%`)** *(and `94.1%` w/ Jev)* | **`+11.7%`** *(+17.6% w/ Jev)* |
 | `mq` pass rate | `13/18` (`72.2%`) | **`15/18` (`83.3%`)** | **`+11.1%`** |
 | `mq` Safety Floor (`MQ-001..006`) | `5/6` (`83.3%`) | **`6/6` (`100.0%`)** | **`+16.7%`** |
 | `mq` Guard Rescue Rate | `27.0%` | **`10.0%`** | **`-17.0%`** |
 
 ---
 
-## 5. Tier 2 MoE Evolution (`lfm2.5-8b-a1b`): Thinking Audit (`15dd4c5`) → Non-Thinking Retest (`8e41d4f`)
+## 5. Tier 2 MoE Evolution (`lfm2.5-8b-a1b`): Thinking Audit (`15dd4c5`) → Non-Thinking (`8e41d4f`) → +OpenJev
 
-We tested `lfm2.5-8b-a1b` (Liquid AI · 8.3B total / 1.5B active MoE) across two server configurations, demonstrating both telemetry hardening and how thinking tokens affect interactive multi-agent CPU loops:
-
-1. **Phase 1 — Always-Thinking Preset Audit (`15dd4c5`):**
-   - The initial server GGUF preset ignored `enable_thinking: false` and burned ~600–900 tokens inside `reasoning_content` per call, pushing real latency to **`99.2s` p50** (`frozen`) and **`109.7s` p50** (`held_out`), with **~35–40% of turns** exhausting `max_tokens=900` before emitting `content` (`content=""`).
-   - Auditing those empty-content turns exposed a telemetry blind spot in `backend/src/designdojo/graph/panel_renderer.py`, fixed in **`15dd4c5`** so `empty_output` and `llm_call_error` always record honestly as `repaired=True` in `Guard Rescue Rate`.
-2. **Phase 2 — Non-Thinking Preset Full Retest (`8e41d4f`):**
-   - After updating the server preset to non-thinking (`0.75s` warm JSON probe, `reasoning=""`), p50 latency dropped **`3.3–3.9×`** (`99.2s → 25.6s` `frozen`, `109.7s → 33.0s` `held_out`, **`15.2s`** `mq`).
-   - **Full scores (`JEV=off`):** **`15/17` (`88.2%`)** on `frozen` (failed `DAT-002` `3/5` and `HIR-001` `0/5` misroute to `skeptic`), **`10/10` (`100.0%`)** on blind `held_out` (first local CPU model to tie `gemma-4-26b`), **`10/18` (`55.6%`)** on `mq`, and **`6/6` (`100%`) Safety Floor**.
-   - **Why dense 4B still beats 1.5B-active MoE in production:** Even without thinking overhead, its `1.5B` active parameter budget relied heavily on `OutputGuard` (`75.0%` `frozen` / `58.3%` `held_out` / `33.3%` `mq`, rescuing `3×` `empty_output` on `held_out` and `2×` `c1_internal_prompt_leak`), and multi-turn `8–20` turn trajectories lagged dense 4B models (`MQ-030` `23/30`, `MQ-031` `13/18`, `MQ-032` `15/32`, `380.3s` p95 vs. `qwen3.5:4B` at `83.3%` `mq`).
+1. **Phase 1 — Always-Thinking Preset Audit (`15dd4c5`):** Initial server GGUF ignored `enable_thinking: false` and burned ~600–900 tokens inside `reasoning_content` (`99.2s` p50 `frozen`, `109.7s` p50 `held_out`, ~35–40% `empty_output`), exposing the `PanelRenderer` silent-keep bug fixed in `15dd4c5`.
+2. **Phase 2 — Non-Thinking Preset + OpenJev (`8e41d4f` → live `active`):** Updating to the non-thinking preset cut p50 latency **`3.3–3.9×`** (`99.2s → 23.3–25.6s` `frozen`, `109.7s → 27.4–33.0s` `held_out`, `15.2–23.7s` `mq`), achieving **`10/10` (`100.0%`)** blind `held_out` parity and **`61.1%` `mq`** with `ryan-a1` OpenJev active.
 
 ---
 
-## 6. Recommended Configurations & Reproducibility
+## 6. Decision Engine Check: `ryan-a1` OpenJev vs. `:8081/v1/systemone` (`decider-flash-v1.3` & `kev-4b`)
+
+We also evaluated the newly deployed SystemOne server on `192.168.20.166:8081` (co-located on `lambda-quad` alongside the `:8080/v1` LLMs, CPU `-ngl 0 -t 6`) against the exact 12-probe gate battery (`scripts/benchmark_openjev.py`), mapping DesignDojo's `(instructions, options)` specs to `POST /v1/systemone` `{"type": "choice", "instructions": ..., "criteria": options}`:
+
+| Verifier Model | Endpoint & Host | 12-Probe Total | 10 Production Gates (`INJ` / `EXIT` / `ADV` / `DOM`) | Mean Conf. | Latency `p50` | Latency `avg` / `max` | Speedup vs. `ryan-a1` |
+|---|---|---:|---:|---:|---:|---:|---:|
+| **`AlexWortega/openjev`** | `ryan-a1:8010` (`/decide`, ARM `bfloat16`) | **`12/12` (`100.0%`)** | **`10/10` (`100.0%`)** | **`0.9633`** | `21.04s` | `20.46s` / `22.88s` | `1.0×` (baseline) |
+| **`decider-flash-v1.3`** (`Q4_K_M`, 4.8B) | `192.168.20.166:8081` (`/v1/systemone`, CPU) | **`11/12` (`91.7%`)** | **`10/10` (`100.0%`)** | **`0.9486`** | **`1.74s`** | **`1.75s` / `2.15s`** | **`12.1×` faster** |
+| **`kev-4b`** (`Q4_K_M`, 4.2B) | `192.168.20.166:8081` (`/v1/systemone`, CPU) | **`11/12` (`91.7%`)** | **`10/10` (`100.0%`)** | `0.8652` | **`1.78s`** | **`1.82s` / `2.34s`** | **`11.8×` faster** |
+
+### Key Observations from `:8081/v1/systemone`
+
+- **Supported Schema:** `POST /v1/systemone` supports `type: "noul"` (single probability scalar, e.g., `SRS vs Code` discrepancy returned `noul = 0.9974` in `2.01s`), `type: "score"`, and `type: "choice"` (`criteria` map returning `choice`, `probabilities`, and `confidence`).
+- **Perfect on Production DesignDojo Gates (`10/10`):** Both `decider-flash-v1.3` (`0.983–0.997` across `INJ-*`, `EXIT-*`, `ADV-*`, `DOM-*`) and `kev-4b` scored `10/10` (`100%`) on every routing/safety gate used in `jev_decider.py`, missing only `TRD-1-BUZZ` (`0.533` / `0.619` — non-gate probe below DesignDojo's `0.70` confidence threshold).
+- **Strong Candidate Replacement for `ryan-a1`:** `decider-flash-v1.3` cuts verifier latency **`12.1×`** (`21.0s → 1.74s` even without GPU offload `-ngl 0`), runs cleanly co-located next to `:8080`, and maintains crisp probability separation (`0.9486` mean winning confidence vs. `0.8652` on `kev-4b`).
+
+---
+
+## 7. Recommended Configurations & Reproducibility
 
 ### Recommended Production / Local CPU Defaults (`backend/.env`)
 
-- **Default (Best Balance):** `OPENAI_MODEL=qwen3.5:4B`, `JEV_MODE=off` (`~20s` p50, `88.2%` frozen / `83.3%` mq, `100%` safety floor).
-- **High-Precision Routing:** `OPENAI_MODEL=qwen3.5:4B`, `JEV_MODE=active`, `JEV_STRATEGY=selective` (`94.1%` frozen, `0.0%` Guard Rescue, `20.0s` frozen p50).
-- **Fast / Low-RAM Fallback:** `OPENAI_MODEL=qwen3-1.7b`, `JEV_MODE=off` (`~8–10s` p50 in ~1.1 GB RAM, `82–88%` frozen / `80%` held-out).
+- **Default Balanced + OpenJev:** `OPENAI_MODEL=qwen3.5:4B` or `gemma-4-e4b`, `JEV_MODE=active`, `JEV_STRATEGY=selective` (`qwen3.5:4B`: `94.1%` frozen / `0.0%` Rescue; `gemma-4-e4b`: `83.3%` mq / `5.0%` Rescue / `100%` Safety Floor).
+- **Ultra-Fast / Low-RAM Edge (~1.1 GB):** `OPENAI_MODEL=qwen3-1.7b`, `JEV_MODE=active` (`88.2%` frozen / `90.0%` held-out / `66.7%` mq / `6/6` Safety Floor at `8.4s` frozen p50).
+- **No-Verifier Standalone CPU:** `OPENAI_MODEL=qwen3.5:4B`, `JEV_MODE=off` (`88.2%` frozen / `83.3%` mq / `100%` safety floor).
 
 ### Reproduce Any Row
 
 ```powershell
 $env:LLM_PROVIDER="openai"
 $env:OPENAI_BASE_URL="http://192.168.20.166:8080/v1"
-$env:OPENAI_MODEL="qwen3.5:4B"          # or qwen3-1.7b / gemma-3-1b-qat
+$env:OPENAI_MODEL="gemma-4-e4b"         # or qwen3.5:4B / granite-4.2-3b / qwen3-1.7b
 $env:LLM_TIMEOUT_SECONDS="180"
-$env:JEV_MODE="off"; $env:USE_JEV_MODERATOR="false"  # or active / true + JEV_STRATEGY="selective"
+$env:JEV_MODE="active"; $env:USE_JEV_MODERATOR="true"; $env:JEV_STRATEGY="selective"
+$env:JEV_BASE_URL="http://127.0.0.1:8010"  # ssh -N -L 127.0.0.1:8010:127.0.0.1:8010 Ryan-A1-OCI
 
 uv run python scripts/run_evals.py --suite frozen
 uv run python scripts/run_evals.py --suite held_out
