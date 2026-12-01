@@ -58,6 +58,26 @@ class ProviderDefault(BaseModel):
     base_url: str
 
 
+class TaskModelUpdate(BaseModel):
+    """Optional model/endpoint override for one task (`analyzer`, `interviewer`, `vision`)."""
+
+    provider: str | None = Field(default=None, description="Optional task-specific provider")
+    model: str | None = Field(default=None, description="Optional task-specific model ID")
+    base_url: str | None = Field(default=None, description="Optional task-specific Base URL")
+    api_key: str | None = Field(default=None, description="Optional task-specific API key")
+    clear_api_key: bool = Field(default=False, description="Clear any stored task-specific key")
+
+
+class TaskModelConfig(BaseModel):
+    """Sanitized status of an optional per-task model override."""
+
+    provider: str = ""
+    model: str = ""
+    base_url: str = ""
+    has_key: bool = False
+    masked_key: str = ""
+
+
 class ConfigUpdateRequest(BaseModel):
     provider: str | None = Field(default=None, description="LLM provider name")
     api_key: str | None = Field(default=None, description="API key or token")
@@ -66,6 +86,10 @@ class ConfigUpdateRequest(BaseModel):
     llm_disable_thinking: bool | None = Field(
         default=None,
         description="Send enable_thinking=False for reasoning models on OpenAI-compatible hosts",
+    )
+    task_models: dict[str, TaskModelUpdate] | None = Field(
+        default=None,
+        description="Optional per-task model/endpoint overrides keyed by task role",
     )
     jev_enabled: bool | None = Field(
         default=None,
@@ -88,6 +112,7 @@ class ConfigResponse(BaseModel):
     masked_key: str
     llm_disable_thinking: bool = True
     provider_defaults: dict[str, ProviderDefault] = Field(default_factory=dict)
+    task_models: dict[str, TaskModelConfig] = Field(default_factory=dict)
     jev_enabled: bool = False
     jev_mode: str = "off"
     jev_strategy: str = "selective"
@@ -102,6 +127,7 @@ class ConfigUpdateResponse(BaseModel):
     model: str
     has_key: bool
     llm_disable_thinking: bool = True
+    task_models: dict[str, TaskModelConfig] = Field(default_factory=dict)
     jev_enabled: bool = False
     jev_mode: str = "off"
     jev_strategy: str = "selective"

@@ -179,12 +179,12 @@ class TurnAnalyzerWorker:
 
     def __init__(self) -> None:
         self._llm_override: Any = None
-        self._last_cache: tuple[tuple[str, str, int, str], TurnAnalysis] | None = None
+        self._last_cache: tuple[tuple[str, str, int, str, str], TurnAnalysis] | None = None
 
     def _get_llm(self) -> Any:
         if self._llm_override is not None:
             return self._llm_override
-        return get_llm_client()
+        return get_llm_client(task="analyzer")
 
     @property
     def llm(self) -> Any:
@@ -401,7 +401,13 @@ class TurnAnalyzerWorker:
         ):
             return analyze_turn_offline(state, user_message, problem_data)
 
-        cache_key = (state.problem, state.stage, state.turnCount, user_message)
+        cache_key = (
+            state.problem,
+            state.stage,
+            state.turnCount,
+            user_message,
+            getattr(client, "model", ""),
+        )
         if self._last_cache is not None and self._last_cache[0] == cache_key:
             return self._last_cache[1]
 
@@ -439,6 +445,7 @@ class TurnAnalyzerWorker:
                 valid_topics=valid_topics,
                 usage=usage,
             )
+            analysis.model = str(getattr(resp, "model", "") or getattr(client, "model", "") or "")
             self._last_cache = (cache_key, analysis)
             return analysis
         except Exception as exc:

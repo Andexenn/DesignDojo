@@ -114,6 +114,11 @@ def test_process_turn_generates_observability_trace():
     span_names = [s["name"] for s in detail["spans"]]
     assert "moderator.decide" in span_names
     assert "analyst.process" in span_names
+    mod_span = next(s for s in detail["spans"] if s["name"] == "moderator.decide")
+    timings = mod_span["attributes"].get("timings_ms") or {}
+    assert "turn_analyzer_ms" in timings
+    assert "moderator_ms" in timings
+    assert "speaker_ms" in timings
 
     # Verify stats endpoint
     stats_res = client.get("/api/traces/stats")

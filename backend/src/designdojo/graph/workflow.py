@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import time
+from collections.abc import Callable
 from typing import Any
 
 from langgraph.graph import END, StateGraph
@@ -171,7 +173,8 @@ def pre_turn_workers_node(gstate: InterviewGraphState) -> InterviewGraphState:
         + len(st.componentsMentioned)
     )
 
-    # 0. Single unified Slot-3 TurnAnalysis + optional OpenJev NLI decision verifier
+    # 0. Single unified TurnAnalysis + optional OpenJev NLI decision verifier
+    t_ana0 = time.perf_counter()
     if gstate.action != "chat" and not msg.strip():
         analysis = TurnAnalysis(intent="normal", source="offline")
     else:
@@ -181,12 +184,22 @@ def pre_turn_workers_node(gstate: InterviewGraphState) -> InterviewGraphState:
             prob,
             raw_user_message=gstate.meta.get("raw_user_message"),
         )
+    turn_analyzer_ms = round((time.perf_counter() - t_ana0) * 1000.0, 2)
+
+    t_jev0 = time.perf_counter()
     analysis, jev_report = jev_decider.evaluate(st, msg, analysis)
+    openjev_ms = round((time.perf_counter() - t_jev0) * 1000.0, 2)
+
     gstate.turn_analysis = analysis
     gstate.meta["turn_analysis_source"] = analysis.source
+    gstate.meta["analyzer_model"] = analysis.model
     gstate.meta["turn_analysis_intent"] = analysis.intent
     gstate.meta["turn_analysis_usage"] = analysis.usage
     gstate.meta["jev"] = jev_report.model_dump()
+    timings = dict(gstate.meta.get("timings_ms") or {})
+    timings["turn_analyzer_ms"] = turn_analyzer_ms
+    timings["openjev_ms"] = openjev_ms
+    gstate.meta["timings_ms"] = timings
 
     # Check dedup against PRIOR banked requirements BEFORE extracting new items from this turn
     dedup_skill, dedup_data = extractor_worker.check_dedup(msg, st)
@@ -1048,20 +1061,45 @@ def post_turn_workers_node(gstate: InterviewGraphState) -> InterviewGraphState:
     return gstate
 
 
+def _timed_node(
+    metric_key: str,
+    fn: Callable[[InterviewGraphState], InterviewGraphState],
+) -> Callable[[InterviewGraphState], InterviewGraphState]:
+    """Records wall-clock milliseconds for a graph node inside `gstate.meta['timings_ms']`."""
+
+    def _wrapped(gstate: InterviewGraphState) -> InterviewGraphState:
+        t0 = time.perf_counter()
+        out = fn(gstate)
+        elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        meta = dict(out.meta or {})
+        timings = dict(meta.get("timings_ms") or {})
+        timings[metric_key] = elapsed_ms
+        meta["timings_ms"] = timings
+        out.meta = meta
+        return out
+
+    return _wrapped
+
+
 def build_interview_workflow():
     """Builds and compiles the true LangGraph Supervisor workflow."""
     workflow = StateGraph(InterviewGraphState)
 
     # Add silent workers & supervisor
     workflow.add_node("pre_turn_workers", pre_turn_workers_node)
-    workflow.add_node("moderator_supervisor", moderator_supervisor_node)
+    workflow.add_node(
+        "moderator_supervisor", _timed_node("moderator_ms", moderator_supervisor_node)
+    )
 
     # Add speaker specialist nodes
-    workflow.add_node("analyst", analyst_speaker_node)
-    workflow.add_node("architect", architect_speaker_node)
-    workflow.add_node("skeptic", skeptic_speaker_node)
-    workflow.add_node("hiring_manager", hiring_manager_speaker_node)
-    workflow.add_node("moderator", moderator_speaker_node)
+    for sp_name, sp_fn in (
+        ("analyst", analyst_speaker_node),
+        ("architect", architect_speaker_node),
+        ("skeptic", skeptic_speaker_node),
+        ("hiring_manager", hiring_manager_speaker_node),
+        ("moderator", moderator_speaker_node),
+    ):
+        workflow.add_node(sp_name, _timed_node("speaker_ms", sp_fn))
 
     # Add post-turn worker node
     workflow.add_node("post_turn_workers", post_turn_workers_node)

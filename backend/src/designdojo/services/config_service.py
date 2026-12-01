@@ -9,9 +9,12 @@ from urllib.parse import urlparse
 from fastapi import HTTPException
 
 from designdojo.config import (
+    CANONICAL_TASK_ROLES,
     PROVIDER_DEFAULTS,
     Settings,
     get_user_config_path,
+    infer_colocated_jev_url,
+    normalize_task_role,
     save_user_config,
 )
 from designdojo.core.sanitizer import redact_secrets
@@ -32,6 +35,7 @@ from designdojo.schemas.config import (
     ProviderModelsResponse,
     SshTunnelConnectRequest,
     SshTunnelStatusResponse,
+    TaskModelConfig,
 )
 
 
@@ -153,6 +157,32 @@ class ConfigService:
         jev_key = (self.settings.jev_api_key or "").strip()
         return enabled, mode, bool(jev_key), _mask_key(jev_key)
 
+    def _task_models_status(self, *, is_cloud: bool) -> dict[str, TaskModelConfig]:
+        """Builds sanitized per-task override status (hiding private URLs/keys in cloud)."""
+        out: dict[str, TaskModelConfig] = {}
+        for role in CANONICAL_TASK_ROLES:
+            prov = str(getattr(self.settings, f"{role}_provider", "") or "").strip()
+            model = str(getattr(self.settings, f"{role}_model", "") or "").strip()
+            url = str(getattr(self.settings, f"{role}_base_url", "") or "").strip()
+            key = str(getattr(self.settings, f"{role}_api_key", "") or "").strip()
+            if is_cloud:
+                out[role] = TaskModelConfig(
+                    provider=prov,
+                    model=model,
+                    base_url="",
+                    has_key=bool(key),
+                    masked_key="",
+                )
+            else:
+                out[role] = TaskModelConfig(
+                    provider=prov,
+                    model=model,
+                    base_url=url,
+                    has_key=bool(key),
+                    masked_key=_mask_key(key),
+                )
+        return out
+
     def get_capabilities(self) -> CapabilitiesResponse:
         """Advertises deployment mode, BYOK persistence rules, and free-tier quotas to the UI."""
         is_cloud = self.settings.deployment_mode == "cloud"
@@ -196,10 +226,11 @@ class ConfigService:
             masked_key="" if is_cloud else masked,
             llm_disable_thinking=bool(self.settings.llm_disable_thinking),
             provider_defaults=defaults,
+            task_models=self._task_models_status(is_cloud=is_cloud),
             jev_enabled=jev_enabled,
             jev_mode=jev_mode,
             jev_strategy=(self.settings.jev_strategy or "selective").strip().lower(),
-            jev_base_url="" if is_cloud else self.settings.jev_base_url,
+            jev_base_url="" if is_cloud else self.settings.resolved_jev_base_url,
             jev_has_key=jev_has_key,
             jev_masked_key="" if is_cloud else jev_masked_key,
         )
@@ -218,16 +249,48 @@ class ConfigService:
                     "Store your key in browser sessionStorage and send per-request BYOK headers."
                 ),
             )
+        normalized_tasks: dict[str, dict[str, Any]] = {}
+        if payload.task_models:
+            for raw_role, task_cfg in payload.task_models.items():
+                canonical = normalize_task_role(raw_role)
+                if canonical == "default":
+                    raise HTTPException(
+                        status_code=422,
+                        detail=f"Unknown task model role '{raw_role}'.",
+                    )
+                prov = (task_cfg.provider or "").strip().lower()
+                if prov and prov not in PROVIDER_DEFAULTS:
+                    raise HTTPException(
+                        status_code=422,
+                        detail=f"Unsupported provider '{prov}' for task '{canonical}'.",
+                    )
+                url = (task_cfg.base_url or "").strip()
+                if url and not _is_valid_http_url(url):
+                    raise HTTPException(
+                        status_code=422,
+                        detail=f"Invalid http(s):// Base URL for task '{canonical}'.",
+                    )
+                normalized_tasks[canonical] = task_cfg.model_dump(exclude_none=True)
+
         wants_jev_on = payload.jev_enabled is True or (
             payload.jev_enabled is None
             and (payload.jev_mode or "").strip().lower() in ("active", "shadow")
         )
         if wants_jev_on:
-            eff_url = (
+            explicit_jev_url = (
                 payload.jev_base_url
                 if payload.jev_base_url is not None
                 else self.settings.jev_base_url
             ).strip()
+            eff_url = explicit_jev_url or infer_colocated_jev_url(
+                payload.base_url or "",
+                *(
+                    [cfg.get("base_url", "") for cfg in normalized_tasks.values()]
+                    if normalized_tasks
+                    else []
+                ),
+                self.settings.resolved_jev_base_url,
+            )
             eff_key = (
                 payload.jev_api_key
                 if payload.jev_api_key is not None and payload.jev_api_key.strip()
@@ -257,6 +320,8 @@ class ConfigService:
             base_url=payload.base_url,
             disable_thinking=payload.llm_disable_thinking,
         )
+        if normalized_tasks:
+            updates.update(self.settings.apply_task_overrides(normalized_tasks))
         jev_updates = self.settings.apply_jev_update(
             jev_enabled=payload.jev_enabled,
             jev_mode=payload.jev_mode,
@@ -279,10 +344,11 @@ class ConfigService:
             model=self.settings.get_provider_model(),
             has_key=has_key,
             llm_disable_thinking=bool(self.settings.llm_disable_thinking),
+            task_models=self._task_models_status(is_cloud=False),
             jev_enabled=jev_enabled,
             jev_mode=jev_mode,
             jev_strategy=(self.settings.jev_strategy or "selective").strip().lower(),
-            jev_base_url=self.settings.jev_base_url,
+            jev_base_url=self.settings.resolved_jev_base_url,
             jev_has_key=jev_has_key,
         )
 
@@ -300,7 +366,7 @@ class ConfigService:
             eff_url = validate_outbound_url(raw_url, deployment_mode="cloud", kind="jev")
             return eff_url, eff_key
 
-        eff_url = (payload.jev_base_url or self.settings.jev_base_url or "").strip()
+        eff_url = (payload.jev_base_url or self.settings.resolved_jev_base_url or "").strip()
         eff_key = (
             payload.jev_api_key
             if payload.jev_api_key is not None and payload.jev_api_key.strip()

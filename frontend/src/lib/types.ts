@@ -231,6 +231,18 @@ export interface SshTunnelConnectPayload {
   identity_file?: string;
 }
 
+export type TaskModelRole = "analyzer" | "interviewer" | "vision";
+
+export interface TaskModelOverrideState {
+  provider: string;
+  model: string;
+  baseUrl: string;
+  apiKey: string;
+  hasKey: boolean;
+  maskedKey: string;
+  clearApiKey?: boolean;
+}
+
 export interface ProviderConfigState {
   credentialMode: "free_tier" | "byok";
   provider: string;
@@ -240,6 +252,7 @@ export interface ProviderConfigState {
   hasKey: boolean;
   maskedKey: string;
   llmDisableThinking: boolean;
+  taskModels: Record<TaskModelRole, TaskModelOverrideState>;
   jevEnabled: boolean;
   jevMode: "off" | "active" | "shadow";
   jevStrategy: "selective" | "always";

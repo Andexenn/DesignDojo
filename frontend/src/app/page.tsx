@@ -23,10 +23,13 @@ import { WorkspaceDrawer } from "@/components/WorkspaceDrawer";
 import {
   buildRequestAuthHeaders,
   clearByokSession,
+  createEmptyTaskModelOverride,
+  createEmptyTaskModels,
   exchangeOpenRouterPkceCode,
   loadByokSession,
   saveByokSession,
   startOpenRouterPkce,
+  TASK_MODEL_ROLES,
 } from "@/lib/byok-storage";
 import {
   AGENTS,
@@ -147,10 +150,11 @@ export default function DesignDojoApp() {
     hasKey: false,
     maskedKey: "",
     llmDisableThinking: true,
+    taskModels: createEmptyTaskModels(),
     jevEnabled: false,
     jevMode: "off",
     jevStrategy: "selective",
-    jevBaseUrl: "http://127.0.0.1:8010",
+    jevBaseUrl: "",
     jevApiKey: "",
     jevHasKey: false,
     jevMaskedKey: "",
@@ -280,6 +284,7 @@ export default function DesignDojoApp() {
             hasKey: Boolean(tabByok?.apiKey || data.has_key),
             maskedKey: "",
             llmDisableThinking: tabByok?.llmDisableThinking ?? true,
+            taskModels: tabByok?.taskModels || createEmptyTaskModels(),
             jevEnabled: Boolean(tabByok?.jevEnabled),
             jevMode: tabByok?.jevMode ?? "off",
             jevStrategy: tabByok?.jevStrategy ?? "selective",
@@ -301,6 +306,25 @@ export default function DesignDojoApp() {
               typeof data.llm_disable_thinking === "boolean"
                 ? data.llm_disable_thinking
                 : true,
+            taskModels: (() => {
+              const nextTasks = createEmptyTaskModels();
+              const rawMap =
+                data.task_models && typeof data.task_models === "object" ? data.task_models : {};
+              for (const role of TASK_MODEL_ROLES) {
+                const srv = rawMap[role];
+                if (!srv || typeof srv !== "object") continue;
+                nextTasks[role] = {
+                  provider: typeof srv.provider === "string" ? srv.provider : "",
+                  model: typeof srv.model === "string" ? srv.model : "",
+                  baseUrl: typeof srv.base_url === "string" ? srv.base_url : "",
+                  apiKey: "",
+                  hasKey: Boolean(srv.has_key),
+                  maskedKey: typeof srv.masked_key === "string" ? srv.masked_key : "",
+                  clearApiKey: false,
+                };
+              }
+              return nextTasks;
+            })(),
             jevEnabled: Boolean(data.jev_enabled),
             jevMode:
               data.jev_mode === "active" || data.jev_mode === "shadow" ? data.jev_mode : "off",
@@ -732,6 +756,18 @@ export default function DesignDojoApp() {
     }
 
     try {
+      const taskModelsPayload: Record<string, Record<string, string | boolean>> = {};
+      for (const role of TASK_MODEL_ROLES) {
+        const ovr = configData.taskModels?.[role] || createEmptyTaskModelOverride();
+        taskModelsPayload[role] = {
+          provider: ovr.provider.trim(),
+          model: ovr.model.trim(),
+          base_url: ovr.baseUrl.trim(),
+          ...(ovr.apiKey.trim() ? { api_key: ovr.apiKey.trim() } : {}),
+          ...(ovr.clearApiKey ? { clear_api_key: true } : {}),
+        };
+      }
+
       const res = await fetch(apiUrl("/api/config"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -741,6 +777,7 @@ export default function DesignDojoApp() {
           model: configData.model,
           base_url: configData.baseUrl,
           llm_disable_thinking: configData.llmDisableThinking,
+          task_models: taskModelsPayload,
           jev_enabled: configData.jevEnabled,
           jev_mode: configData.jevEnabled ? configData.jevMode : "off",
           jev_strategy: configData.jevStrategy,
@@ -750,7 +787,14 @@ export default function DesignDojoApp() {
       });
       if (res.ok) {
         setConfigSaved(true);
-        setConfigData((prev) => ({ ...prev, apiKey: "", jevApiKey: "" }));
+        setConfigData((prev) => {
+          const clearedTasks = { ...prev.taskModels };
+          for (const role of TASK_MODEL_ROLES) {
+            const cur = clearedTasks[role] || createEmptyTaskModelOverride();
+            clearedTasks[role] = { ...cur, apiKey: "", clearApiKey: false };
+          }
+          return { ...prev, apiKey: "", jevApiKey: "", taskModels: clearedTasks };
+        });
         setTimeout(() => setConfigSaved(false), 2000);
         fetchConfig();
       } else {
@@ -775,12 +819,24 @@ export default function DesignDojoApp() {
       credentialMode: "free_tier",
       apiKey: "",
       hasKey: false,
+      taskModels: createEmptyTaskModels(),
       jevEnabled: false,
       jevMode: "off",
       jevApiKey: "",
       jevHasKey: false,
     }));
   };
+
+  const handleCloseConfig = useCallback(() => {
+    setIsConfigOpen(false);
+    setConfigError(null);
+    setPkceNotice(null);
+  }, []);
+
+  const handleConfigChange = useCallback((next: ProviderConfigState) => {
+    setConfigError(null);
+    setConfigData(next);
+  }, []);
 
   const handleConnectOpenRouter = async () => {
     setConfigError(null);
@@ -1401,18 +1457,11 @@ export default function DesignDojoApp() {
       {/* Modals & Drawers */}
       <ConfigModal
         isOpen={isConfigOpen}
-        onClose={() => {
-          setIsConfigOpen(false);
-          setConfigError(null);
-          setPkceNotice(null);
-        }}
+        onClose={handleCloseConfig}
         capabilities={capabilities}
         configData={configData}
         providerDefaults={providerDefaults}
-        onChange={(next) => {
-          setConfigError(null);
-          setConfigData(next);
-        }}
+        onChange={handleConfigChange}
         onSave={saveConfig}
         onFetchModels={fetchProviderModels}
         onClearKeys={clearCloudKeys}

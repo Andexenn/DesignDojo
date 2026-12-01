@@ -82,6 +82,7 @@ class TurnAnalysis(BaseModel):
     conflicts: list[DetectedConflict] = Field(default_factory=list)
     scale_revision_quote: str = ""
     source: Literal["offline", "llm"] = "offline"
+    model: str = ""
     usage: dict[str, int] = Field(
         default_factory=lambda: {
             "prompt_tokens": 0,

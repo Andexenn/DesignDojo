@@ -142,7 +142,7 @@ class RequirementsExtractorWorker:
     def _get_llm(self) -> Any:
         if self._llm_override is not None:
             return self._llm_override
-        return get_llm_client()
+        return get_llm_client(task="analyzer")
 
     @property
     def llm(self) -> Any:

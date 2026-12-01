@@ -146,7 +146,7 @@ class OpenJevClient:
         raw = (
             self._base_url_override
             if self._base_url_override is not None
-            else settings.jev_base_url
+            else settings.resolved_jev_base_url
         )
         return raw.rstrip("/")
 

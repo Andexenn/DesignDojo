@@ -433,3 +433,123 @@ async def test_cloud_free_tier_rate_limiter_and_byok_bypass(
             },
         )
         assert free_res.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_cloud_byok_task_model_routing_and_ssrf_guards(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Task headers route Analyzer vs Interviewer models and enforce SSRF/key guards."""
+    from designdojo.graph.analyst import analyst_node
+
+    # Clear conftest's mock override so analyst_node delegates to get_llm_client(task="interviewer")
+    monkeypatch.setattr(analyst_node, "_llm_override", None)
+    free_tier_rate_limiter.reset()
+    test_app, _, _ = _make_cloud_app(
+        tmp_path,
+        analyzer_base_url="http://10.0.1.77:8080/v1",
+        analyzer_api_key="server-internal-analyzer-secret",
+    )
+
+    seen_models: list[str] = []
+
+    def fake_generate(self: UniversalLLMClient, messages, system_prompt=None, **kwargs):
+        seen_models.append(self.model)
+        if "strict JSON analyzer" in (system_prompt or ""):
+            return LLMResponse(
+                content='{"intent":"normal","speaker_domain":"analyst","clarification_topics":[],"scale_estimates":[],"functional":[],"non_functional":[],"rubric_evidence":[],"conflicts":[],"scale_revision_quote":""}',
+                model=self.model,
+                provider=self.provider,
+                usage={"prompt_tokens": 10, "completion_tokens": 20, "total_tokens": 30},
+            )
+        return LLMResponse(
+            content="What expected DAU and read/write ratio should we assume?",
+            model=self.model,
+            provider=self.provider,
+            usage={"prompt_tokens": 12, "completion_tokens": 10, "total_tokens": 22},
+        )
+
+    monkeypatch.setattr(UniversalLLMClient, "generate", fake_generate)
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=test_app), base_url="http://test"
+    ) as client:
+        # 1. GET /api/config must strip private task base_urls & keys in cloud mode
+        cfg = (await client.get("/api/config")).json()
+        assert cfg["task_models"]["analyzer"]["base_url"] == ""
+        assert cfg["task_models"]["analyzer"]["masked_key"] == ""
+
+        sid = (
+            await client.post(
+                "/interview/start",
+                headers={"X-Forwarded-For": "198.51.100.40"},
+                json={"problem": "url-shortener"},
+            )
+        ).json()["session_id"]
+
+        # 2. Valid BYOK per-task routing (Analyzer = gemma-4-26b, Interviewer = qwen3-1.7b)
+        ok = await client.post(
+            "/interview/turn",
+            headers={
+                "X-Forwarded-For": "198.51.100.40",
+                "X-LLM-Provider": "openrouter",
+                "X-LLM-API-Key": "sk-or-v1-byok-main-1234567890",
+                "X-LLM-Model": "openai/gpt-4o-mini",
+                "X-Analyzer-Model": "google/gemma-4-26b-a4b-it",
+                "X-Interviewer-Model": "qwen/qwen3-1.7b",
+            },
+            json={
+                "session_id": sid,
+                "user_message": "Can we handle 100M monthly URLs?",
+                "client_turn_id": "task-1",
+            },
+        )
+        assert ok.status_code == 200
+        assert "google/gemma-4-26b-a4b-it" in seen_models
+        assert "qwen/qwen3-1.7b" in seen_models
+
+        # 3. SSRF protection rejects private/metadata X-Analyzer-Base-URL in cloud mode
+        ssrf = await client.post(
+            "/interview/turn",
+            headers={
+                "X-Forwarded-For": "198.51.100.40",
+                "X-LLM-Provider": "openrouter",
+                "X-LLM-API-Key": "sk-or-v1-byok-main-1234567890",
+                "X-Analyzer-Base-URL": "http://169.254.169.254/latest/meta-data",
+                "X-Analyzer-API-Key": "sk-custom-key",
+            },
+            json={"session_id": sid, "user_message": "Test SSRF?", "client_turn_id": "task-2"},
+        )
+        assert ssrf.status_code == 422
+
+        # 4. Different custom X-Interviewer-Base-URL without X-Interviewer-API-Key is rejected
+        no_task_key = await client.post(
+            "/interview/turn",
+            headers={
+                "X-Forwarded-For": "198.51.100.40",
+                "X-LLM-Provider": "openrouter",
+                "X-LLM-API-Key": "sk-or-v1-byok-main-1234567890",
+                "X-Interviewer-Base-URL": "https://other.gateway.example/v1",
+            },
+            json={
+                "session_id": sid,
+                "user_message": "Test key leak?",
+                "client_turn_id": "task-3",
+            },
+        )
+        assert no_task_key.status_code == 422
+
+        # 5. Free tier visitor cannot override task model without BYOK key
+        free_override = await client.post(
+            "/interview/turn",
+            headers={
+                "X-Forwarded-For": "198.51.100.41",
+                "X-Analyzer-Model": "openai/gpt-4o",
+            },
+            json={
+                "session_id": sid,
+                "user_message": "Test free override?",
+                "client_turn_id": "task-4",
+            },
+        )
+        assert free_override.status_code == 422

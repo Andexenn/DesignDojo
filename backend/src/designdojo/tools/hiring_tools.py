@@ -334,7 +334,7 @@ def render_scorecard_narrative(
     - Guarded: any response that contradicts the code-computed total_score or belt, or
       invents unverified numbers, is rejected and falls back cleanly to None.
     """
-    if settings.llm_provider.lower() == "mock" or state.budgetDegraded:
+    if state.budgetDegraded:
         return None
     verified_evidence = eval_out.get("verified_evidence", [])
     if not verified_evidence:
@@ -343,7 +343,7 @@ def render_scorecard_narrative(
     try:
         from designdojo.llm.client import get_llm_client
 
-        client = get_llm_client()
+        client = get_llm_client(task="interviewer")
         if client.provider == "mock":
             return None
 

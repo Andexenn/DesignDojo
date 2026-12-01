@@ -13,12 +13,55 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import urlparse
 
 from pydantic import AliasChoices, Field
 from pydantic.fields import FieldInfo
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 
 from designdojo.constants.providers import PROVIDER_DEFAULTS
+
+LLMTaskRole = Literal["default", "analyzer", "interviewer", "renderer", "vision"]
+CANONICAL_TASK_ROLES: tuple[str, ...] = ("analyzer", "interviewer", "vision")
+_SAAS_LLM_HOSTS: frozenset[str] = frozenset(
+    {
+        "openrouter.ai",
+        "api.openai.com",
+        "api.anthropic.com",
+        "generativelanguage.googleapis.com",
+        "api.groq.com",
+    }
+)
+
+
+def normalize_task_role(task: str | None) -> str:
+    """Normalizes internal/alias task names (`renderer` -> `interviewer`, else lowercase)."""
+    raw = (task or "default").strip().lower()
+    if raw == "renderer":
+        return "interviewer"
+    if raw in CANONICAL_TASK_ROLES:
+        return raw
+    return "default"
+
+
+def _origin_key(url: str) -> str:
+    parsed = urlparse((url or "").strip())
+    return f"{parsed.scheme.lower()}://{parsed.netloc.lower()}" if parsed.netloc else ""
+
+
+def infer_colocated_jev_url(*candidate_urls: str) -> str:
+    """Derives `scheme://host:8081` from the first non-SaaS LLM URL, or `http://127.0.0.1:8081`."""
+    for raw_url in candidate_urls:
+        parsed = urlparse((raw_url or "").strip())
+        host = (parsed.hostname or "").strip()
+        if (
+            parsed.scheme in ("http", "https")
+            and host
+            and host.lower() not in _SAAS_LLM_HOSTS
+        ):
+            formatted_host = f"[{host}]" if ":" in host else host
+            return f"{parsed.scheme}://{formatted_host}:8081"
+    return "http://127.0.0.1:8081"
 
 USER_CONFIG_DIR = Path.home() / ".designdojo"
 USER_CONFIG_PATH = USER_CONFIG_DIR / "config.json"
@@ -175,6 +218,34 @@ class Settings(BaseSettings):
     ollama_host: str = PROVIDER_DEFAULTS["ollama"]["base_url"]
     ollama_model: str = PROVIDER_DEFAULTS["ollama"]["model"]
 
+    # Optional per-task overrides (blank inherits primary provider/model/base_url/key)
+    analyzer_provider: str = ""
+    analyzer_model: str = ""
+    analyzer_base_url: str = ""
+    analyzer_api_key: str = ""
+
+    interviewer_provider: str = Field(
+        default="",
+        validation_alias=AliasChoices("interviewer_provider", "renderer_provider"),
+    )
+    interviewer_model: str = Field(
+        default="",
+        validation_alias=AliasChoices("interviewer_model", "renderer_model"),
+    )
+    interviewer_base_url: str = Field(
+        default="",
+        validation_alias=AliasChoices("interviewer_base_url", "renderer_base_url"),
+    )
+    interviewer_api_key: str = Field(
+        default="",
+        validation_alias=AliasChoices("interviewer_api_key", "renderer_api_key"),
+    )
+
+    vision_provider: str = ""
+    vision_model: str = ""
+    vision_base_url: str = ""
+    vision_api_key: str = ""
+
     # ------------------------------------------------------------------
     # LLM Runtime & Per-Agent Generation Tuning
     # ------------------------------------------------------------------
@@ -211,7 +282,7 @@ class Settings(BaseSettings):
     use_jev_moderator: bool = False
     jev_mode: str = "off"  # "off" | "shadow" | "active"
     jev_strategy: str = "selective"  # "selective" | "always"
-    jev_base_url: str = "http://127.0.0.1:8010"
+    jev_base_url: str = ""  # Empty auto-routes to :8081 on the configured LLM host
     jev_api_key: str = ""
     jev_timeout_seconds: float = 45.0
     jev_early_exit_threshold: float = 0.75
@@ -229,6 +300,19 @@ class Settings(BaseSettings):
         if self.use_jev_moderator:
             return "active"
         return "off"
+
+    @property
+    def resolved_jev_base_url(self) -> str:
+        """Resolves OpenJev URL: explicit JEV_BASE_URL, else `:8081` on the LLM host."""
+        explicit = (self.jev_base_url or "").strip().rstrip("/")
+        if explicit:
+            return explicit
+
+        return infer_colocated_jev_url(
+            self.get_provider_base_url(),
+            self.analyzer_base_url,
+            self.interviewer_base_url,
+        )
 
     # ------------------------------------------------------------------
     # Server & Networking
@@ -386,6 +470,78 @@ class Settings(BaseSettings):
         if resolved == "openai":
             return self.openai_base_url or PROVIDER_DEFAULTS["openai"]["base_url"]
         return ""
+
+    def resolve_task_target(
+        self,
+        task: LLMTaskRole = "default",
+        provider: str | None = None,
+    ) -> tuple[str, str, str, str]:
+        """Resolves `(provider, model, base_url, api_key)` for a task role with primary fallback."""
+        canonical = normalize_task_role(task)
+        if canonical == "default":
+            eff_prov = self.resolve_provider(provider)
+            if eff_prov == "mock":
+                return "mock", self.get_provider_model("mock"), "", ""
+            return (
+                eff_prov,
+                self.get_provider_model(eff_prov),
+                self.get_provider_base_url(eff_prov, for_openai_compat=True),
+                self.get_provider_api_key(eff_prov),
+            )
+
+        task_prov = str(getattr(self, f"{canonical}_provider", "") or "").strip()
+        task_model = str(getattr(self, f"{canonical}_model", "") or "").strip()
+        task_url = str(getattr(self, f"{canonical}_base_url", "") or "").strip()
+        task_key = str(getattr(self, f"{canonical}_api_key", "") or "").strip()
+
+        eff_prov = self.resolve_provider(provider or task_prov or None)
+        if eff_prov == "mock":
+            return "mock", self.get_provider_model("mock"), "", ""
+
+        primary_prov = self.resolve_provider()
+        primary_url = self.get_provider_base_url(eff_prov, for_openai_compat=True)
+        eff_url = task_url or primary_url
+        eff_model = task_model or self.get_provider_model(eff_prov)
+
+        # Never leak primary provider keys to a different custom task endpoint (C-03 isolation)
+        url_origin_differs = bool(task_url) and _origin_key(task_url) != _origin_key(primary_url)
+        prov_differs = bool(task_prov) and eff_prov != primary_prov
+        if task_key:
+            eff_key = task_key
+        elif url_origin_differs:
+            eff_key = ""
+        elif prov_differs:
+            # Never share openai_api_key across unrelated OpenAI-compatible gateways
+            eff_key = (
+                self.get_provider_api_key(eff_prov)
+                if eff_prov in ("anthropic", "gemini", "ollama")
+                else ""
+            )
+        else:
+            eff_key = self.get_provider_api_key(eff_prov)
+
+        return eff_prov, eff_model, eff_url, eff_key
+
+    def apply_task_overrides(self, overrides: dict[str, dict[str, Any]]) -> dict[str, Any]:
+        """Updates optional per-task overrides and returns the persisted config delta."""
+        updates: dict[str, Any] = {}
+        for raw_role, data in overrides.items():
+            canonical = normalize_task_role(raw_role)
+            if canonical == "default" or not isinstance(data, dict):
+                continue
+            for field in ("provider", "model", "base_url", "api_key"):
+                if field not in data or data[field] is None:
+                    continue
+                val = str(data[field]).strip()
+                # Preserve existing secret if user leaves API key blank unless clearing explicitly
+                if field == "api_key" and not val and not data.get("clear_api_key"):
+                    continue
+                attr = f"{canonical}_{field}"
+                if field == "provider":
+                    val = val.lower()
+                setattr(self, attr, val)
+                updates[attr] = val
+        return updates
 
     def apply_provider_update(
         self,

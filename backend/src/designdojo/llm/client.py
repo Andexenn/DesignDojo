@@ -9,7 +9,7 @@ from urllib.parse import urlparse
 import httpx
 from pydantic import BaseModel, Field
 
-from designdojo.config import settings
+from designdojo.config import LLMTaskRole, normalize_task_role, settings
 from designdojo.core.sanitizer import sanitize_unicode
 from designdojo.core.url_guard import is_private_or_local_url
 from designdojo.llm.http_pool import get_async_http_client, get_sync_http_client
@@ -588,21 +588,68 @@ class UniversalLLMClient:
             )
 
 
-def get_llm_client(provider: str | None = None) -> UniversalLLMClient:
-    """Returns an LLM client, preferring request-scoped stateless BYOK credentials if bound."""
+def _origin_of(url: str | None) -> str:
+    parsed = urlparse((url or "").strip())
+    return f"{parsed.scheme.lower()}://{parsed.netloc.lower()}" if parsed.netloc else ""
+
+
+def get_llm_client(
+    provider: str | None = None,
+    *,
+    task: LLMTaskRole = "default",
+) -> UniversalLLMClient:
+    """Returns a task-routed LLM client (`default`, `analyzer`, `interviewer`, `vision`).
+
+    Prefers request-scoped BYOK credentials (plus optional per-task overrides) when
+    bound, falling back smoothly to Settings task overrides and primary defaults.
+    """
     from designdojo.core.credentials import get_active_request_credentials
 
+    canonical_task = normalize_task_role(task)
     creds = get_active_request_credentials()
     if creds is not None and creds.use_byok:
-        eff_provider = provider or creds.llm_provider
+        task_ovr = creds.task_overrides.get(canonical_task)
+        eff_provider = (
+            provider
+            or (task_ovr.provider if task_ovr and task_ovr.provider else None)
+            or creds.llm_provider
+        )
+        eff_model = (task_ovr.model if task_ovr and task_ovr.model else None) or creds.llm_model
+        eff_url = (
+            (task_ovr.base_url if task_ovr and task_ovr.base_url else None) or creds.llm_base_url
+        )
+        if task_ovr and task_ovr.api_key:
+            eff_key: str | None = task_ovr.api_key
+        elif task_ovr and (
+            (task_ovr.base_url and _origin_of(task_ovr.base_url) != _origin_of(creds.llm_base_url))
+            or (task_ovr.provider and task_ovr.provider != creds.llm_provider)
+        ):
+            eff_key = ""
+        else:
+            eff_key = creds.llm_api_key
         return UniversalLLMClient(
             provider=eff_provider,
-            api_key=creds.llm_api_key,
-            base_url=creds.llm_base_url,
-            model=creds.llm_model,
+            api_key=eff_key,
+            base_url=eff_url,
+            model=eff_model,
             disable_thinking=creds.llm_disable_thinking,
         )
-    return UniversalLLMClient(
+
+    eff_disable = creds.llm_disable_thinking if creds is not None else None
+    if canonical_task == "default":
+        return UniversalLLMClient(provider=provider, disable_thinking=eff_disable)
+
+    eff_provider, eff_model, eff_url, eff_key_str = settings.resolve_task_target(
+        task=task,
         provider=provider,
-        disable_thinking=creds.llm_disable_thinking if creds is not None else None,
+    )
+    if eff_provider == "mock":
+        return UniversalLLMClient(provider="mock", disable_thinking=eff_disable)
+
+    return UniversalLLMClient(
+        provider=eff_provider,
+        api_key=eff_key_str,
+        base_url=eff_url,
+        model=eff_model,
+        disable_thinking=eff_disable,
     )

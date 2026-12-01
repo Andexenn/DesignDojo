@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   Check,
@@ -22,6 +22,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
+import { createEmptyTaskModelOverride } from "@/lib/byok-storage";
 import type {
   DeploymentCapabilities,
   JevHealthResult,
@@ -30,7 +31,75 @@ import type {
   ProviderModelsResult,
   SshTunnelConnectPayload,
   SshTunnelStatus,
+  TaskModelOverrideState,
 } from "@/lib/types";
+
+type EditableTaskRole = "analyzer" | "interviewer";
+
+const TASK_ROLE_META: ReadonlyArray<{
+  role: EditableTaskRole;
+  title: string;
+  description: string;
+  placeholder: string;
+}> = [
+  {
+    role: "analyzer",
+    title: "Turn Analyzer",
+    description:
+      "Classifies intent, maps clarifying questions, and spots contradictions (JSON). Stronger models improve accuracy.",
+    placeholder: "Same as main model (e.g. qwen3.5:4B or gemma-4-26b)",
+  },
+  {
+    role: "interviewer",
+    title: "Interviewer Replies",
+    description:
+      "Writes spoken responses from the Analyst, Architect, Skeptic, and Hiring Manager. Smaller models keep replies fast.",
+    placeholder: "Same as main model (e.g. qwen3-1.7b or granite-4.2-3b)",
+  },
+];
+
+function urlOriginOf(raw: string): string {
+  try {
+    return new URL(raw.trim()).origin.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+const SAAS_LLM_HOSTS = new Set([
+  "openrouter.ai",
+  "api.openai.com",
+  "api.anthropic.com",
+  "generativelanguage.googleapis.com",
+  "api.groq.com",
+]);
+
+function inferDefaultJevUrl(candidateUrls: string[], isCloud: boolean): string {
+  if (!isCloud) {
+    for (const raw of candidateUrls) {
+      const trimmed = raw.trim();
+      if (!trimmed) continue;
+      try {
+        const parsed = new URL(trimmed);
+        const host = parsed.hostname.toLowerCase();
+        if (
+          (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+          host &&
+          !SAAS_LLM_HOSTS.has(host)
+        ) {
+          const formattedHost = parsed.hostname.includes(":")
+            ? `[${parsed.hostname}]`
+            : parsed.hostname;
+          return `${parsed.protocol}//${formattedHost}:8081`;
+        }
+      } catch {
+        // Ignore malformed partial input while typing
+      }
+    }
+    return "http://127.0.0.1:8081";
+  }
+  return "";
+}
 
 const CUSTOM_MODELS_STORAGE_KEY = "designdojo_custom_models_v1";
 
@@ -124,6 +193,21 @@ export function ConfigModal({
     () => loadCustomModels()
   );
 
+  // Per-task model routing UI state (open by default so task model split is discoverable)
+  const [taskModelsExpanded, setTaskModelsExpanded] = useState(true);
+  const [taskEndpointExpanded, setTaskEndpointExpanded] = useState<
+    Record<EditableTaskRole, boolean>
+  >({ analyzer: false, interviewer: false });
+  const [taskServerModels, setTaskServerModels] = useState<
+    Partial<Record<EditableTaskRole, ProviderModelItem[]>>
+  >({});
+  const [taskModelsLoading, setTaskModelsLoading] = useState<
+    Partial<Record<EditableTaskRole, boolean>>
+  >({});
+  const [taskModelsHint, setTaskModelsHint] = useState<
+    Partial<Record<EditableTaskRole, string | null>>
+  >({});
+
   // Local / VPN SSH tunnel UI state
   const [sshExpanded, setSshExpanded] = useState(false);
   const [sshHost, setSshHost] = useState("");
@@ -134,17 +218,26 @@ export function ConfigModal({
   const [sshBusy, setSshBusy] = useState(false);
   const [sshError, setSshError] = useState<string | null>(null);
 
+  // Latest-callback/credential refs prevent unstable parent closures or typing from looping effects
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const onRefreshSshRef = useRef(onRefreshSsh);
+  onRefreshSshRef.current = onRefreshSsh;
+  const onFetchModelsRef = useRef(onFetchModels);
+  onFetchModelsRef.current = onFetchModels;
+  const latestConfigRef = useRef(configData);
+  latestConfigRef.current = configData;
+  const syncSeqRef = useRef(0);
+
   const syncModels = useCallback(async () => {
-    if (!isOpen) return;
-    if (capabilities.mode === "cloud" && configData.credentialMode === "free_tier") return;
+    const cur = latestConfigRef.current;
+    if (capabilities.mode === "cloud" && cur.credentialMode === "free_tier") return;
+    const seq = ++syncSeqRef.current;
     setModelsLoading(true);
     setModelsHint(null);
     try {
-      const res = await onFetchModels(
-        configData.provider,
-        configData.baseUrl,
-        configData.apiKey
-      );
+      const res = await onFetchModelsRef.current(cur.provider, cur.baseUrl, cur.apiKey);
+      if (seq !== syncSeqRef.current) return;
       if (res.ok) {
         setServerModels(res.models || []);
         setModelsHint(
@@ -155,47 +248,82 @@ export function ConfigModal({
         setModelsHint(res.error || "Unable to list server models.");
       }
     } catch {
+      if (seq !== syncSeqRef.current) return;
       setServerModels([]);
       setModelsHint("Could not query server models.");
     } finally {
-      setModelsLoading(false);
+      if (seq === syncSeqRef.current) {
+        setModelsLoading(false);
+      }
     }
-  }, [
-    isOpen,
-    capabilities.mode,
-    configData.credentialMode,
-    configData.provider,
-    configData.baseUrl,
-    configData.apiKey,
-    onFetchModels,
-  ]);
+  }, [capabilities.mode]);
 
+  const syncTaskModels = useCallback(
+    async (role: EditableTaskRole) => {
+      const cur = latestConfigRef.current;
+      if (capabilities.mode === "cloud" && cur.credentialMode === "free_tier") return;
+      const ovr = cur.taskModels?.[role] || createEmptyTaskModelOverride();
+      const effProv = ovr.provider.trim() || cur.provider;
+      const effUrl = ovr.baseUrl.trim() || cur.baseUrl;
+      const effKey = ovr.apiKey.trim() || cur.apiKey;
+      setTaskModelsLoading((prev) => ({ ...prev, [role]: true }));
+      setTaskModelsHint((prev) => ({ ...prev, [role]: null }));
+      try {
+        const res = await onFetchModelsRef.current(effProv, effUrl, effKey);
+        if (res.ok) {
+          setTaskServerModels((prev) => ({ ...prev, [role]: res.models || [] }));
+          setTaskModelsHint((prev) => ({
+            ...prev,
+            [role]: res.models.length === 0 ? "No models returned by this endpoint." : null,
+          }));
+        } else {
+          setTaskServerModels((prev) => ({ ...prev, [role]: [] }));
+          setTaskModelsHint((prev) => ({
+            ...prev,
+            [role]: res.error || "Unable to list models.",
+          }));
+        }
+      } catch {
+        setTaskServerModels((prev) => ({ ...prev, [role]: [] }));
+        setTaskModelsHint((prev) => ({ ...prev, [role]: "Could not query server models." }));
+      } finally {
+        setTaskModelsLoading((prev) => ({ ...prev, [role]: false }));
+      }
+    },
+    [capabilities.mode]
+  );
+
+  // Refresh SSH tunnel status ONCE per modal open & bind Escape cleanly
   useEffect(() => {
     if (!isOpen) {
+      syncSeqRef.current += 1;
       setJevHealth(null);
       setSshError(null);
       setModelsHint(null);
       setModelFilter("");
+      setTaskModelsHint({});
       return;
     }
     if (capabilities.ssh_tunnel_supported) {
-      void onRefreshSsh();
+      void onRefreshSshRef.current();
     }
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") onCloseRef.current();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [isOpen, onClose, capabilities.ssh_tunnel_supported, onRefreshSsh]);
+  }, [isOpen, capabilities.ssh_tunnel_supported]);
 
+  // Auto-sync server model catalog ONLY on open / provider change / credential-mode toggle
+  // (never on apiKey or baseUrl keystrokes, which previously hammered the server on every key)
   useEffect(() => {
     if (!isOpen) return;
     if (capabilities.mode === "cloud" && configData.credentialMode === "free_tier") return;
     const timer = window.setTimeout(() => {
       void syncModels();
-    }, 220);
+    }, 150);
     return () => window.clearTimeout(timer);
-  }, [isOpen, capabilities.mode, configData.credentialMode, configData.provider, configData.baseUrl, syncModels]);
+  }, [isOpen, capabilities.mode, configData.credentialMode, configData.provider, syncModels]);
 
   useEffect(() => {
     if (!sshStatus) return;
@@ -208,6 +336,14 @@ export function ConfigModal({
 
   const isCloud = capabilities.mode === "cloud";
   const isCloudByok = isCloud && configData.credentialMode === "byok";
+  const inferredJevUrl = inferDefaultJevUrl(
+    [
+      configData.baseUrl,
+      configData.taskModels?.analyzer?.baseUrl || "",
+      configData.taskModels?.interviewer?.baseUrl || "",
+    ],
+    isCloud
+  );
   const isLocalOrVpnUrl = !isCloud && PRIVATE_OR_LOCAL_URL_RE.test(configData.baseUrl.trim());
   const isLocalOrVpnJevUrl = !isCloud && PRIVATE_OR_LOCAL_URL_RE.test(configData.jevBaseUrl.trim());
   const urlPattern = isCloud ? /^https:\/\/\S+/i : /^https?:\/\/\S+/i;
@@ -221,10 +357,51 @@ export function ConfigModal({
     !configData.jevApiKey.trim() &&
     !isLocalOrVpnJevUrl &&
     (isCloud || !configData.jevHasKey);
-  const canSave =
-    !saving && !missingCloudLlmKey && !invalidCloudLlmUrl && !missingJevUrl && !missingJevKey;
+  const taskValidationErrors: Partial<Record<EditableTaskRole, string>> = {};
+  const primaryOrigin = urlOriginOf(configData.baseUrl);
+  for (const { role } of TASK_ROLE_META) {
+    const ovr = configData.taskModels?.[role] || createEmptyTaskModelOverride();
+    const tUrl = ovr.baseUrl.trim();
+    const tProv = ovr.provider.trim();
+    const tKey = ovr.apiKey.trim();
+    if (isCloudByok && tUrl && !urlPattern.test(tUrl)) {
+      taskValidationErrors[role] = "Cloud mode requires a valid https:// URL for custom endpoints.";
+      continue;
+    }
+    if (isCloudByok && tUrl) {
+      const taskOrigin = urlOriginOf(tUrl);
+      if ((!primaryOrigin || taskOrigin !== primaryOrigin) && !tKey && tProv !== "ollama") {
+        taskValidationErrors[role] = "Provide a task API key when targeting a different host.";
+        continue;
+      }
+    }
+    if (isCloudByok && tProv && tProv !== configData.provider && !tKey && tProv !== "ollama") {
+      taskValidationErrors[role] = "Provide a task API key when switching to a different provider.";
+    }
+  }
+  const hasTaskValidationError = Object.keys(taskValidationErrors).length > 0;
+  const activeTaskOverrideCount = TASK_ROLE_META.filter(({ role }) => {
+    const ovr = configData.taskModels?.[role];
+    return Boolean(
+      ovr && (ovr.model.trim() || ovr.baseUrl.trim() || ovr.provider.trim() || ovr.apiKey.trim() || ovr.hasKey)
+    );
+  }).length;
 
-  const hasStoredTabKey = isCloud && Boolean(configData.apiKey.trim() || configData.jevApiKey.trim());
+  const canSave =
+    !saving &&
+    !missingCloudLlmKey &&
+    !invalidCloudLlmUrl &&
+    !hasTaskValidationError &&
+    !missingJevUrl &&
+    !missingJevKey;
+
+  const hasStoredTabKey =
+    isCloud &&
+    Boolean(
+      configData.apiKey.trim() ||
+        configData.jevApiKey.trim() ||
+        TASK_ROLE_META.some(({ role }) => configData.taskModels?.[role]?.apiKey.trim())
+    );
   const showNonThinkingControl = !isCloud || configData.credentialMode === "byok";
 
   const activeProviderKey = configData.provider || "openai";
@@ -258,9 +435,15 @@ export function ConfigModal({
   const handleToggleJev = () => {
     const nextEnabled = !configData.jevEnabled;
     setJevHealth(null);
+    const curJev = configData.jevBaseUrl.trim();
+    const shouldAutoFillJev =
+      nextEnabled &&
+      (!curJev ||
+        /^https?:\/\/(?:ryan-a1|(?:127\.0\.0\.1|localhost):8010)\b/i.test(curJev));
     onChange({
       ...configData,
       jevEnabled: nextEnabled,
+      jevBaseUrl: shouldAutoFillJev && inferredJevUrl ? inferredJevUrl : configData.jevBaseUrl,
       jevMode: nextEnabled
         ? configData.jevMode === "shadow"
           ? "shadow"
@@ -304,7 +487,7 @@ export function ConfigModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="config-modal-title"
-      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex justify-end animate-dojo-fade-in"
+      className="fixed inset-0 z-50 bg-black/75 flex justify-end animate-dojo-fade-in"
       onClick={onClose}
     >
       <div
@@ -707,6 +890,293 @@ export function ConfigModal({
               </div>
             </div>
 
+            {/* Collapsible Per-Task Model Routing */}
+            <div className="p-3.5 rounded-xl bg-obsidian/70 border border-white/[0.08] space-y-3">
+              <button
+                type="button"
+                onClick={() => setTaskModelsExpanded((prev) => !prev)}
+                className="w-full flex items-center justify-between gap-2 text-left"
+              >
+                <div className="flex items-center gap-1.5 min-w-0">
+                  {taskModelsExpanded ? (
+                    <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  ) : (
+                    <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  )}
+                  <Sparkles className="w-3.5 h-3.5 text-katana shrink-0" />
+                  <span className="font-medium text-slate-200 truncate">
+                    Advanced: Per-Task Models
+                  </span>
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-mono border shrink-0 ${
+                    activeTaskOverrideCount > 0
+                      ? "bg-katana/15 text-katana border-katana/30"
+                      : "bg-white/[0.04] text-slate-400 border-white/[0.08]"
+                  }`}
+                >
+                  {activeTaskOverrideCount > 0
+                    ? `${activeTaskOverrideCount} custom`
+                    : "Using main model"}
+                </span>
+              </button>
+
+              {taskModelsExpanded && (
+                <div className="space-y-3 pt-1 animate-dojo-fade-up">
+                  <p className="text-[11px] text-slate-400 leading-relaxed">
+                    Optional. Pair a stronger reasoning model for analysis with a faster model for
+                    spoken replies. Leave blank to use your main model above.
+                  </p>
+
+                  {TASK_ROLE_META.map(({ role, title, description, placeholder }) => {
+                    const ovr: TaskModelOverrideState =
+                      configData.taskModels?.[role] || createEmptyTaskModelOverride();
+                    const isCustom = Boolean(
+                      ovr.model.trim() ||
+                        ovr.baseUrl.trim() ||
+                        ovr.provider.trim() ||
+                        ovr.apiKey.trim() ||
+                        ovr.hasKey
+                    );
+                    const hasDedicatedEndpoint = Boolean(
+                      ovr.baseUrl.trim() && ovr.baseUrl.trim() !== configData.baseUrl.trim()
+                    ) || Boolean(ovr.provider.trim() && ovr.provider.trim() !== configData.provider);
+                    const endpointOpen =
+                      taskEndpointExpanded[role] ||
+                      Boolean(ovr.provider.trim() || ovr.baseUrl.trim() || ovr.apiKey.trim() || ovr.hasKey);
+
+                    const taskDiscovered = taskServerModels[role];
+                    const effectiveServerModels =
+                      taskDiscovered !== undefined
+                        ? taskDiscovered
+                        : hasDedicatedEndpoint
+                          ? []
+                          : serverModels;
+                    const taskProvKey = ovr.provider.trim() || activeProviderKey;
+                    const taskCustomSaved = customModelsByProvider[taskProvKey] || [];
+                    const quickModelOptions = Array.from(
+                      new Set([
+                        ...taskCustomSaved,
+                        ...effectiveServerModels.map((m) => m.id),
+                      ])
+                    );
+                    const tLoading = Boolean(taskModelsLoading[role]);
+                    const tHint = taskModelsHint[role];
+                    const selectedTaskModel =
+                      quickModelOptions.find(
+                        (mid) => mid.toLowerCase() === ovr.model.trim().toLowerCase()
+                      ) || "";
+
+                    const patchTask = (patch: Partial<TaskModelOverrideState>) => {
+                      onChange({
+                        ...configData,
+                        taskModels: {
+                          ...configData.taskModels,
+                          [role]: { ...ovr, ...patch },
+                        },
+                      });
+                    };
+
+                    return (
+                      <div
+                        key={role}
+                        className="p-3 rounded-xl bg-tatami/70 border border-white/[0.07] space-y-2"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="font-medium text-slate-100 text-xs">{title}</div>
+                            <p className="text-[11px] text-slate-400 mt-0.5 leading-snug">
+                              {description}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              disabled={tLoading}
+                              onClick={() => void syncTaskModels(role)}
+                              title="Fetch available models for this task endpoint"
+                              className="text-[10px] text-katana hover:text-sky-300 disabled:text-slate-500 flex items-center gap-1 transition-colors"
+                            >
+                              <RefreshCw className={`w-3 h-3 ${tLoading ? "animate-spin" : ""}`} />
+                              <span>{tLoading ? "Syncing..." : "Sync"}</span>
+                            </button>
+                            {isCustom && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  patchTask({
+                                    provider: "",
+                                    model: "",
+                                    baseUrl: "",
+                                    apiKey: "",
+                                    hasKey: false,
+                                    maskedKey: "",
+                                    clearApiKey: true,
+                                  })
+                                }
+                                className="text-[10px] font-mono text-slate-400 hover:text-rose-300 transition-colors"
+                              >
+                                Reset
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <input
+                            type="text"
+                            value={ovr.model}
+                            onChange={(e) => patchTask({ model: e.target.value })}
+                            placeholder={placeholder}
+                            className="w-full bg-obsidian border border-white/[0.1] focus:border-katana/60 rounded-lg px-2.5 py-2 text-[11px] text-slate-100 placeholder-slate-500 font-mono focus:outline-none transition-colors"
+                          />
+
+                          {quickModelOptions.length > 0 && quickModelOptions.length <= 12 ? (
+                            <div className="flex flex-wrap gap-1.5">
+                              {quickModelOptions.map((mid) => {
+                                const active =
+                                  ovr.model.trim().toLowerCase() === mid.toLowerCase();
+                                return (
+                                  <button
+                                    key={mid}
+                                    type="button"
+                                    onClick={() => patchTask({ model: active ? "" : mid })}
+                                    className={`px-2 py-1 rounded-md border text-[10px] font-mono transition-colors ${
+                                      active
+                                        ? "bg-torii/15 border-torii/45 text-white"
+                                        : "bg-obsidian/80 border-white/[0.08] text-slate-300 hover:border-white/[0.2]"
+                                    }`}
+                                  >
+                                    {mid}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          ) : quickModelOptions.length > 12 ? (
+                            <div className="relative">
+                              <select
+                                value={selectedTaskModel}
+                                onChange={(e) => patchTask({ model: e.target.value })}
+                                aria-label={`Pick ${title} model from server or saved list`}
+                                className="w-full appearance-none bg-obsidian/70 border border-white/[0.08] focus:border-katana/50 rounded-lg pl-2.5 pr-8 py-1.5 text-[11px] text-slate-200 font-mono focus:outline-none"
+                              >
+                                <option value="">
+                                  Same as main model ({quickModelOptions.length} available)...
+                                </option>
+                                {quickModelOptions.slice(0, 120).map((mid) => (
+                                  <option key={mid} value={mid}>
+                                    {mid}
+                                  </option>
+                                ))}
+                              </select>
+                              <ChevronDown className="w-3 h-3 text-slate-400 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
+                            </div>
+                          ) : null}
+
+                          {!tLoading && tHint && (
+                            <p className="text-[10px] text-slate-500">{tHint}</p>
+                          )}
+                        </div>
+
+                        <div className="flex items-center justify-between pt-0.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setTaskEndpointExpanded((prev) => ({
+                                ...prev,
+                                [role]: !prev[role],
+                              }))
+                            }
+                            className="text-[11px] text-katana hover:text-sky-300 transition-colors"
+                          >
+                            {endpointOpen
+                              ? "Hide custom server / key"
+                              : "Use a different server or API key?"}
+                          </button>
+                        </div>
+
+                        {endpointOpen && (
+                          <div className="grid grid-cols-1 gap-2 pt-1.5 border-t border-white/[0.06]">
+                            <div className="grid grid-cols-2 gap-2">
+                              <div>
+                                <label className="block text-[10px] text-slate-400 mb-1">
+                                  Provider (Optional)
+                                </label>
+                                <div className="relative">
+                                  <select
+                                    value={ovr.provider}
+                                    onChange={(e) => {
+                                      const prov = e.target.value;
+                                      const defUrl = prov ? providerDefaults[prov]?.base_url || "" : "";
+                                      patchTask({
+                                        provider: prov,
+                                        baseUrl: prov ? ovr.baseUrl || defUrl : ovr.baseUrl,
+                                      });
+                                    }}
+                                    className="w-full appearance-none bg-obsidian border border-white/[0.1] focus:border-katana/60 rounded-lg pl-2.5 pr-7 py-1.5 text-[11px] text-slate-100 focus:outline-none"
+                                  >
+                                    <option value="">Same as main</option>
+                                    <option value="openrouter">OpenRouter</option>
+                                    <option value="openai">OpenAI / Compatible</option>
+                                    <option value="anthropic">Anthropic</option>
+                                    <option value="gemini">Google Gemini</option>
+                                    <option value="groq">Groq</option>
+                                    {capabilities.ollama_supported && (
+                                      <option value="ollama">Ollama (Local)</option>
+                                    )}
+                                  </select>
+                                  <ChevronDown className="w-3 h-3 text-slate-400 pointer-events-none absolute right-2 top-1/2 -translate-y-1/2" />
+                                </div>
+                              </div>
+
+                              <div>
+                                <label className="block text-[10px] text-slate-400 mb-1">
+                                  API Key (Optional)
+                                </label>
+                                <input
+                                  type="password"
+                                  value={ovr.apiKey}
+                                  onChange={(e) =>
+                                    patchTask({ apiKey: e.target.value, clearApiKey: false })
+                                  }
+                                  placeholder={
+                                    !isCloud && ovr.maskedKey
+                                      ? `Saved: ${ovr.maskedKey}`
+                                      : "Same as main key"
+                                  }
+                                  className="w-full bg-obsidian border border-white/[0.1] focus:border-katana/60 rounded-lg px-2.5 py-1.5 text-[11px] text-slate-100 placeholder-slate-500 font-mono focus:outline-none"
+                                />
+                              </div>
+                            </div>
+
+                            <div>
+                              <label className="block text-[10px] text-slate-400 mb-1">
+                                Base URL (Optional)
+                              </label>
+                              <input
+                                type="text"
+                                value={ovr.baseUrl}
+                                onChange={(e) => patchTask({ baseUrl: e.target.value })}
+                                placeholder="Same as main Base URL"
+                                className="w-full bg-obsidian border border-white/[0.1] focus:border-katana/60 rounded-lg px-2.5 py-1.5 text-[11px] text-slate-100 placeholder-slate-500 font-mono focus:outline-none"
+                              />
+                            </div>
+                          </div>
+                        )}
+
+                        {taskValidationErrors[role] && (
+                          <p className="text-[11px] text-rose-300/90 flex items-center gap-1.5">
+                            <AlertCircle className="w-3 h-3 shrink-0" />
+                            <span>{taskValidationErrors[role]}</span>
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
             {isCloudByok && (
               <div className="px-3 py-2 rounded-xl bg-white/[0.03] border border-white/[0.07] text-[11px] text-slate-400 flex items-start gap-2">
                 <Lock className="w-3.5 h-3.5 text-bamboo shrink-0 mt-0.5" />
@@ -1025,7 +1495,7 @@ export function ConfigModal({
                     setJevHealth(null);
                     onChange({ ...configData, jevBaseUrl: e.target.value });
                   }}
-                  placeholder={isCloud ? "https://openjev.yourdomain.com" : "http://127.0.0.1:8010"}
+                  placeholder={isCloud ? "https://openjev.yourdomain.com" : inferredJevUrl}
                   className={`w-full bg-tatami border rounded-xl px-3 py-2 text-slate-100 placeholder-slate-500 font-mono focus:outline-none transition-colors ${
                     missingJevUrl
                       ? "border-kumite/60 focus:border-kumite"

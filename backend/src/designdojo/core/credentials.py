@@ -2,14 +2,36 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from urllib.parse import urlparse
 
-from designdojo.config import PROVIDER_DEFAULTS, Settings, settings
+from designdojo.config import (
+    CANONICAL_TASK_ROLES,
+    PROVIDER_DEFAULTS,
+    Settings,
+    settings,
+)
 from designdojo.core.url_guard import validate_outbound_url
 from fastapi import HTTPException, Request
+
+_TASK_HEADER_PREFIXES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("analyzer", ("analyzer",)),
+    ("interviewer", ("interviewer", "renderer")),
+    ("vision", ("vision",)),
+)
+
+
+@dataclass(frozen=True, slots=True)
+class TaskCredentials:
+    """Stateless per-request model/endpoint override for one pipeline task role."""
+
+    provider: str | None = None
+    model: str | None = None
+    base_url: str | None = None
+    api_key: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,6 +44,7 @@ class RequestCredentials:
     llm_base_url: str | None = None
     llm_api_key: str | None = None
     llm_disable_thinking: bool | None = None
+    task_overrides: dict[str, TaskCredentials] = field(default_factory=dict)
     jev_override: bool = False
     jev_enabled: bool = False
     jev_mode: str = "off"
@@ -34,6 +57,7 @@ class RequestCredentials:
             f"RequestCredentials(use_byok={self.use_byok}, "
             f"llm_provider={self.llm_provider!r}, "
             f"has_llm_key={bool(self.llm_api_key)}, "
+            f"task_roles={tuple(self.task_overrides.keys())!r}, "
             f"jev_override={self.jev_override}, "
             f"jev_enabled={self.jev_enabled}, "
             f"jev_mode={self.jev_mode!r}, "
@@ -75,6 +99,19 @@ def _parse_optional_bool(raw: str | None) -> bool | None:
     return None
 
 
+def _first_header(headers: Mapping[str, str], aliases: tuple[str, ...], suffix: str) -> str:
+    for prefix in aliases:
+        val = (headers.get(f"x-{prefix}-{suffix}") or "").strip()
+        if val:
+            return val
+    return ""
+
+
+def _origin_of(url: str | None) -> str:
+    parsed = urlparse((url or "").strip())
+    return f"{parsed.scheme.lower()}://{parsed.netloc.lower()}" if parsed.netloc else ""
+
+
 def extract_request_credentials(
     request: Request,
     cfg_settings: Settings | None = None,
@@ -82,8 +119,9 @@ def extract_request_credentials(
     """Extracts and validates optional stateless BYOK headers against deployment rules.
 
     Headers (all optional):
-      - X-LLM-Provider, X-LLM-Model, X-LLM-Base-URL, X-LLM-API-Key
-      - X-Jev-Enabled, X-Jev-Mode, X-Jev-Strategy, X-Jev-Base-URL, X-Jev-API-Key
+      - Primary: X-LLM-Provider, X-LLM-Model, X-LLM-Base-URL, X-LLM-API-Key
+      - Per-task: X-Analyzer-*, X-Interviewer-* (alias: X-Renderer-*), X-Vision-*
+      - Verifier: X-Jev-Enabled, X-Jev-Mode, X-Jev-Strategy, X-Jev-Base-URL, X-Jev-API-Key
     """
     eff_settings = cfg_settings or settings
     headers = request.headers
@@ -93,6 +131,15 @@ def extract_request_credentials(
     llm_api_key = (headers.get("x-llm-api-key") or "").strip() or None
     llm_disable_thinking = _parse_optional_bool(headers.get("x-llm-disable-thinking"))
 
+    raw_tasks: dict[str, tuple[str, str | None, str, str | None]] = {}
+    for canonical, aliases in _TASK_HEADER_PREFIXES:
+        t_prov = _first_header(headers, aliases, "provider").lower()
+        t_model = _first_header(headers, aliases, "model") or None
+        t_url = _first_header(headers, aliases, "base-url")
+        t_key = _first_header(headers, aliases, "api-key") or None
+        if t_prov or t_model or t_url or t_key:
+            raw_tasks[canonical] = (t_prov, t_model, t_url, t_key)
+
     jev_enabled_opt = _parse_optional_bool(headers.get("x-jev-enabled"))
     jev_mode_raw = (headers.get("x-jev-mode") or "").strip().lower()
     jev_strategy_raw = (headers.get("x-jev-strategy") or "").strip().lower()
@@ -100,6 +147,7 @@ def extract_request_credentials(
     jev_api_key = (headers.get("x-jev-api-key") or "").strip() or None
 
     has_any_llm_header = bool(llm_provider_raw or llm_model or llm_base_url_raw or llm_api_key)
+    has_any_task_header = bool(raw_tasks)
     has_any_jev_header = bool(
         jev_enabled_opt is not None
         or jev_mode_raw
@@ -107,12 +155,17 @@ def extract_request_credentials(
         or jev_base_url_raw
         or jev_api_key
     )
-    if not has_any_llm_header and not has_any_jev_header and llm_disable_thinking is None:
+    if (
+        not has_any_llm_header
+        and not has_any_task_header
+        and not has_any_jev_header
+        and llm_disable_thinking is None
+    ):
         return None
 
     mode = eff_settings.deployment_mode
 
-    # Validate LLM pass-through headers
+    # Validate primary LLM pass-through headers
     use_byok = False
     llm_provider: str | None = None
     llm_base_url: str | None = None
@@ -165,6 +218,81 @@ def extract_request_credentials(
                 ),
             )
 
+    # Validate optional per-task model/endpoint overrides uniformly
+    task_overrides: dict[str, TaskCredentials] = {}
+    if raw_tasks:
+        primary_origin = _origin_of(llm_base_url)
+        for role in CANONICAL_TASK_ROLES:
+            entry = raw_tasks.get(role)
+            if entry is None:
+                continue
+            t_prov_raw, t_model, t_url_raw, t_key = entry
+            header_label = role.capitalize()
+
+            if t_prov_raw and t_prov_raw not in PROVIDER_DEFAULTS:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Unsupported X-{header_label}-Provider '{t_prov_raw}'.",
+                )
+            t_prov = t_prov_raw or None
+
+            if mode == "cloud" and t_prov == "ollama":
+                raise HTTPException(
+                    status_code=422,
+                    detail=(
+                        "Local Ollama models cannot be reached from cloud mode. "
+                        "Run `uvx designdojo serve` locally to use Ollama."
+                    ),
+                )
+
+            if not use_byok and (t_url_raw or t_prov or t_model):
+                raise HTTPException(
+                    status_code=422,
+                    detail=(
+                        f"X-LLM-API-Key is required when overriding {header_label} "
+                        "provider or model via headers."
+                    ),
+                )
+
+            t_url: str | None = None
+            if t_url_raw:
+                t_url = validate_outbound_url(
+                    t_url_raw,
+                    deployment_mode=mode,
+                    kind="llm",
+                    provider=t_prov or llm_provider,
+                )
+                url_differs = not primary_origin or _origin_of(t_url) != primary_origin
+                if (
+                    not t_key
+                    and (not use_byok or (mode == "cloud" and url_differs))
+                    and t_prov != "ollama"
+                ):
+                    raise HTTPException(
+                        status_code=422,
+                        detail=(
+                            f"Custom X-{header_label}-Base-URL requires X-{header_label}-API-Key "
+                            "when targeting a different host."
+                        ),
+                    )
+
+            if t_prov and t_prov != llm_provider and not t_key and t_prov != "ollama":
+                if mode == "cloud":
+                    raise HTTPException(
+                        status_code=422,
+                        detail=(
+                            f"X-{header_label}-API-Key is required when switching "
+                            f"{header_label} to a different provider."
+                        ),
+                    )
+
+            task_overrides[role] = TaskCredentials(
+                provider=t_prov,
+                model=t_model,
+                base_url=t_url,
+                api_key=t_key,
+            )
+
     # Validate OpenJev pass-through headers
     jev_override = False
     jev_enabled = False
@@ -209,6 +337,7 @@ def extract_request_credentials(
         llm_base_url=llm_base_url,
         llm_api_key=llm_api_key,
         llm_disable_thinking=llm_disable_thinking,
+        task_overrides=task_overrides,
         jev_override=jev_override,
         jev_enabled=jev_enabled,
         jev_mode=jev_mode,

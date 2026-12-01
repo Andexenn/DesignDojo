@@ -1,9 +1,58 @@
 "use client";
 
-import type { DeploymentCapabilities, ProviderConfigState } from "@/lib/types";
+import type {
+  DeploymentCapabilities,
+  ProviderConfigState,
+  TaskModelOverrideState,
+  TaskModelRole,
+} from "@/lib/types";
 
 const BYOK_STORAGE_KEY = "designdojo_byok_session_v1";
 const PKCE_VERIFIER_KEY = "designdojo_openrouter_pkce_verifier";
+
+export const TASK_MODEL_ROLES: readonly TaskModelRole[] = ["analyzer", "interviewer", "vision"];
+
+export function createEmptyTaskModelOverride(): TaskModelOverrideState {
+  return {
+    provider: "",
+    model: "",
+    baseUrl: "",
+    apiKey: "",
+    hasKey: false,
+    maskedKey: "",
+    clearApiKey: false,
+  };
+}
+
+export function createEmptyTaskModels(): Record<TaskModelRole, TaskModelOverrideState> {
+  return {
+    analyzer: createEmptyTaskModelOverride(),
+    interviewer: createEmptyTaskModelOverride(),
+    vision: createEmptyTaskModelOverride(),
+  };
+}
+
+function normalizeTaskModels(raw: unknown): Record<TaskModelRole, TaskModelOverrideState> {
+  const out = createEmptyTaskModels();
+  if (!raw || typeof raw !== "object") return out;
+  const rec = raw as Record<string, unknown>;
+  for (const role of TASK_MODEL_ROLES) {
+    const item = rec[role];
+    if (!item || typeof item !== "object") continue;
+    const t = item as Partial<TaskModelOverrideState>;
+    const apiKey = typeof t.apiKey === "string" ? t.apiKey : "";
+    out[role] = {
+      provider: typeof t.provider === "string" ? t.provider : "",
+      model: typeof t.model === "string" ? t.model : "",
+      baseUrl: typeof t.baseUrl === "string" ? t.baseUrl : "",
+      apiKey,
+      hasKey: Boolean(apiKey),
+      maskedKey: "",
+      clearApiKey: false,
+    };
+  }
+  return out;
+}
 
 export interface StoredByokSession {
   credentialMode: "free_tier" | "byok";
@@ -12,6 +61,7 @@ export interface StoredByokSession {
   baseUrl: string;
   apiKey: string;
   llmDisableThinking: boolean;
+  taskModels: Record<TaskModelRole, TaskModelOverrideState>;
   jevEnabled: boolean;
   jevMode: "off" | "active" | "shadow";
   jevStrategy: "selective" | "always";
@@ -43,6 +93,7 @@ export function loadByokSession(): StoredByokSession | null {
       apiKey: typeof parsed.apiKey === "string" ? parsed.apiKey : "",
       llmDisableThinking:
         typeof parsed.llmDisableThinking === "boolean" ? parsed.llmDisableThinking : true,
+      taskModels: normalizeTaskModels(parsed.taskModels),
       jevEnabled: Boolean(parsed.jevEnabled),
       jevMode:
         parsed.jevMode === "active" || parsed.jevMode === "shadow" ? parsed.jevMode : "off",
@@ -65,6 +116,7 @@ export function saveByokSession(config: ProviderConfigState): void {
     baseUrl: config.baseUrl,
     apiKey: config.apiKey,
     llmDisableThinking: config.llmDisableThinking,
+    taskModels: normalizeTaskModels(config.taskModels),
     jevEnabled: config.jevEnabled,
     jevMode: config.jevEnabled ? (config.jevMode === "shadow" ? "shadow" : "active") : "off",
     jevStrategy: config.jevStrategy,
@@ -111,6 +163,21 @@ export function buildRequestAuthHeaders(
     }
     if (config.baseUrl.trim()) {
       headers["X-LLM-Base-URL"] = config.baseUrl.trim();
+    }
+
+    const headerPrefixByRole: Record<TaskModelRole, string> = {
+      analyzer: "X-Analyzer",
+      interviewer: "X-Interviewer",
+      vision: "X-Vision",
+    };
+    for (const role of TASK_MODEL_ROLES) {
+      const ovr = config.taskModels?.[role];
+      if (!ovr) continue;
+      const prefix = headerPrefixByRole[role];
+      if (ovr.provider.trim()) headers[`${prefix}-Provider`] = ovr.provider.trim();
+      if (ovr.model.trim()) headers[`${prefix}-Model`] = ovr.model.trim();
+      if (ovr.baseUrl.trim()) headers[`${prefix}-Base-URL`] = ovr.baseUrl.trim();
+      if (ovr.apiKey.trim()) headers[`${prefix}-API-Key`] = ovr.apiKey.trim();
     }
   }
   headers["X-LLM-Disable-Thinking"] = config.llmDisableThinking ? "true" : "false";

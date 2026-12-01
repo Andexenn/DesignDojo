@@ -199,8 +199,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Benchmark Generative Slot-3 vs. OpenJev.")
     parser.add_argument(
         "--jev-url",
-        default=settings.jev_base_url,
-        help=f"OpenJev base URL (default: {settings.jev_base_url})",
+        default=settings.resolved_jev_base_url,
+        help=f"OpenJev base URL (default: {settings.resolved_jev_base_url})",
     )
     parser.add_argument("--output", default=None, help="Optional output JSON path")
     args = parser.parse_args()

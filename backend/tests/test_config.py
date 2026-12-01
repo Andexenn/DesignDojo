@@ -13,7 +13,7 @@ from designdojo.loaders.problem_loader import get_problems_dir
 from designdojo.models.state import InterviewState
 from designdojo.observability.models import Trace
 from designdojo.observability.store import LocalTraceStore
-from designdojo.schemas.config import ConfigUpdateRequest
+from designdojo.schemas.config import ConfigUpdateRequest, TaskModelUpdate
 from designdojo.services.config_service import ConfigService
 
 
@@ -189,3 +189,105 @@ def test_storage_retention_uses_centralized_settings(
     deleted_traces = store.prune_old_traces()
     assert deleted_traces == 2
     assert len(store.list_traces()) == 2
+
+
+def test_task_model_routing_defaults_overrides_and_key_isolation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Per-task overrides resolve cleanly, accept renderer alias, and never leak keys."""
+    from designdojo.llm.client import get_llm_client
+
+    monkeypatch.setattr(config_mod.settings, "llm_provider", "openai")
+    monkeypatch.setattr(config_mod.settings, "openai_api_key", "sk-primary-secret-12345678")
+    monkeypatch.setattr(config_mod.settings, "openai_base_url", "https://api.openai.com/v1")
+    monkeypatch.setattr(config_mod.settings, "openai_model", "gpt-4o-mini")
+    monkeypatch.setattr(config_mod.settings, "analyzer_model", "qwen3.5:4B")
+    monkeypatch.setattr(config_mod.settings, "interviewer_model", "qwen3-1.7b")
+    monkeypatch.setattr(
+        config_mod.settings, "analyzer_base_url", "http://192.168.20.166:8080/v1"
+    )
+    monkeypatch.setattr(config_mod.settings, "analyzer_api_key", "")
+    monkeypatch.setattr(config_mod.settings, "interviewer_base_url", "")
+    monkeypatch.setattr(config_mod.settings, "interviewer_api_key", "")
+    monkeypatch.setattr(config_mod.settings, "analyzer_provider", "")
+    monkeypatch.setattr(config_mod.settings, "interviewer_provider", "")
+
+    # Analyzer hits custom local/VPN URL without leaking primary OpenAI key
+    analyzer_client = get_llm_client(task="analyzer")
+    assert analyzer_client.model == "qwen3.5:4B"
+    assert analyzer_client.base_url == "http://192.168.20.166:8080/v1"
+    assert analyzer_client.api_key == "local"
+
+    # Interviewer (and `renderer` alias) inherits primary endpoint & key while using fast model
+    interviewer_client = get_llm_client(task="interviewer")
+    renderer_alias_client = get_llm_client(task="renderer")
+    assert interviewer_client.model == "qwen3-1.7b"
+    assert renderer_alias_client.model == "qwen3-1.7b"
+    assert interviewer_client.base_url == "https://api.openai.com/v1"
+    assert interviewer_client.api_key == "sk-primary-secret-12345678"
+
+    # Settings accepts legacy RENDERER_MODEL env alias seamlessly
+    monkeypatch.setenv("RENDERER_MODEL", "granite-4.2-3b")
+    env_settings = Settings(_env_file=None)
+    assert env_settings.interviewer_model == "granite-4.2-3b"
+
+    # ConfigService persists and masks task_models cleanly
+    cfg_file = tmp_path / "task_cfg.json"
+    svc = ConfigService(
+        settings=Settings(_env_file=None, llm_provider="openai"), config_path=cfg_file
+    )
+    res = svc.update_config(
+        ConfigUpdateRequest(
+            task_models={
+                "analyzer": TaskModelUpdate(
+                    model="gemma-4-26b",
+                    base_url="https://openrouter.ai/api/v1",
+                    api_key="sk-or-task-99998888",
+                ),
+                "interviewer": TaskModelUpdate(model="qwen3-1.7b"),
+            }
+        )
+    )
+    assert res.task_models["analyzer"].model == "gemma-4-26b"
+    assert res.task_models["analyzer"].has_key is True
+    assert res.task_models["analyzer"].masked_key == "sk-or-ta...8888"
+    assert res.task_models["interviewer"].model == "qwen3-1.7b"
+
+
+def test_resolved_jev_base_url_follows_llm_host_without_ryan_a1(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Default OpenJev URL co-locates at :8081 on the active LLM host (never ryan-a1)."""
+    monkeypatch.setattr(config_mod, "USER_CONFIG_PATH", tmp_path / "missing.json")
+    monkeypatch.delenv("JEV_BASE_URL", raising=False)
+    monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
+
+    # 1. Self-hosted OpenAI-compatible server -> same host on :8081
+    s_vpn = Settings(
+        _env_file=None,
+        llm_provider="openai",
+        openai_base_url="http://192.168.20.166:8080/v1",
+    )
+    assert s_vpn.resolved_jev_base_url == "http://192.168.20.166:8081"
+    assert "ryan-a1" not in s_vpn.resolved_jev_base_url
+
+    # 2. SaaS primary + self-hosted Analyzer server -> follows Analyzer host on :8081
+    s_task = Settings(
+        _env_file=None,
+        llm_provider="openrouter",
+        analyzer_base_url="http://10.8.0.5:8080/v1",
+    )
+    assert s_task.resolved_jev_base_url == "http://10.8.0.5:8081"
+
+    # 3. Pure SaaS / mock fallback -> local loopback :8081 (not ryan-a1 / :8010)
+    s_saas = Settings(_env_file=None, llm_provider="openrouter")
+    assert s_saas.resolved_jev_base_url == "http://127.0.0.1:8081"
+
+    # 4. Explicit JEV_BASE_URL still wins when intentionally configured
+    s_explicit = Settings(
+        _env_file=None,
+        llm_provider="openai",
+        openai_base_url="http://192.168.20.166:8080/v1",
+        jev_base_url="https://openjev.internal:9000/",
+    )
+    assert s_explicit.resolved_jev_base_url == "https://openjev.internal:9000"
