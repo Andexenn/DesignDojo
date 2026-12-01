@@ -24,6 +24,23 @@ export interface OutputGuardSummary {
   retries_used: number;
 }
 
+export interface TurnMetricsSummary {
+  duration_ms: number;
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+  context_tokens: number;
+  tokens_per_sec: number;
+  session_tokens_used: number;
+  max_session_tokens: number;
+  context_messages: number;
+  total_messages: number;
+  compaction_count: number;
+  model?: string;
+  jev_invoked?: boolean;
+  jev_latency_ms?: number;
+}
+
 export interface ChatMessageItem {
   id: string;
   sender: MessageSender;
@@ -31,6 +48,7 @@ export interface ChatMessageItem {
   timestamp: string;
   stage?: StageKey;
   outputGuard?: OutputGuardSummary;
+  turnMetrics?: TurnMetricsSummary;
 }
 
 export interface RequirementsSnapshot {
@@ -105,6 +123,13 @@ export interface InterviewStatePayload {
   session_belt_floor?: string;
   session_belt_ceiling?: string | null;
   exitCriteria?: Record<string, boolean>;
+  sessionTokensUsed?: number;
+  budgetDegraded?: boolean;
+  memory?: {
+    summary?: string;
+    compacted_up_to_index?: number;
+    compaction_count?: number;
+  };
 }
 
 export interface TraceSummary {

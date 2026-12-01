@@ -242,3 +242,24 @@ def test_compiled_langgraph_workflow_turn():
     # Tool execution records MUST be present in state
     assert len(final_state.toolCalls) >= 1
     assert any(tc.tool == "stage_gate_status" for tc in final_state.toolCalls)
+
+
+def test_process_turn_exposes_turn_metrics():
+    """Verifies process_turn attaches tok/s and context telemetry into state.route.turn_metrics."""
+    from designdojo.graph.builder import process_turn
+
+    state = InterviewState(problem="url-shortener", stage="CLARIFYING", turnCount=1)
+    speaker, reply, updated = process_turn(
+        state=state,
+        user_message="What is our expected monthly write volume?",
+        session_id="metrics-test",
+    )
+    assert speaker == "analyst"
+    assert isinstance(reply, str) and reply
+    tm = (updated.route or {}).get("turn_metrics")
+    assert isinstance(tm, dict)
+    assert tm["duration_ms"] >= 0.0
+    assert tm["tokens_per_sec"] >= 0.0
+    assert tm["max_session_tokens"] >= 1000
+    assert tm["context_messages"] >= 1
+    assert tm["total_messages"] >= 1

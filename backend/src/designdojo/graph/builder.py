@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from typing import Any
 
 from designdojo.config import settings
@@ -30,6 +31,7 @@ def process_turn(
     (CoverageTracker, EvidenceRecorder) while recording local traces.
     """
     user_message = sanitize_str(user_message)
+    turn_t0 = time.perf_counter()
     input_truncated = False
     max_msg_chars = max(200, int(settings.max_user_message_chars))
     if len(user_message) > max_msg_chars:
@@ -194,9 +196,41 @@ def process_turn(
             )
             + translation_usage["total_tokens"]
         )
+        max_session_tokens = max(1000, int(settings.max_session_tokens))
         final_state.sessionTokensUsed += turn_total_tokens
-        if final_state.sessionTokensUsed >= max(1000, int(settings.max_session_tokens)):
+        if final_state.sessionTokensUsed >= max_session_tokens:
             final_state.budgetDegraded = True
+
+        turn_duration_ms = round((time.perf_counter() - turn_t0) * 1000.0, 1)
+        tokens_per_sec = (
+            round(completion_tokens / (turn_duration_ms / 1000.0), 1)
+            if completion_tokens > 0 and turn_duration_ms > 0
+            else 0.0
+        )
+        context_tokens = int(usage.get("prompt_tokens", 0)) or int(
+            analysis_usage.get("prompt_tokens", 0)
+        )
+        final_state.route = {
+            **(final_state.route or {}),
+            "turn_metrics": {
+                "duration_ms": turn_duration_ms,
+                "prompt_tokens": prompt_tokens,
+                "completion_tokens": completion_tokens,
+                "total_tokens": turn_total_tokens,
+                "context_tokens": context_tokens,
+                "tokens_per_sec": tokens_per_sec,
+                "session_tokens_used": final_state.sessionTokensUsed,
+                "max_session_tokens": max_session_tokens,
+                "context_messages": max(
+                    0, len(final_state.messages) - int(final_state.memory.compacted_up_to_index)
+                ),
+                "total_messages": len(final_state.messages),
+                "compaction_count": int(final_state.memory.compaction_count),
+                "model": str(meta.get("model") or ""),
+                "jev_invoked": bool(jev_meta.get("invoked", False)),
+                "jev_latency_ms": float(jev_meta.get("latency_ms", 0.0) or 0.0),
+            },
+        }
 
         trace.set_summary(
             active_speaker=speaker,

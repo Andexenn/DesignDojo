@@ -8,11 +8,14 @@ import {
   Award,
   BarChart3,
   Check,
+  Cpu,
+  Gauge,
   PanelRight,
   RotateCcw,
   Settings,
   ShieldAlert,
   ShieldCheck,
+  Zap,
 } from "lucide-react";
 import { BenchmarkModal } from "@/components/BenchmarkModal";
 import { ChatComposer } from "@/components/ChatComposer";
@@ -21,6 +24,7 @@ import { DojoLobby } from "@/components/DojoLobby";
 import { MessageText } from "@/components/MessageText";
 import { ScorecardModal } from "@/components/ScorecardModal";
 import { TraceDrawer } from "@/components/TraceDrawer";
+import { WaitingAnswerCard } from "@/components/WaitingAnswerCard";
 import { WorkspaceDrawer } from "@/components/WorkspaceDrawer";
 import { DEFAULT_BENCHMARK_REPORT } from "@/lib/benchmark-data";
 import {
@@ -61,8 +65,15 @@ import type {
   TraceStats,
   TraceSummary,
   TurnAction,
+  TurnMetricsSummary,
   WhiteboardGraph,
 } from "@/lib/types";
+
+function formatCompactTokens(tokens: number): string {
+  if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1)}M`;
+  if (tokens >= 1_000) return `${(tokens / 1_000).toFixed(1)}k`;
+  return String(tokens);
+}
 
 const DEFAULT_CAPABILITIES: DeploymentCapabilities = {
   mode: "local",
@@ -104,6 +115,7 @@ export default function DesignDojoApp() {
   const [activeScenario, setActiveScenario] = useState<string | null>(null);
   const [finalScorecard, setFinalScorecard] = useState<ScorecardResult | null>(null);
   const [needsProvisionalConfirm, setNeedsProvisionalConfirm] = useState<boolean>(false);
+  const [latestMetrics, setLatestMetrics] = useState<TurnMetricsSummary | null>(null);
 
   // UI chrome states
   const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -432,6 +444,7 @@ export default function DesignDojoApp() {
     setActiveScenario(null);
     setFinalScorecard(null);
     setNeedsProvisionalConfirm(false);
+    setLatestMetrics(null);
     setHasUnreadNotes(false);
     setIsWorkspaceOpen(false);
     setIsScorecardOpen(false);
@@ -580,12 +593,22 @@ export default function DesignDojoApp() {
           ? (outputGuardRaw as OutputGuardSummary)
           : undefined;
 
+      const turnMetricsRaw = data.state?.route?.turn_metrics;
+      const turnMetrics =
+        turnMetricsRaw && typeof turnMetricsRaw === "object"
+          ? (turnMetricsRaw as TurnMetricsSummary)
+          : undefined;
+      if (turnMetrics) {
+        setLatestMetrics(turnMetrics);
+      }
+
       nextMessages.push({
         id: `agent-${Date.now()}`,
         sender: speaker,
         text: data.response,
         timestamp: formatTimeNow(),
         outputGuard,
+        turnMetrics,
       });
 
       setMessages((prev) => [...prev, ...nextMessages]);
@@ -769,7 +792,6 @@ export default function DesignDojoApp() {
     STAGES.findIndex((s) => s.key === stage)
   );
   const ActiveAgentMeta = AGENTS[activeSpeaker] || AGENTS.analyst;
-  const ActiveAgentIcon = ActiveAgentMeta.icon;
 
   return (
     <>
@@ -1056,7 +1078,7 @@ export default function DesignDojoApp() {
                         </div>
 
                         <div className="flex-1 min-w-0">
-                          <div className="flex items-baseline gap-2 mb-1.5">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mb-1.5">
                             <span className="text-xs font-semibold text-slate-200">
                               {agent.name}
                             </span>
@@ -1069,6 +1091,27 @@ export default function DesignDojoApp() {
                                 <span className="hidden sm:inline">
                                   Guard OK · {guard.word_count}w
                                 </span>
+                              </span>
+                            )}
+                            {m.turnMetrics && (
+                              <span
+                                className="inline-flex items-center gap-1.5 text-[10px] font-mono text-slate-400"
+                                title={`Prompt context: ${m.turnMetrics.context_tokens.toLocaleString()} tok · Generated: ${m.turnMetrics.completion_tokens.toLocaleString()} tok · Total turn: ${(m.turnMetrics.duration_ms / 1000).toFixed(2)}s${m.turnMetrics.model ? ` · ${m.turnMetrics.model}` : ""}`}
+                              >
+                                <Zap className="w-2.5 h-2.5 text-katana/85" />
+                                {m.turnMetrics.tokens_per_sec > 0 && (
+                                  <span className="text-slate-300">
+                                    {m.turnMetrics.tokens_per_sec.toFixed(1)} tok/s
+                                  </span>
+                                )}
+                                <span className="text-slate-500">
+                                  {(m.turnMetrics.duration_ms / 1000).toFixed(1)}s
+                                </span>
+                                {m.turnMetrics.jev_invoked && (
+                                  <span className="px-1.5 py-0.2 rounded bg-bamboo/10 border border-bamboo/25 text-bamboo/90">
+                                    Jev {Math.round(m.turnMetrics.jev_latency_ms || 0)}ms
+                                  </span>
+                                )}
                               </span>
                             )}
                             <span className="text-[10px] font-mono text-slate-600 ml-auto">
@@ -1105,32 +1148,13 @@ export default function DesignDojoApp() {
                     );
                   })}
 
-                  {/* Calm Deliberating Indicator */}
+                  {/* Animated Living Waiting Answer Card */}
                   {isLoading && (
-                    <div className="flex items-center gap-3.5 animate-dojo-fade-up">
-                      <div
-                        className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 ${ActiveAgentMeta.crestClass}`}
-                      >
-                        <ActiveAgentIcon className="w-4 h-4" />
-                      </div>
-                      <div className="flex items-center gap-2.5 text-xs text-slate-400">
-                        <span className="flex items-center gap-1">
-                          <span className="w-1.5 h-1.5 rounded-full bg-slate-400 animate-dojo-dot-1" />
-                          <span className="w-1.5 h-1.5 rounded-full bg-slate-400 animate-dojo-dot-2" />
-                          <span className="w-1.5 h-1.5 rounded-full bg-slate-400 animate-dojo-dot-3" />
-                        </span>
-                        <span>
-                          {elapsedSeconds >= 5 && configData.jevEnabled
-                            ? "Verifying decision gate with OpenJev..."
-                            : `${ActiveAgentMeta.shortName} is thinking`}
-                        </span>
-                        {elapsedSeconds >= 2 && (
-                          <span className="font-mono text-[11px] text-slate-600">
-                            {elapsedSeconds}s
-                          </span>
-                        )}
-                      </div>
-                    </div>
+                    <WaitingAnswerCard
+                      agent={ActiveAgentMeta}
+                      elapsedSeconds={elapsedSeconds}
+                      jevEnabled={configData.jevEnabled}
+                    />
                   )}
 
                   {/* Honest Error State with 1-Click Retry */}
@@ -1181,6 +1205,91 @@ export default function DesignDojoApp() {
                   )}
 
                   <div ref={messagesEndRef} />
+                </div>
+              </div>
+
+              {/* Live Context & Throughput Status Strip */}
+              <div className="px-4 sm:px-6 pt-1 shrink-0">
+                <div className="max-w-3xl mx-auto px-3 py-1.5 rounded-xl bg-white/[0.025] border border-white/[0.06] flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11px] font-mono text-slate-400">
+                  {(() => {
+                    const ctxTokens = latestMetrics?.context_tokens ?? 0;
+                    const used = latestMetrics?.session_tokens_used ?? 0;
+                    const maxBudget = latestMetrics?.max_session_tokens ?? 100_000;
+                    const pct = Math.min(100, Math.round((used / Math.max(1, maxBudget)) * 100));
+                    const barColor =
+                      pct >= 90 ? "bg-kumite" : pct >= 75 ? "bg-amber-400" : "bg-bamboo";
+                    const ctxMsgs = latestMetrics?.context_messages ?? messages.length;
+                    const compactions = latestMetrics?.compaction_count ?? 0;
+
+                    return (
+                      <>
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span
+                            className="inline-flex items-center gap-1.5 text-slate-300"
+                            title="Prompt tokens sent in the latest model context window"
+                          >
+                            <Cpu className="w-3 h-3 text-katana shrink-0" />
+                            <span>
+                              Context:{" "}
+                              <strong className="text-slate-100 font-semibold">
+                                {ctxTokens > 0 ? `${formatCompactTokens(ctxTokens)} tok` : "0 tok"}
+                              </strong>
+                            </span>
+                            <span className="text-slate-500 hidden sm:inline">
+                              ({ctxMsgs} msgs{compactions > 0 ? ` · compacted ×${compactions}` : ""})
+                            </span>
+                          </span>
+
+                          <span className="text-white/[0.12] hidden md:inline">|</span>
+
+                          <span
+                            className="hidden md:inline-flex items-center gap-2"
+                            title={`Session token budget: ${used.toLocaleString()} / ${maxBudget.toLocaleString()} tokens (${pct}%)`}
+                          >
+                            <span className="text-slate-500">
+                              Budget {formatCompactTokens(used)}/{formatCompactTokens(maxBudget)}
+                            </span>
+                            <span className="w-14 h-1.5 rounded-full bg-white/[0.08] overflow-hidden inline-block">
+                              <span
+                                className={`block h-full rounded-full transition-all duration-500 ${barColor}`}
+                                style={{ width: `${Math.max(used > 0 ? 4 : 0, pct)}%` }}
+                              />
+                            </span>
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <Gauge className="w-3 h-3 text-torii/90 shrink-0" />
+                          {isLoading ? (
+                            <span className="text-katana animate-pulse">
+                              Generating · {elapsedSeconds}s
+                            </span>
+                          ) : latestMetrics ? (
+                            <span
+                              title={`Latest turn: ${latestMetrics.completion_tokens.toLocaleString()} completion tok in ${(latestMetrics.duration_ms / 1000).toFixed(2)}s`}
+                            >
+                              {latestMetrics.tokens_per_sec > 0 ? (
+                                <>
+                                  <strong className="text-slate-100 font-semibold">
+                                    {latestMetrics.tokens_per_sec.toFixed(1)} tok/s
+                                  </strong>
+                                  <span className="text-slate-500 ml-1.5">
+                                    · {(latestMetrics.duration_ms / 1000).toFixed(1)}s
+                                  </span>
+                                </>
+                              ) : (
+                                <span className="text-slate-300">
+                                  {(latestMetrics.duration_ms / 1000).toFixed(1)}s turn
+                                </span>
+                              )}
+                            </span>
+                          ) : (
+                            <span className="text-slate-500">Ready</span>
+                          )}
+                        </div>
+                      </>
+                    );
+                  })()}
                 </div>
               </div>
 
