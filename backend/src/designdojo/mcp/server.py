@@ -62,7 +62,7 @@ def start_interview(
     """Starts a parameterized system design interview session.
 
     Args:
-        problem_id: Problem ID (e.g. 'url-shortener', 'notification-service', 'news-feed').
+        problem_id: Problem ID (call list_problems to see all available katas).
             If omitted when target_belt is set, samples an eligible brief automatically.
         target_belt: Optional requested session belt ('white', 'yellow', 'green', 'blue', 'black').
     """

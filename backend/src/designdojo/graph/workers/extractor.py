@@ -24,6 +24,7 @@ from designdojo.graph.workers.offline_analyzer import (
     is_self_answered_question,
 )
 from designdojo.llm.client import get_llm_client
+from designdojo.loaders.bank_math import get_problem_template_id
 from designdojo.models.analysis import TurnAnalysis
 from designdojo.models.state import InterviewState
 from designdojo.prompts import prompt_registry
@@ -701,17 +702,33 @@ class RequirementsExtractorWorker:
                 "tension": "browsers cache 301 redirects locally and bypass your backend servers",
             }
 
-        if state.problem == "notification-service" and (
+        template_id = get_problem_template_id(
+            problem_data, state.problem, state.session_params
+        )
+
+        if template_id == "async_notification" and (
             "synchronous" in lower
-            and ("twilio" in lower or "fcm" in lower or "third-party" in lower)
+            and any(
+                t in lower
+                for t in (
+                    "twilio",
+                    "fcm",
+                    "apns",
+                    "ses",
+                    "sendgrid",
+                    "third-party",
+                    "provider",
+                    "downstream",
+                )
+            )
         ):
             return "probe_consistency", {
-                "req_a": "<30s real-time push budget",
+                "req_a": "<30s real-time delivery budget",
                 "req_b": "synchronous third-party provider calls in API handler",
                 "tension": "downstream throttling stalls or drops API request threads",
             }
 
-        if state.problem == "news-feed":
+        if template_id == "fanout_timeline":
             session_collisions = (state.session_params or {}).get("consistency_collisions", [])
             is_fanout_write = any(
                 t in lower
@@ -724,7 +741,15 @@ class RequirementsExtractorWorker:
                 is_fanout_write
                 and not has_hybrid_mitigation
                 and any(
-                    t in lower for t in ("celebrity", "million follower", "10m", "all followers")
+                    t in lower
+                    for t in (
+                        "celebrity",
+                        "million follower",
+                        "10m",
+                        "all followers",
+                        "high-fanout",
+                        "influencer",
+                    )
                 )
             ):
                 if session_collisions:
@@ -756,15 +781,25 @@ class RequirementsExtractorWorker:
                     ),
                 }
 
-        if state.problem == "vietnam-toll-network":
+        if template_id == "edge_sync_sla":
             session_collisions = (state.session_params or {}).get("consistency_collisions", [])
-            if ("synchronous" in lower or "sync" in lower) and (
-                "gate" in lower
-                or "bridge" in lower
-                or "plaza" in lower
-                or "fee" in lower
-                or "wallet" in lower
-                or "api" in lower
+            if ("synchronous" in lower or "sync" in lower) and any(
+                t in lower
+                for t in (
+                    "gate",
+                    "bridge",
+                    "plaza",
+                    "station",
+                    "parking",
+                    "charger",
+                    "barrier",
+                    "terminal",
+                    "fee",
+                    "wallet",
+                    "billing",
+                    "settlement",
+                    "api",
+                )
             ):
                 if session_collisions:
                     first = session_collisions[0]
@@ -774,16 +809,22 @@ class RequirementsExtractorWorker:
                         "tension": first["tension"],
                     }
                 return "probe_consistency", {
-                    "req_a": "toll gate can never block bridge traffic (<100ms local decision)",
+                    "req_a": "edge gate can never block physical traffic (<100ms local decision)",
                     "req_b": "fee computed by synchronous third-party API call at the gate",
-                    "tension": "external fee API tail latency physically backs up bridge lanes",
+                    "tension": "external API tail latency physically backs up edge lanes",
                 }
-            if "retry" in lower and (
-                "timeout" in lower
-                or "double charge" in lower
-                or "external" in lower
-                or "api" in lower
-                or "account" in lower
+            if "retry" in lower and any(
+                t in lower
+                for t in (
+                    "timeout",
+                    "double charge",
+                    "duplicate",
+                    "external",
+                    "api",
+                    "account",
+                    "billing",
+                    "settlement",
+                )
             ):
                 if len(session_collisions) >= 2:
                     second = session_collisions[1]
@@ -794,7 +835,7 @@ class RequirementsExtractorWorker:
                     }
                 return "probe_consistency", {
                     "req_a": "automatic retry on external fee/billing API timeout",
-                    "req_b": "zero double-charge guarantee to vehicle owner account",
+                    "req_b": "zero double-charge guarantee to customer account",
                     "tension": "ambiguous API timeouts trigger duplicate debits without dedupe",
                 }
 
@@ -944,9 +985,23 @@ class RequirementsExtractorWorker:
             ),
             "holiday_tet_surge_and_account_settlement": ("tet", "surge", "backpressure", "dispute"),
         }
+        custom_cues = (problem_data.get("structural_metadata") or {}).get("completeness_cues") or {}
+        if isinstance(custom_cues, dict):
+            for k, v in custom_cues.items():
+                if isinstance(v, list) and v:
+                    category_cues[str(k)] = tuple(str(x).lower() for x in v if str(x).strip())
 
+        stop_tokens = {"and", "or", "vs", "of", "the", "for", "with", "to", "in", "on", "a", "an"}
         for cat in categories:
-            cues = category_cues.get(cat, tuple(cat.split("_")))
+            if cat in category_cues:
+                cues = category_cues[cat]
+            else:
+                tokens = [
+                    tok
+                    for tok in cat.lower().split("_")
+                    if len(tok) >= 3 and tok not in stop_tokens
+                ]
+                cues = tuple(tokens) if tokens else (cat.lower(),)
             if not any(cue in covered_text for cue in cues):
                 readable = cat.replace("_", " ")
                 return "probe_completeness", {

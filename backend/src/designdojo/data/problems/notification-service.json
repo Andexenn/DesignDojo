@@ -7,6 +7,7 @@
   },
   "prompt": "Design a notification service that delivers transactional and promotional notifications across push, email, and SMS channels.",
   "structural_metadata": {
+    "template_id": "async_notification",
     "canonical_architecture": "API Gateway -> Async Queue (Kafka/SQS) -> Fan-out Workers -> Channel Providers (FCM/SES/Twilio) + Notification DB",
     "stakeholders": 3,
     "completeness_categories": [
@@ -185,22 +186,30 @@
     {
       "question": "Which channels are in scope — push, email, SMS?",
       "answer": "All three in v1. They differ wildly: push is nearly free and sub-30s; email is cheap and sub-minute; SMS costs real money per message and needs strict rate limiting.",
-      "unlocks": ["scope:channels"]
+      "unlocks": [
+        "scope:channels"
+      ]
     },
     {
       "question": "Is this transactional, promotional, or both?",
       "answer": "Both. Transactional is per-user; promotional blasts hit segments of millions — the fan-out math is completely different for each.",
-      "unlocks": ["scope:workload"]
+      "unlocks": [
+        "scope:workload"
+      ]
     },
     {
       "question": "What delivery guarantee do we need, and what duplicate rate is acceptable?",
       "answer": "At-least-once with dedupe. Duplicates will happen at this volume — idempotency keys or a dedupe window are yours to design. Keep duplicates rare enough that users don't notice.",
-      "unlocks": ["delivery_guarantee"]
+      "unlocks": [
+        "delivery_guarantee"
+      ]
     },
     {
       "question": "How many users, and how many notifications each per day?",
       "answer": "About 10M daily active users averaging ~10 notifications a day. Campaign bursts run 5-10x average — plan accordingly.",
-      "unlocks": ["scale"]
+      "unlocks": [
+        "scale"
+      ]
     }
   ],
   "rubric": {
@@ -232,10 +241,31 @@
     }
   },
   "c9_signals": {
-    "requirements_gathering": {"min_scale_estimates": 2, "must_precede_storage": true},
-    "data_modeling": {"min_components": 4, "required_key_terms": ["idempotency", "partition", "ttl"]},
-    "scalability_reasoning": {"require_dlq_or_jitter": true, "min_whiteboard_edges": 3},
-    "trade_off_articulation": {"min_tradeoff_quotes": 2, "decision_tokens": ["kafka", "sqs", "jitter", "dedupe"]}
+    "requirements_gathering": {
+      "min_scale_estimates": 2,
+      "must_precede_storage": true
+    },
+    "data_modeling": {
+      "min_components": 4,
+      "required_key_terms": [
+        "idempotency",
+        "partition",
+        "ttl"
+      ]
+    },
+    "scalability_reasoning": {
+      "require_dlq_or_jitter": true,
+      "min_whiteboard_edges": 3
+    },
+    "trade_off_articulation": {
+      "min_tradeoff_quotes": 2,
+      "decision_tokens": [
+        "kafka",
+        "sqs",
+        "jitter",
+        "dedupe"
+      ]
+    }
   },
   "coach_report_anchors": {
     "requirements_gathering": {

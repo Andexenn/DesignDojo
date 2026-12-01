@@ -242,7 +242,7 @@ export const FALLBACK_PROBLEMS: ProblemMeta[] = [
     id: "vietnam-toll-network",
     title: "National ETC Toll Network",
     belt: "blue",
-    floor_belt: "green",
+    floor_belt: "yellow",
     ceiling_belt: "black",
     difficulty: "advanced",
     prompt: "Process nationwide non-stop electronic highway tolling under strict gantry SLAs.",

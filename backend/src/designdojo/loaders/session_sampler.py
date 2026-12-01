@@ -26,6 +26,7 @@ from designdojo.loaders.bank_math import (
     derive_scale_metrics,
     extract_parameter_tuples,
     get_brief_belt_range,
+    get_problem_template_id,
     resolve_frozen_bank,
 )
 from designdojo.loaders.problem_loader import ProblemLoader
@@ -44,6 +45,7 @@ __all__ = [
     "derive_scale_facts",
     "derive_scale_metrics",
     "get_brief_belt_range",
+    "get_problem_template_id",
     "resolve_frozen_bank",
     "session_sampler",
     "verify_preset_calibration",
@@ -154,6 +156,7 @@ class SessionSampler:
             derived_facts = derive_scale_facts(pdata, chosen_params)
             final_params = {
                 **chosen_params,
+                "template_id": get_problem_template_id(pdata, chosen_id),
                 "preset": tuple_id,
                 "tuple_id": tuple_id,
                 "computed_belt": report.belt,
@@ -164,6 +167,7 @@ class SessionSampler:
             }
         else:
             final_params = {
+                "template_id": get_problem_template_id(pdata, chosen_id),
                 "preset": effective_belt,
                 "tuple_id": effective_belt,
                 "computed_belt": effective_belt,

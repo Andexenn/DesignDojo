@@ -193,14 +193,25 @@ class FactCheckerWorker:
                     "current": qps_match.group(0).strip(),
                 }
 
-        # 3. Storage magnitude outlier guard on ~600GB/year scale
-        storage_match = re.search(r"\b(?:40|100)\s*tb\b", lower)
+        # 3. Dynamic storage magnitude outlier guard (uses derived annual_storage_gb when present)
+        storage_match = re.search(r"\b(\d+(?:\.\d+)?)\s*(tb|pb)\b", lower)
         if storage_match:
-            scale_est = " ".join(state.requirements.scaleEstimates).lower()
-            if "100m" in scale_est or "40" in scale_est or "10:1" in scale_est:
+            claimed_gb = float(storage_match.group(1)) * (
+                1_000_000.0 if storage_match.group(2) == "pb" else 1_000.0
+            )
+            derived = (state.session_params or {}).get("derived_scale_metrics") or {}
+            annual_gb = float(derived.get("annual_storage_gb") or 0.0)
+            if annual_gb > 0 and claimed_gb >= max(25_000.0, annual_gb * 25.0):
                 return "magnitude_probe", {
-                    "earlier": baseline_label or "100M URLs/mo (~600GB/yr)",
+                    "earlier": baseline_label or f"~{annual_gb:.0f}GB/yr derived storage",
                     "current": storage_match.group(0),
                 }
+            if annual_gb <= 0 and claimed_gb >= 40_000.0:
+                scale_est = " ".join(state.requirements.scaleEstimates).lower()
+                if "100m" in scale_est or "40" in scale_est or "10:1" in scale_est:
+                    return "magnitude_probe", {
+                        "earlier": baseline_label or "banked scale baseline (~600GB/yr)",
+                        "current": storage_match.group(0),
+                    }
 
         return None, None

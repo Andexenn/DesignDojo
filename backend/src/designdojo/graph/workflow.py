@@ -24,7 +24,11 @@ from designdojo.graph.workers import (
     memory_worker,
     turn_analyzer,
 )
-from designdojo.loaders.bank_math import derive_scale_metrics
+from designdojo.loaders.bank_math import (
+    DAILY_VOLUME_KEYS,
+    derive_scale_metrics,
+    get_problem_template_id,
+)
 from designdojo.models.analysis import TurnAnalysis
 from designdojo.models.state import (
     AgentId,
@@ -70,11 +74,12 @@ def _derive_session_qps_args(state: InterviewState, user_message: str) -> tuple[
     if isinstance(scale_input, dict) and scale_input:
         if scale_input.get("writes_per_month"):
             return float(scale_input["writes_per_month"]), "month"
-        for day_key in ("writes_per_day", "vehicles_per_day", "posts_per_day"):
+        for day_key in DAILY_VOLUME_KEYS:
             if scale_input.get(day_key):
                 return float(scale_input[day_key]), "day"
 
-    if state.problem == "url-shortener" and ("100m" in lower or "urls" in lower):
+    template_id = get_problem_template_id(None, state.problem, state.session_params)
+    if template_id == "kv_redirect" and ("100m" in lower or "urls" in lower):
         return 100_000_000.0, "month"
     return None
 

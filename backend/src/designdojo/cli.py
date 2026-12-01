@@ -303,7 +303,7 @@ def main() -> None:
         "problem",
         nargs="?",
         default="url-shortener",
-        help="Problem ID (url-shortener, notification-service, news-feed)",
+        help="Problem ID (run 'designdojo problems' to list all available katas)",
     )
     p_interview.set_defaults(func=cmd_interview)
 

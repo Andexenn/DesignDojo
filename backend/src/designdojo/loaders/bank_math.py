@@ -32,6 +32,59 @@ DIFFICULTY_BY_CEILING: dict[str, str] = {
     "black": "advanced",
 }
 
+CANONICAL_TEMPLATE_IDS: tuple[str, ...] = (
+    "kv_redirect",
+    "async_notification",
+    "fanout_timeline",
+    "edge_sync_sla",
+)
+
+LEGACY_PROBLEM_TEMPLATE_MAP: dict[str, str] = {
+    "url-shortener": "kv_redirect",
+    "notification-service": "async_notification",
+    "news-feed": "fanout_timeline",
+    "vietnam-toll-network": "edge_sync_sla",
+}
+
+DAILY_VOLUME_KEYS: tuple[str, ...] = (
+    "writes_per_day",
+    "vehicles_per_day",
+    "posts_per_day",
+    "events_per_day",
+    "requests_per_day",
+    "transactions_per_day",
+)
+
+EDGE_SITE_KEYS: tuple[tuple[str, str, str], ...] = (
+    ("bridges", "toll bridge load", "bridge"),
+    ("plazas", "toll plaza distribution", "plaza"),
+    ("gates", "edge gate load", "gate"),
+    ("stations", "edge station load", "station"),
+    ("sites", "edge site load", "site"),
+    ("chargers", "edge charger load", "charger"),
+)
+
+
+def get_problem_template_id(
+    problem_data: dict[str, Any] | None = None,
+    problem_id: str | None = None,
+    session_params: dict[str, Any] | None = None,
+) -> str:
+    """Resolves canonical architectural template_id for any kata or Path A sibling skin."""
+    if isinstance(problem_data, dict):
+        struct_meta = problem_data.get("structural_metadata") or {}
+        explicit = str(struct_meta.get("template_id") or "").strip().lower()
+        if explicit:
+            return explicit
+    if isinstance(session_params, dict):
+        from_session = str(session_params.get("template_id") or "").strip().lower()
+        if from_session:
+            return from_session
+    norm_id = str(
+        problem_id or (problem_data.get("id") if isinstance(problem_data, dict) else "") or ""
+    ).strip().lower()
+    return LEGACY_PROBLEM_TEMPLATE_MAP.get(norm_id, norm_id)
+
 OVERRIDE_UNLOCK_MAP: dict[str, tuple[str, ...]] = {
     "scale": ("scale", "read_write_ratio", "graph_shape"),
     "retention": ("retention", "durability"),
@@ -134,13 +187,9 @@ def derive_scale_metrics(scale_input: dict[str, Any]) -> dict[str, Any]:
         daily_writes = monthly_writes / 30.0
         annual_writes = monthly_writes * 12.0
         writes_per_sec_avg = monthly_writes / SECONDS_PER_MONTH
-    elif any(k in scale_input for k in ("writes_per_day", "vehicles_per_day", "posts_per_day")):
+    elif any(k in scale_input for k in DAILY_VOLUME_KEYS):
         period_unit = "day"
-        raw_day = (
-            scale_input.get("writes_per_day")
-            or scale_input.get("vehicles_per_day")
-            or scale_input.get("posts_per_day")
-        )
+        raw_day = next((scale_input[k] for k in DAILY_VOLUME_KEYS if scale_input.get(k)), 0)
         daily_writes = float(raw_day)
         if daily_writes <= 0:
             raise ValueError("Daily write volume must be positive.")
@@ -193,17 +242,12 @@ def derive_scale_metrics(scale_input: dict[str, Any]) -> dict[str, Any]:
         metrics["key_space_total"] = key_space
         metrics["key_space_runway_years"] = round(runway_years, 1)
 
-    if "bridges" in scale_input and int(scale_input["bridges"]) > 0:
-        bridges = int(scale_input["bridges"])
-        metrics["bridges"] = bridges
-        metrics["per_bridge_writes_per_sec_avg"] = round(writes_per_sec_avg / bridges, 2)
-        metrics["per_bridge_writes_per_sec_peak"] = round(writes_per_sec_peak / bridges, 2)
-
-    if "plazas" in scale_input and int(scale_input["plazas"]) > 0:
-        plazas = int(scale_input["plazas"])
-        metrics["plazas"] = plazas
-        metrics["per_plaza_writes_per_sec_avg"] = round(writes_per_sec_avg / plazas, 2)
-        metrics["per_plaza_writes_per_sec_peak"] = round(writes_per_sec_peak / plazas, 2)
+    for site_key, _label, singular in EDGE_SITE_KEYS:
+        if site_key in scale_input and int(scale_input[site_key]) > 0:
+            count = int(scale_input[site_key])
+            metrics[site_key] = count
+            metrics[f"per_{singular}_writes_per_sec_avg"] = round(writes_per_sec_avg / count, 2)
+            metrics[f"per_{singular}_writes_per_sec_peak"] = round(writes_per_sec_peak / count, 2)
 
     return metrics
 
@@ -244,18 +288,15 @@ def derive_scale_facts(
             f"Derived key space: {m['key_space_total']:,} codes "
             f"(~{m['key_space_runway_years']:,} years runway at current annual write rate)."
         )
-    if "bridges" in m:
-        facts.append(
-            f"Derived toll bridge load ({m['bridges']} bridges): "
-            f"{m['per_bridge_writes_per_sec_avg']} avg / "
-            f"{m['per_bridge_writes_per_sec_peak']} peak passages/sec per average bridge."
-        )
-    if "plazas" in m:
-        facts.append(
-            f"Derived toll plaza distribution ({m['plazas']} plazas): "
-            f"{m['per_plaza_writes_per_sec_avg']} avg / "
-            f"{m['per_plaza_writes_per_sec_peak']} peak passages/sec per average plaza."
-        )
+    for site_key, label, singular in EDGE_SITE_KEYS:
+        if site_key in m:
+            unit_events = "passages" if site_key in ("bridges", "plazas") else "events"
+            facts.append(
+                f"Derived {label} ({m[site_key]} {site_key}): "
+                f"{m[f'per_{singular}_writes_per_sec_avg']} avg / "
+                f"{m[f'per_{singular}_writes_per_sec_peak']} peak {unit_events}/sec "
+                f"per average {singular}."
+            )
     return facts
 
 

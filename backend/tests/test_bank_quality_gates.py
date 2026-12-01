@@ -191,3 +191,130 @@ def test_derive_scale_metrics_direct() -> None:
     assert m["daily_storage_gb"] == 2.0
     assert m["annual_storage_gb"] == 730.0
     assert m["per_bridge_writes_per_sec_avg"] == 3.86
+
+
+def test_path_a_sibling_skins_inherit_detectors_scale_math_and_completeness() -> None:
+    """Unseen Path A skins inherit template_id collision, completeness, and scale math cleanly."""
+    from designdojo.loaders.bank_math import derive_scale_facts, get_problem_template_id
+
+    # 1. Edge-sync sibling skin: smart-airport-parking (zero Python hardcodes)
+    parking_prob = {
+        "id": "smart-airport-parking",
+        "title": "Design a Smart Airport Parking Gate System",
+        "structural_metadata": {
+            "template_id": "edge_sync_sla",
+            "completeness_categories": ["parking_barrier_and_offline_sync"],
+            "completeness_cues": {
+                "parking_barrier_and_offline_sync": ["barrier", "offline queue"],
+            },
+        },
+    }
+    assert get_problem_template_id(parking_prob) == "edge_sync_sla"
+
+    st_parking = InterviewState(
+        problem="smart-airport-parking",
+        stage="DEEP_DIVE",
+        session_params={"template_id": "edge_sync_sla"},
+    )
+    sk1, d1 = extractor_worker.check_consistency_collision(
+        "The parking barrier calls the external billing API synchronously before lifting.",
+        st_parking,
+        parking_prob,
+    )
+    assert sk1 == "probe_consistency"
+    assert d1 is not None and "edge gate" in d1["req_a"].lower()
+
+    sk2, d2 = extractor_worker.check_consistency_collision(
+        "We automatically retry the external settlement API on timeout.",
+        st_parking,
+        parking_prob,
+    )
+    assert sk2 == "probe_consistency"
+    assert d2 is not None and "double-charge" in d2["req_b"].lower()
+
+    # Stop-word 'and' in message must NOT satisfy 'parking_barrier_and_offline_sync'
+    gap_sk, gap_d = extractor_worker.check_completeness_gap(
+        "We use Postgres and Redis for parking accounts.",
+        st_parking,
+        parking_prob,
+    )
+    assert gap_sk == "probe_completeness"
+    assert gap_d is not None and gap_d["category"] == "parking_barrier_and_offline_sync"
+
+    no_gap_sk, _ = extractor_worker.check_completeness_gap(
+        "Each gate uses a local offline queue to stay non-blocking.",
+        st_parking,
+        parking_prob,
+    )
+    assert no_gap_sk is None
+
+    # Generic edge-site derived math works for events_per_day + gates
+    parking_scale = {
+        "events_per_day": 1_000_000,
+        "gates": 20,
+        "record_bytes": 250,
+        "peak_factor": 4,
+    }
+    pm = derive_scale_metrics(parking_scale)
+    assert pm["gates"] == 20
+    assert pm["per_gate_writes_per_sec_avg"] == round(pm["writes_per_sec_avg"] / 20, 2)
+    facts = derive_scale_facts(parking_prob, {"scale_input": parking_scale})
+    assert any("edge gate load (20 gates)" in f for f in facts)
+    assert all("toll" not in f.lower() for f in facts)
+
+    # 2. Async-notification sibling skin: otp-dispatcher
+    otp_prob = {
+        "id": "otp-dispatcher",
+        "structural_metadata": {"template_id": "async_notification"},
+    }
+    st_otp = InterviewState(problem="otp-dispatcher", stage="DEEP_DIVE")
+    otp_sk, _ = extractor_worker.check_consistency_collision(
+        "The API calls SendGrid synchronously inside the HTTP handler.",
+        st_otp,
+        otp_prob,
+    )
+    assert otp_sk == "probe_consistency"
+
+    # 3. Fanout-timeline sibling skin: instagram-visual-feed
+    ig_prob = {
+        "id": "instagram-visual-feed",
+        "structural_metadata": {"template_id": "fanout_timeline"},
+    }
+    st_ig = InterviewState(problem="instagram-visual-feed", stage="DEEP_DIVE")
+    ig_sk, _ = extractor_worker.check_consistency_collision(
+        "We use pure fan-out on write for high-fanout influencer posts.",
+        st_ig,
+        ig_prob,
+    )
+    assert ig_sk == "probe_consistency"
+
+
+def test_analyst_and_fact_checker_avoid_url_shortener_cross_kata_leaks() -> None:
+    """Bank recording & storage outlier detection stay domain-accurate across non-URL katas."""
+    from designdojo.graph.analyst import _record_bank_disclosure_into_state
+    from designdojo.graph.workers import fact_worker
+
+    st_notif = InterviewState(
+        problem="notification-service",
+        session_params={
+            "template_id": "async_notification",
+            "derived_scale_metrics": {"annual_storage_gb": 500.0},
+        },
+    )
+    _record_bank_disclosure_into_state(
+        st_notif,
+        {
+            "field": "scale",
+            "answer": "About 10M daily active users averaging ~10 notifications/day (~100M/day).",
+        },
+    )
+    assert st_notif.requirements.scaleEstimates
+    assert "urls" not in st_notif.requirements.scaleEstimates[0].lower()
+    assert "notifications/day" in st_notif.requirements.scaleEstimates[0].lower()
+
+    sk, data = fact_worker.detect_magnitude_mismatch(
+        "We should provision 50 TB per year for notification logs.",
+        st_notif,
+    )
+    assert sk == "magnitude_probe"
+    assert data is not None and "urls" not in str(data["earlier"]).lower()

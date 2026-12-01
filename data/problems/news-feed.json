@@ -7,6 +7,7 @@
   },
   "prompt": "Design the home timeline for a Twitter-scale social network: users post, follow other users, and scroll a feed of the most recent posts from the people they follow.",
   "structural_metadata": {
+    "template_id": "fanout_timeline",
     "canonical_architecture": "Post Service -> Pure Fan-out-on-Write Workers -> Redis Timeline Cache per user + Timeline DB",
     "stakeholders": 2,
     "completeness_categories": [
@@ -228,22 +229,31 @@
     {
       "question": "Whose feed are we building — Twitter-style reverse-chronological, or ranked Instagram-style?",
       "answer": "Reverse-chronological for v1; ranking is explicitly out of scope — it's an entire second system.",
-      "unlocks": ["scope:ranking"]
+      "unlocks": [
+        "scope:ranking"
+      ]
     },
     {
       "question": "What scale are we designing for — users, posts, average follows?",
       "answer": "The canonical assumption: ~100M DAU, ~500M posts/day, average follows around 200. You'll want those before you say the word 'fan-out'.",
-      "unlocks": ["scale", "graph_shape"]
+      "unlocks": [
+        "scale",
+        "graph_shape"
+      ]
     },
     {
       "question": "How stale can a follower's feed be? Do my own posts need to appear instantly?",
       "answer": "Follower propagation may lag by seconds — eventual consistency is fine there. But your own posts must appear in your feed immediately: read-your-writes.",
-      "unlocks": ["consistency"]
+      "unlocks": [
+        "consistency"
+      ]
     },
     {
       "question": "Is media in scope, or text-only?",
       "answer": "Images are in scope — assume a CDN enters your diagram. Video waits for v2.",
-      "unlocks": ["scope:media"]
+      "unlocks": [
+        "scope:media"
+      ]
     }
   ],
   "rubric": {
@@ -275,10 +285,31 @@
     }
   },
   "c9_signals": {
-    "requirements_gathering": {"min_scale_estimates": 2, "must_precede_storage": true},
-    "data_modeling": {"min_components": 4, "required_key_terms": ["user_id", "time_bucket", "snowflake"]},
-    "scalability_reasoning": {"require_hybrid_fanout_or_backpressure": true, "min_whiteboard_edges": 3},
-    "trade_off_articulation": {"min_tradeoff_quotes": 2, "decision_tokens": ["push", "pull", "hybrid", "merge"]}
+    "requirements_gathering": {
+      "min_scale_estimates": 2,
+      "must_precede_storage": true
+    },
+    "data_modeling": {
+      "min_components": 4,
+      "required_key_terms": [
+        "user_id",
+        "time_bucket",
+        "snowflake"
+      ]
+    },
+    "scalability_reasoning": {
+      "require_hybrid_fanout_or_backpressure": true,
+      "min_whiteboard_edges": 3
+    },
+    "trade_off_articulation": {
+      "min_tradeoff_quotes": 2,
+      "decision_tokens": [
+        "push",
+        "pull",
+        "hybrid",
+        "merge"
+      ]
+    }
   },
   "coach_report_anchors": {
     "requirements_gathering": {

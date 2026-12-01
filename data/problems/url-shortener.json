@@ -7,6 +7,7 @@
   },
   "prompt": "Design a URL shortener service like TinyURL or Bitly. Users submit a long URL and receive a short code; visiting the short URL redirects to the original destination.",
   "structural_metadata": {
+    "template_id": "kv_redirect",
     "canonical_architecture": "Load Balancer -> Stateless API -> Auto-increment/Base62 Key Service -> SQL/KV DB + Redis read-through cache",
     "stakeholders": 1,
     "completeness_categories": [
@@ -188,22 +189,31 @@
     {
       "question": "What's the expected write volume, and is this read-heavy or write-heavy?",
       "answer": "About 100M new URLs a month, and reads outnumber writes roughly 10 to 1.",
-      "unlocks": ["scale", "read_write_ratio"]
+      "unlocks": [
+        "scale",
+        "read_write_ratio"
+      ]
     },
     {
       "question": "Do short links ever expire, or are they effectively permanent?",
       "answer": "Effectively permanent — assume 10+ year retention. That changes your storage math.",
-      "unlocks": ["retention"]
+      "unlocks": [
+        "retention"
+      ]
     },
     {
       "question": "Do you need custom aliases?",
       "answer": "Yes, in v1. Think about what that does to your key space and collision handling.",
-      "unlocks": ["functional:custom_aliases"]
+      "unlocks": [
+        "functional:custom_aliases"
+      ]
     },
     {
       "question": "Is analytics in scope for v1 — click counts, referrer, geo — or just the redirect?",
       "answer": "Basic click counts, yes; referrer and geo can wait. Note this interacts with your 301 vs 302 decision — one of them quietly makes your analytics wrong.",
-      "unlocks": ["functional:analytics"]
+      "unlocks": [
+        "functional:analytics"
+      ]
     }
   ],
   "rubric": {
@@ -235,10 +245,30 @@
     }
   },
   "c9_signals": {
-    "requirements_gathering": {"min_scale_estimates": 2, "must_precede_storage": true},
-    "data_modeling": {"min_components": 3, "required_key_terms": ["short_code", "partition", "base62"]},
-    "scalability_reasoning": {"require_cache_eviction_or_stampede": true, "min_whiteboard_edges": 3},
-    "trade_off_articulation": {"min_tradeoff_quotes": 2, "decision_tokens": ["301", "302", "acid"]}
+    "requirements_gathering": {
+      "min_scale_estimates": 2,
+      "must_precede_storage": true
+    },
+    "data_modeling": {
+      "min_components": 3,
+      "required_key_terms": [
+        "short_code",
+        "partition",
+        "base62"
+      ]
+    },
+    "scalability_reasoning": {
+      "require_cache_eviction_or_stampede": true,
+      "min_whiteboard_edges": 3
+    },
+    "trade_off_articulation": {
+      "min_tradeoff_quotes": 2,
+      "decision_tokens": [
+        "301",
+        "302",
+        "acid"
+      ]
+    }
   },
   "coach_report_anchors": {
     "requirements_gathering": {

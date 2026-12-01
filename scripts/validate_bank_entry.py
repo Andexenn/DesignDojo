@@ -251,8 +251,15 @@ def validate_bank_entry(
         if isinstance(dim_sig, dict) and not dim_sig:
             errors.append(f"{entry_name}: c9_signals.{dim} must be non-empty")
 
-    # 7. Structural metadata: tuple-keyed parameters, enumerated collisions, derived math, C1
+    # 7. Structural metadata: template_id, tuple-keyed parameters, collisions, derived math, C1
     struct_meta = data.get("structural_metadata") or {}
+    template_id = str(struct_meta.get("template_id") or "").strip()
+    if not template_id or not re.fullmatch(r"[a-z][a-z0-9_]*", template_id):
+        errors.append(
+            f"{entry_name}: structural_metadata.template_id must be a non-empty snake_case "
+            "identifier (e.g. 'kv_redirect', 'async_notification', 'fanout_timeline', "
+            "'edge_sync_sla')"
+        )
     if "parameter_presets" in struct_meta:
         errors.append(
             f"{entry_name}: structural_metadata.parameter_presets must be replaced with "

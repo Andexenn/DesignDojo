@@ -32,6 +32,7 @@ How DesignDojo defines, runs, and calibrates its 3-layer eval suites (`17` froze
 ---
 
 ## 4. Engineering & Deployment Plans ([`plans/`](./plans/))
+- **[Data Bank & Daily Retention Expansion Plan](./plans/DATA_EXPANSION_PLAN.md)** — Phased `skin × tuple` scaling (`4 → 12–15 → 20–25` skins), `template_id` decoupling, constrained axis enumeration, Daily Challenge rotation, and mandatory QA shipping gates.
 - **[OCI PAYG Always Free Deployment Plan](./plans/OCI_DEPLOYMENT_PLAN.md)** — Dual-backend persistence (`sqlite3` default for `uv` users + OCI MySQL HeatWave `MySQL.Free`), BYOK CLI, OCI Terraform, and split-tunnel OpenVPN.
 - **[Trusted Multi-User BYOK & Local-Model Architecture Plan](./plans/TRUSTED_BYOK_AND_AUTH_PLAN.md)** — Zero-persistence `sessionStorage` pass-through credentials, anti-SSRF URL guards, OpenRouter OAuth PKCE, hybrid Instant Demo mode, and local-model (`uvx`) strategy.
 - **[Edge-Case Execution Plan (EC-001–EC-020)](./plans/EDGE_CASE_EXECUTION_PLAN.md)** — Hardening tracker for stall escalation, concurrency, idempotency, non-English translation, and budget ceilings.

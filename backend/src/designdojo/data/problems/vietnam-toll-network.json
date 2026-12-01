@@ -7,6 +7,7 @@
   },
   "prompt": "Imagine our client operates several toll bridges in Vietnam. They want to build an automated toll collection system. When a vehicle passes through a toll gate, the system identifies the vehicle, calls an external third-party API to calculate the toll fee, and charges the vehicle owner's account. The system should also maintain a transaction history.",
   "structural_metadata": {
+    "template_id": "edge_sync_sla",
     "canonical_architecture": "Gate Identification (RFID/Camera) -> Edge Gate Controller -> Sync External Fee API -> Owner Account Billing Service -> Transaction History DB",
     "stakeholders": 3,
     "completeness_categories": [
@@ -233,32 +234,46 @@
     {
       "question": "How are vehicles identified when passing through a toll bridge gate?",
       "answer": "Non-stop RFID (eTag, VETC-style) is the mandatory primary identification method nationwide; high-speed OCR/ANPR license-plate cameras act as fallback/audit for unreadable or damaged tags.",
-      "unlocks": ["identification"]
+      "unlocks": [
+        "identification"
+      ]
     },
     {
       "question": "What volume of vehicles and toll bridges are we sizing for?",
       "answer": "National bridge scale reaches ~10M vehicle passages/day across ~50 bridges (~115.7/sec average, 10x Tet peak) with ~200B per transaction history record (~2GB/day, ~730GB/year).",
-      "unlocks": ["scale"]
+      "unlocks": [
+        "scale"
+      ]
     },
     {
       "question": "What is the external third-party fee calculation API's SLA and timeout behavior?",
       "answer": "The external third-party fee API averages ~150ms p50, spikes up to 2,000ms p99 during holiday traffic, and can return ambiguous 504 timeouts — frozen session SLA.",
-      "unlocks": ["third_party_sla", "latency"]
+      "unlocks": [
+        "third_party_sla",
+        "latency"
+      ]
     },
     {
       "question": "Can the bridge toll gate hold a vehicle waiting on the external fee API?",
       "answer": "Never — toll gates must not block bridge traffic; local gate allow/capture decisions must stay under 100ms regardless of external API latency.",
-      "unlocks": ["gate_policy"]
+      "unlocks": [
+        "gate_policy"
+      ]
     },
     {
       "question": "What happens if an API call times out — can we safely retry, and what about double charging?",
       "answer": "No double charge to a vehicle owner's account, ever — automatic retries are expected on timeouts, so idempotent billing and reconciliation are strictly required.",
-      "unlocks": ["retry_and_billing"]
+      "unlocks": [
+        "retry_and_billing"
+      ]
     },
     {
       "question": "How long must transaction history be maintained, and how is it accessed?",
       "answer": "Keep immutable transaction history for 7-10 years for legal/dispute audits; commuters query recent charges by account/vehicle while operators audit by bridge and date.",
-      "unlocks": ["transaction_history", "retention"]
+      "unlocks": [
+        "transaction_history",
+        "retention"
+      ]
     }
   ],
   "rubric": {
@@ -290,10 +305,31 @@
     }
   },
   "c9_signals": {
-    "requirements_gathering": {"min_scale_estimates": 2, "must_precede_storage": true},
-    "data_modeling": {"min_components": 4, "required_key_terms": ["idempotency", "passage_id", "transaction"]},
-    "scalability_reasoning": {"require_edge_buffer_or_async_fee_api": true, "min_whiteboard_edges": 3},
-    "trade_off_articulation": {"min_tradeoff_quotes": 2, "decision_tokens": ["rfid", "ocr", "async", "idempotency"]}
+    "requirements_gathering": {
+      "min_scale_estimates": 2,
+      "must_precede_storage": true
+    },
+    "data_modeling": {
+      "min_components": 4,
+      "required_key_terms": [
+        "idempotency",
+        "passage_id",
+        "transaction"
+      ]
+    },
+    "scalability_reasoning": {
+      "require_edge_buffer_or_async_fee_api": true,
+      "min_whiteboard_edges": 3
+    },
+    "trade_off_articulation": {
+      "min_tradeoff_quotes": 2,
+      "decision_tokens": [
+        "rfid",
+        "ocr",
+        "async",
+        "idempotency"
+      ]
+    }
   },
   "coach_report_anchors": {
     "requirements_gathering": {

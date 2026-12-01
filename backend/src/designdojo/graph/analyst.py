@@ -108,9 +108,10 @@ def _record_bank_disclosure_into_state(
         if not ans_val:
             continue
         if any(tok in f_key for tok in ("scale", "read_write", "volume", "traffic", "throughput")):
+            ans_lower = ans_val.lower()
             rec = (
                 "~100M new URLs/month, 10:1 read-to-write ratio"
-                if ("100m" in ans_val.lower() and "10" in ans_val.lower())
+                if ("url" in ans_lower and "100m" in ans_lower and "10" in ans_lower)
                 else (ans_val if len(ans_val) <= 100 else ans_val[:97].rstrip() + "...")
             )
             if rec not in state.requirements.scaleEstimates:
@@ -129,7 +130,11 @@ def _record_bank_disclosure_into_state(
                 "history",
             )
         ):
-            rec = "10+ year retention" if "10+" in ans_val else ans_val[:60]
+            rec = (
+                "10+ year retention"
+                if ("10+" in ans_val and "year" in ans_val.lower())
+                else ans_val[:60]
+            )
             if rec not in state.requirements.nonFunctional:
                 state.requirements.nonFunctional.append(rec)
         elif "custom_alias" in f_key:
@@ -442,11 +447,19 @@ class RequirementsAnalystNode:
                 )
 
             # DEV-REQ-007 / REQ-006: Hint Ladder
+            problem_title = str(problem_data.get("title") or "this system")
+            is_url_shortener = updated_state.problem == "url-shortener"
             if lower in ("idk", "i don't know", "i dont know"):
-                reply = (
-                    "Think about who uses this service and how heavily. Is this an internal "
-                    "enterprise tool or a public consumer-facing link shortener?"
-                )
+                if is_url_shortener:
+                    reply = (
+                        "Think about who uses this service and how heavily. Is this an internal "
+                        "enterprise tool or a public consumer-facing link shortener?"
+                    )
+                else:
+                    reply = (
+                        f"Think about who uses {problem_title} and how heavily. Is this a small "
+                        "internal deployment or a high-traffic production service?"
+                    )
                 return self._wrap_guardrail(
                     reply, updated_state, system_prompt, trace_span, return_meta
                 )
@@ -456,20 +469,34 @@ class RequirementsAnalystNode:
                 or "where to start" in lower
                 or updated_state.stuckCounter >= 1
             ):
-                reply = (
-                    "In a system design interview, order-of-magnitude estimation is an essential "
-                    "skill scored on the rubric. Think about a consumer product like Bitly: do "
-                    "you expect millions or billions of links per month?"
-                )
+                if is_url_shortener:
+                    reply = (
+                        "In a system design interview, order-of-magnitude estimation is an "
+                        "essential skill scored on the rubric. Think about a consumer product "
+                        "like Bitly: do you expect millions or billions of links per month?"
+                    )
+                else:
+                    reply = (
+                        "In a system design interview, order-of-magnitude estimation is an "
+                        f"essential skill scored on the rubric. For {problem_title}, do you "
+                        "expect thousands, millions, or billions of requests per day?"
+                    )
                 return self._wrap_guardrail(
                     reply, updated_state, system_prompt, trace_span, return_meta
                 )
             if "tell me the numbers" in lower or "give me the numbers" in lower:
-                reply = (
-                    "We anticipate approximately 100 million new URLs per month with a 10:1 "
-                    "read-to-write ratio. Based on that monthly anchor, how would you derive our "
-                    "writes per second?"
-                )
+                bank_scale = _get_session_bank_answer(updated_state, problem_data, "scale")
+                if bank_scale and not is_url_shortener:
+                    reply = (
+                        f"{bank_scale} Based on that anchor, how would you derive our average and "
+                        "peak writes per second?"
+                    )
+                else:
+                    reply = (
+                        "We anticipate approximately 100 million new URLs per month with a 10:1 "
+                        "read-to-write ratio. Based on that monthly anchor, how would you derive "
+                        "our writes per second?"
+                    )
                 return self._wrap_guardrail(
                     reply, updated_state, system_prompt, trace_span, return_meta
                 )
