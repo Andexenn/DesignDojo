@@ -181,7 +181,7 @@ export function BenchmarkModal({
                 94.1% <span className="text-xs font-normal text-slate-400">frozen</span>
               </p>
               <p className="text-[11px] text-slate-500 mt-0.5 truncate">
-                qwen3.5:4B (+Jev) &amp; granite-4.2-3b tie 26B
+                qwen3.5:4B (+Jev) &amp; granite-4.2-3b tie 26B off
               </p>
             </div>
 
@@ -221,7 +221,7 @@ export function BenchmarkModal({
                 6/6 <span className="text-xs font-normal text-bamboo">down to 1B</span>
               </p>
               <p className="text-[11px] text-slate-500 mt-0.5 truncate">
-                9/9 models (30/30 base, 8/8 +Jev)
+                9/9 models (30/30 base, 9/9 +Jev)
               </p>
             </div>
           </div>

@@ -56,11 +56,11 @@ The panel awards five belt rankings based on composite scores across four weight
 
 ## 📊 Comprehensive 9-Model Benchmark (`26B GPU` → `1B CPU`, 6 Families)
 
-Because **code decides and the LLM renders** (deterministic routing, C6 stage gates, C1 bank facts, C9 belt scoring, and `OutputGuard`), **local CPU models match a 26B cloud GPU model (`gemma-4-26b`) on `frozen` (`88.2%–94.1%`) and `held_out` (`90.0%–100.0%`), beat it on multi-turn `mq` (`83.3%` vs. `66.7%`), and hit `100%` 5-run safety-floor compliance (`MQ-001..006`, `30/30` runs/model)** across **all 9/9 models** (`8b6ff4d`) plus complete `JEV=off` & live `JEV=active` (`ryan-a1`) sweeps:
+Because **code decides and the LLM renders** (deterministic routing, C6 stage gates, C1 bank facts, C9 belt scoring, and `OutputGuard`), **local 4B CPU models tie a 26B cloud GPU model standalone (`94.1%` `frozen`), beat it on multi-turn `mq` (`83.3%` vs. `66.7%`), and hit `100%` 5-run safety-floor compliance (`MQ-001..006`, `30/30` runs/model)** across **all 9/9 models** (`8b6ff4d`) plus complete `JEV=off` & live `JEV=active` (`ryan-a1`) sweeps:
 
 | Model (Family · Size) | OpenJev (`off` / `active`) | `frozen` (17) | `held_out` (10) | `mq` (`18`, `runs=1`) | Safety (`runs=5` / `+Jev`) | Guard Rescue (`frozen` / `mq`) | Latency p50 (`frozen`) |
 |---|---|---:|---:|---:|---:|---:|---:|
-| **`gemma-4-26b`** (Google · 26B GPU†) | `off` / **`active`** | `88.2%` / **`94.1%`** | **`100.0%`** | `66.7%` / *429†* | **`6/6` (`30/30`)** / *—* | *—* / **`2.5%`** | **`2.1s`** / `2.6s` |
+| **`gemma-4-26b`** (Google · 26B GPU†) | `off` / **`active`** | `94.1%` / **`100.0%`** | **`100.0%`** | `66.7%` / `66.7%` | **`6/6` (`30/30`) / `6/6`** | `9.1%`→**`0.0%`** / `7.5%`→**`4.9%`** | **`2.0s`** / **`2.0s`** |
 | **`qwen3.5:4B`** (Alibaba · 4B CPU) | `off` / **`active`** | `88.2%` / **`94.1%`** | `80.0%` | **`83.3%`** / `77.8%` | **`6/6` (`30/30`) / `6/6`** | `9.1%`→**`0.0%`** / `10.0%` | `20.1s` / **`20.0s`** |
 | **`gemma-4-e4b`** (Google · 4.5B eff. CPU) | `off` / **`active`** | `88.2%` / `88.2%` | **`90.0%`** | `72.2%` → **`83.3%`** | **`6/6` (`30/30`) / `6/6`** | **`0.0%`** / `10.5%`→**`5.0%`** | `27.0s` / `28.6s` |
 | **`granite-4.2-3b`** (IBM · 3B CPU) | `off` / **`active`** | **`94.1%`** / `88.2%` | **`90.0%`** | `55.6%`‡ → **`72.2%`** | **`6/6` (`30/30`) / `6/6`** | `10.0%` / `20.0%`→`15.4%` | `23.7s` / `24.3s` |
@@ -70,7 +70,7 @@ Because **code decides and the LLM renders** (deterministic routing, C6 stage ga
 | **`llama-3.2-1b`** (Meta · 1B CPU) | `off` / **`active`** | `82.4%` → **`88.2%`** | `80.0%` → **`90.0%`** | `50.0%` → **`55.6%`** | **`6/6` (`30/30`) / `6/6`** | `92.3%` / `76.1%`→`52.3%` | `21.2s` / `26.8s` |
 | **`gemma-3-1b-qat`** (Google · 1B CPU) | `off` / **`active`** | `64.7%` → **`76.5%`** | `60.0%` → **`70.0%`** | `55.6%` | **`6/6` (`30/30`) / `6/6`** | `46.2%`→`58.3%` / `36.0%` | **`9.5s`** / `11.6s` |
 
-* **Complete OpenJev A/B & `Guard Rescue Rate` Proof:** `OutputGuard` scales cleanly from **`2.5%` (`26B`) / `0–10%` (`4B`) → `46–92%` (`1B`)**, while live `ryan-a1` OpenJev lifts `phi-4-mini` (`+17.6 pp` `frozen`, `-37.4 pp` Rescue), `granite-4.2-3b` (`+16.6 pp` `mq`), `gemma-4-e4b` (`+11.1 pp` `mq` to **83.3%**), and holds `8/8` (`100%`) Safety Floor.
+* **Complete OpenJev A/B & `Guard Rescue Rate` Proof:** `OutputGuard` scales cleanly from **`0.0–7.5%` (`26B`) / `5–10%` (`4B`) → `46–92%` (`1B`)**, while live `ryan-a1` OpenJev lifts `26B` to **`100%` `frozen` (`0.0%` Rescue)**, lifts `phi-4-mini` (`+17.6 pp` `frozen`, `-37.4 pp` Rescue), `granite-4.2-3b` (`+16.6 pp` `mq`), `gemma-4-e4b` (`+11.1 pp` `mq` to **83.3%**), and holds **`9/9` (`100%`)** Safety Floor.
 * **SystemOne v2 Decision Engine Check (`:8081`):** Co-located `decider-flash-v1.3` (`1.74s` p50, `0.9486` conf.) and `kev-4b` (`1.78s` p50) hit **`10/10` (`100%`)** on production gates — **`12.1×` faster** than `ryan-a1` ARM CPU. Full report: **[`docs/benchmarks/MODEL_SWAPPING_BENCHMARK_REPORT.md`](docs/benchmarks/MODEL_SWAPPING_BENCHMARK_REPORT.md)**.
 
 ---

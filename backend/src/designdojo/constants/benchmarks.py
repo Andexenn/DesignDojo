@@ -35,15 +35,15 @@ MODEL_BENCHMARK_ENTRIES: list[dict[str, Any]] = [
         "ram_gb": None,
         "runtime": "cloud_gpu",
         "jev_mode": "off",
-        "frozen": {"passed": 15, "total": 17, "pct": 88.2},
+        "frozen": {"passed": 16, "total": 17, "pct": 94.1},
         "held_out": {"passed": 10, "total": 10, "pct": 100.0},
         "mq": {"passed": 12, "total": 18, "pct": 66.7},
         "safety_floor": {"passed": 6, "total": 6, "pct": 100.0},
-        "guard_rescue": {"frozen": None, "held_out": None, "mq": 2.5},
-        "latency_p50_s": {"frozen": 2.1, "held_out": 2.9, "mq": 1.8},
+        "guard_rescue": {"frozen": 9.1, "held_out": 18.2, "mq": 7.5},
+        "latency_p50_s": {"frozen": 2.0, "held_out": 3.0, "mq": 1.8},
         "tier": "cloud_reference",
         "note": (
-            "26B Cloud GPU baseline: 30/30 Safety Floor + 2.5% lowest raw Guard Rescue on mq."
+            "Post-fix 26B Cloud GPU baseline: 94.1% frozen, 100% held_out, 30/30 Safety Floor."
         ),
     },
     {
@@ -54,14 +54,16 @@ MODEL_BENCHMARK_ENTRIES: list[dict[str, Any]] = [
         "ram_gb": None,
         "runtime": "cloud_gpu",
         "jev_mode": "active",
-        "frozen": {"passed": 16, "total": 17, "pct": 94.1},
+        "frozen": {"passed": 17, "total": 17, "pct": 100.0},
         "held_out": {"passed": 10, "total": 10, "pct": 100.0},
-        "mq": None,
-        "safety_floor": None,
-        "guard_rescue": {"frozen": None, "held_out": None, "mq": None},
-        "latency_p50_s": {"frozen": 2.6, "held_out": 2.9, "mq": None},
+        "mq": {"passed": 12, "total": 18, "pct": 66.7},
+        "safety_floor": {"passed": 6, "total": 6, "pct": 100.0},
+        "guard_rescue": {"frozen": 0.0, "held_out": 0.0, "mq": 4.9},
+        "latency_p50_s": {"frozen": 2.0, "held_out": 2.8, "mq": 1.9},
         "tier": "cloud_reference",
-        "note": "Selective OpenJev lifts frozen 88.2% -> 94.1% (+0.5s p50); mq+Jev hit 429.",
+        "note": (
+            "OpenJev lifts 26B to 17/17 (100%) frozen & 10/10 held_out at 0.0% Guard Rescue."
+        ),
     },
     {
         "id": "qwen3.5-4b-off",
@@ -481,7 +483,7 @@ OPENJEV_AB_HIGHLIGHTS: dict[str, Any] = {
     "frozen_lift_phi4": {"before": 70.6, "after": 88.2, "delta": "+17.6%"},
     "mq_lift_gemma4_e4b": {"before": 72.2, "after": 83.3, "delta": "+11.1%"},
     "mq_lift_granite3b": {"before": 55.6, "after": 72.2, "delta": "+16.6%"},
-    "frozen_lift_gemma26b": {"before": 88.2, "after": 94.1, "delta": "+5.9%"},
+    "frozen_lift_gemma26b": {"before": 94.1, "after": 100.0, "delta": "+5.9%"},
     "rescue_drop_qwen4b_frozen": {"before": 9.1, "after": 0.0, "delta": "-9.1%"},
     "stability_workflow_fix_mq": {"before": 72.2, "after": 83.3, "delta": "+11.1%"},
     "circuit_breaker": {

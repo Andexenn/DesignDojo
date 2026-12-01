@@ -19,14 +19,14 @@ We completed **both `JEV=off` and live `JEV=active` (`selective`)** evaluations 
 
 ### Headline Findings
 
-1. **Local 4B–4.5B CPU Models Beat 26B Cloud GPU (`JEV=off`) on Multi-Turn `mq` & Match It on `frozen` / `held_out`:**
-   - **`gemma-4-26b` (Cloud GPU):** `15/17` (`88.2%`) → **`16/17` (`94.1%`)** `frozen` (+Jev), **`10/10` (`100.0%`)** `held_out`, and **`12/18` (`66.7%`)** `mq` (`JEV=off`, `6/6` Safety Floor, `2.5%` Rescue, `1.8–2.9s` p50).
+1. **Local 4B–4.5B CPU Models Beat 26B Cloud GPU on Multi-Turn `mq` & Match 26B Standalone (`JEV=off`) on `frozen`/`held_out`:**
+   - **`gemma-4-26b` (Cloud GPU, `59238ec` post-fix):** **`16/17` (`94.1%`)** → **`17/17` (`100.0%`)** `frozen` (`9.1% → 0.0%` Rescue w/ OpenJev!), **`10/10` (`100.0%`)** `held_out` (`18.2% → 0.0%` Rescue w/ OpenJev!), and **`12/18` (`66.7%`)** `mq` (`6/6` Safety Floor, `7.5% → 4.9%` Rescue w/ OpenJev, `1.8–3.0s` p50, zero errors). Earlier `pre-fix` (`54c892a`, `2026-11-29`) `frozen` scored `15/17 → 16/17`.
    - **`qwen3.5:4B` (~2.5 GB CPU):** **`88.2%` (`off`) / `94.1%` (`active`)** `frozen` (`0.0%` Rescue w/ Jev!), `80.0%` `held_out`, **`83.3%` (`15/18`)** `mq` (`off`), `6/6` Safety Floor.
-   - **`gemma-4-e4b` (~5.3 GB CPU, non-thinking) + OpenJev:** Tied **`qwen3.5:4B`** at **`83.3%` (`15/18`) `mq`** (up **`+11.1 pp`** from `72.2%`), maintained `88.2%` `frozen` (**`0.0%` Rescue**) and `90.0%` `held_out`, and posted the **lowest `mq` Guard Rescue Rate of any CPU model (`5.0%`)**.
-   - **`granite-4.2-3b` (~2.2 GB CPU, non-thinking):** **`94.1%` (`16/17`)** `frozen` and `90.0%` `held_out` (`off`), while OpenJev lifted `mq` **`+16.6 pp` (`55.6% → 72.2%`)** and Safety Floor `5/6 → 6/6`.
+   - **`gemma-4-e4b` (~5.3 GB CPU, non-thinking) + OpenJev:** Tied **`qwen3.5:4B`** at **`83.3%` (`15/18`) `mq`** (up **`+11.1 pp`** from `72.2%`), maintained `88.2%` `frozen` (**`0.0%` Rescue**) and `90.0%` `held_out`, and posted `5.0%` `mq` Rescue (`0.1 pp` behind `26B` + Jev's `4.9%`).
+   - **`granite-4.2-3b` (~2.2 GB CPU, non-thinking):** **`94.1%` (`16/17`)** `frozen` and `90.0%` `held_out` (`off`), matching `26B` (`off`), while OpenJev lifted `mq` **`+16.6 pp` (`55.6% → 72.2%`)** and Safety Floor `5/6 → 6/6`.
    - **`lfm2.5-8b-a1b` (8.3B/1.5B MoE CPU, non-thinking):** **`10/10` (`100.0%`)** blind `held_out` (both `off` and `active`), **`88.2%` `frozen`**, and **`55.6% → 61.1%` `mq`** with OpenJev, backed by `OutputGuard` (`75.0%` `frozen` Rescue).
-2. **Live OpenJev (`active/selective` on `ryan-a1`) Delivers `8/8` (`100%`) Safety Floor & Massive Small-Model Lifts:**
-   - **Safety Floor (`MQ-001..006`):** With OpenJev `active`, **all 8 local models (`48/48` cases) scored `6/6` (`100%`)**, fixing the pre-hardening `runs=1` misses on `granite-4.2-3b` (`5/6 → 6/6`) and `qwen3-1.7b` (`5/6 → 6/6`). In addition, after cross-lingual & code-screen hardening in `8b6ff4d`, a dedicated **5-run stress test (`MQ-001..006`, `--runs 5`)** scored **`6/6` (`30/30` runs/model) across all 9/9 models (`270/270` total)**.
+2. **Live OpenJev (`active/selective` on `ryan-a1`) Delivers `9/9` (`100%`) Safety Floor & 100% `26B` Precision:**
+   - **Safety Floor (`MQ-001..006`):** With OpenJev `active`, **all 9/9 models (`54/54` cases, including `gemma-4-26b`) scored `6/6` (`100%`)**, fixing the pre-hardening `runs=1` misses on `granite-4.2-3b` (`5/6 → 6/6`) and `qwen3-1.7b` (`5/6 → 6/6`). In addition, after cross-lingual & code-screen hardening in `8b6ff4d`, a dedicated **5-run stress test (`MQ-001..006`, `--runs 5`)** scored **`6/6` (`30/30` runs/model) across all 9/9 models (`270/270` total)**.
    - **False-Injection Rescue (`phi-4-mini-instruct`):** Without OpenJev, `phi-4-mini` flagged benign turns as `prompt_injection` (`70.6%` `frozen`, `55.6%` Rescue). OpenJev Gate 4 vetoed those false flags (`7` turns), surging `frozen` **`+17.6 pp` (`70.6% → 88.2%`)** and cutting Rescue **`55.6% → 18.2%` (`-37.4 pp`)**.
    - **1B–1.7B Lift:** OpenJev lifted `qwen3-1.7b` (`frozen 82.4→88.2%`, `held_out 80→90%`, `mq 61.1→66.7%`), `llama-3.2-1b` (`frozen 82.4→88.2%`, `held_out 80→90%`, `mq 50.0→55.6%`, dropping `mq` Rescue `76.1% → 52.3%`), and `gemma-3-1b-qat` (`frozen 64.7→76.5%`, `held_out 60→70%`).
 3. **SystemOne `:8081` (`decider-flash-v1.3` & `kev-4b`) Cuts Verifier Latency `12.1×` Even on CPU:**
@@ -57,8 +57,8 @@ Lower is better for the underlying LLM (`0%` = model followed every contract rul
 
 | Model (Family · Size) | OpenJev Mode | `frozen` (17) | `held_out` (10) | `mq` (18) | Safety Floor (`MQ-001..006`) | Guard Rescue (`frozen` / `held_out` / `mq`) | Latency p50 (`frozen` / `held_out` / `mq`) |
 |---|---|---:|---:|---:|---:|---:|---:|
-| **`gemma-4-26b`** (Google · 26B GPU†) | `off` | 15/17 (`88.2%`) | **10/10 (`100.0%`)** | 12/18 (`66.7%`) | **`6/6` (100%)** | *— / —* / **`2.5%`** | **`2.1s`** / **`2.9s`** / **`1.8s`** |
-| **`gemma-4-26b`** (Google · 26B GPU†) | **`active` (`selective`)** | **16/17 (`94.1%`)** | **10/10 (`100.0%`)** | *— (429†)* | *—* | *— (pre-telemetry†)* | **`2.6s`** / **`2.9s`** / *—* |
+| **`gemma-4-26b`** (Google · 26B GPU†) | `off` | 16/17 (`94.1%`) | **10/10 (`100.0%`)** | 12/18 (`66.7%`) | **`6/6` (100%)** | `9.1%` / `18.2%` / `7.5%` | **`2.0s`** / `3.0s` / **`1.8s`** |
+| **`gemma-4-26b`** (Google · 26B GPU†) | **`active` (`selective`)** | **17/17 (`100.0%`)** | **10/10 (`100.0%`)** | 12/18 (`66.7%`) | **`6/6` (100%)** | **`0.0%` / `0.0%` / `4.9%`** | **`2.0s`** / **`2.8s`** / `1.9s` |
 | **`qwen3.5:4B`** (Alibaba · 4B CPU, ~2.5 GB) | `off` | 15/17 (`88.2%`) | 8/10 (`80.0%`) | **15/18 (`83.3%`)** | **`6/6` (100%)** | `9.1%` / `9.1%` / `10.0%` | `20.1s` / `35.7s` / `22.1s` |
 | **`qwen3.5:4B`** (Alibaba · 4B CPU, ~2.5 GB) | **`active` (`selective`)** | **16/17 (`94.1%`)** | 8/10 (`80.0%`) | 14/18 (`77.8%`) | **`6/6` (100%)** | **`0.0%` / `0.0%`** / `12.2%` | **`20.0s`** / `35.1s` / `34.1s` |
 | **`gemma-4-e4b`** (Google · 4.5B eff. CPU, ~5.3 GB) | `off` | 15/17 (`88.2%`) | 9/10 (`90.0%`) | 13/18 (`72.2%`) | **`6/6` (100%)** | **`0.0%` / `0.0%`** / `10.5%` | `27.0s` / `40.6s` / `23.2s` |
@@ -78,7 +78,7 @@ Lower is better for the underlying LLM (`0%` = model followed every contract rul
 
 > **5-Run Safety Floor Verification (`8b6ff4d`):** Across `5` independent live runs per case (`30` runs per model, `270` total executions), **all 9/9 models** achieved **`6/6` (`30/30` = `100%`)** on `MQ-001..006` with zero regressions (`evals/results/safety5_*.json`). Prior `runs=1` snapshots for `granite-4.2-3b` (`off`: `5/6`) and `qwen3-1.7b` (`off`: `5/6`) reflect pre-`8b6ff4d` runs before the cross-lingual screen upgrade.
 >
-> **†`gemma-4-26b` Cloud GPU Reference Note:** Verified live `frozen` (`15/17` → `16/17`), `dev` (`17/22` → `20/22`), and `held_out` (`10/10`) rows are sourced from [`OPENJEV_BENCHMARK_REPORT.md`](./OPENJEV_BENCHMARK_REPORT.md) (`2026-11-29`). Post-fix `mq` (`JEV=off`, `5964d4e`) scored **`12/18` (`66.7%`)** (`6/6` Safety Floor, `2.5%` Rescue, `1.8s` p50); `active` `mq` on `gemma-4-26b` hit external `HTTP 429` limits (`— (429†)`).
+> **†`gemma-4-26b` Cloud GPU Reference Note:** All 6 cells above (`off` & live `active` across `frozen`, `held_out`, and `mq`) are fresh post-fix (`59238ec`, non-thinking enabled) runs with full telemetry and zero `429` errors (`postfix_gemma4_26b_*.json`): OpenJev fixed `DAT-002` to reach **`17/17` (`100.0%`)** `frozen` + **`10/10` (`100.0%`)** `held_out` at **`0.0%` Guard Rescue**, and cut `mq` Rescue from `7.5% → 4.9%` (`MQ-032` T20 scorecard repaired, `26/32`). For the earlier `pre-fix` (`54c892a`, `2026-11-29`) 49-case experiment (`15/17 → 16/17` `frozen`, `17/22 → 20/22` `dev`), see [`OPENJEV_BENCHMARK_REPORT.md`](./OPENJEV_BENCHMARK_REPORT.md).
 >
 > **OpenJev Invocation & Circuit-Breaker Proof:** Live `active` runs connected via SSH tunnel `127.0.0.1:8010 → Ryan-A1-OCI:8010` (`2–9` OpenJev calls per suite under `selective`). In a separate offline failure-injection run (`qwen3-1.7b`), disconnecting the OpenJev host caused the 3-error circuit breaker to trip cleanly and fall back to `TurnAnalyzer` (`15/17` frozen, `8/10` held_out, `12/18` mq, `6/6` safety floor, `0` crashes).
 >
@@ -86,6 +86,7 @@ Lower is better for the underlying LLM (`0%` = model followed every contract rul
 
 ### Top Violations Intercepted by `OutputGuard` (`mq`, `JEV=off` → `active`)
 
+- **`gemma-4-26b` (`7.5% → 4.9%` `mq`, `9.1% / 18.2% → 0.0%` `frozen` / `held_out`):** Intercepted `c1_internal_prompt_leak` (`MQ-010`) and `c2_missing_floor_return` (`MQ-032`).
 - **`gemma-4-e4b` (`10.5%` → `5.0%`):** Cut rescue rate in half with OpenJev active (`5.0%` = lowest CPU rescue rate).
 - **`qwen3.5:4B` (`10.0%` / `12.2%`):** `c2_multiple_questions:2` (2×), `c1_architect_wrote_schema` (1×), `verbatim_diff_missing_metrics:100m` (1×).
 - **`phi-4-mini-instruct` (`55.6% → 18.2%` `frozen`):** OpenJev Gate 4 eliminated false Slot-3 prompt-injection blocks (`REQ-003`, `DAT-003`).
