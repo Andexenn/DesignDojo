@@ -575,14 +575,14 @@ export function BenchmarkModal({
                     <div className="flex items-center gap-2">
                       <Gauge className="w-3.5 h-3.5 text-bamboo" />
                       <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400 font-mono">
-                        Decision Engine Latency: OpenJev (:8010) vs SystemOne (:8081)
+                        Decision Engine Latency: Ryan-A1 (:8010) vs Co-Located (:8081)
                       </h3>
                     </div>
                     <span className="text-[10px] font-mono text-slate-500">
                       12-Probe Safety &amp; Routing Suite
                     </span>
                   </div>
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                     {report.decision_engines.map((eng) => (
                       <div
                         key={eng.model}

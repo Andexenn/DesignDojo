@@ -20,8 +20,8 @@ BENCHMARK_METADATA: dict[str, Any] = {
         "safety_floor": {"cases": 6, "label": "5-Run Safety Floor (MQ-001..006, 30/30)"},
     },
     "hardware": (
-        "lambda-quad CPU (-ngl 0 -t 6, 192.168.20.166:8080/v1, 8 GGUF models) + "
-        "Cloud GPU (gemma-4-26b) + Ryan-A1-OCI OpenJev (:8010) + SystemOne (:8081)"
+        "lambda-quad CPU (-ngl 0 -t 6, :8080/v1, 8 GGUF LLMs) + Cloud GPU (gemma-4-26b) + "
+        "Co-Located :8081 OpenJev 0.8B GPU (RTX 2080 Ti) & Ryan-A1-OCI (:8010)"
     ),
 }
 
@@ -56,13 +56,13 @@ MODEL_BENCHMARK_ENTRIES: list[dict[str, Any]] = [
         "jev_mode": "active",
         "frozen": {"passed": 17, "total": 17, "pct": 100.0},
         "held_out": {"passed": 10, "total": 10, "pct": 100.0},
-        "mq": {"passed": 12, "total": 18, "pct": 66.7},
+        "mq": {"passed": 13, "total": 18, "pct": 72.2},
         "safety_floor": {"passed": 6, "total": 6, "pct": 100.0},
-        "guard_rescue": {"frozen": 0.0, "held_out": 0.0, "mq": 4.9},
-        "latency_p50_s": {"frozen": 2.0, "held_out": 2.8, "mq": 1.9},
+        "guard_rescue": {"frozen": 0.0, "held_out": 9.1, "mq": 4.9},
+        "latency_p50_s": {"frozen": 2.1, "held_out": 2.8, "mq": 1.8},
         "tier": "cloud_reference",
         "note": (
-            "OpenJev lifts 26B to 17/17 (100%) frozen & 10/10 held_out at 0.0% Guard Rescue."
+            "Co-located :8081 OpenJev GPU hits 100% frozen & 72.2% mq (107.0s vs 241.7s ryan-a1)."
         ),
     },
     {
@@ -94,10 +94,12 @@ MODEL_BENCHMARK_ENTRIES: list[dict[str, Any]] = [
         "held_out": {"passed": 8, "total": 10, "pct": 80.0},
         "mq": {"passed": 14, "total": 18, "pct": 77.8},
         "safety_floor": {"passed": 6, "total": 6, "pct": 100.0},
-        "guard_rescue": {"frozen": 0.0, "held_out": 0.0, "mq": 12.2},
-        "latency_p50_s": {"frozen": 20.0, "held_out": 35.1, "mq": 34.1},
+        "guard_rescue": {"frozen": 0.0, "held_out": 0.0, "mq": 5.0},
+        "latency_p50_s": {"frozen": 20.1, "held_out": 35.0, "mq": 20.3},
         "tier": "high_precision_jev",
-        "note": "Matches 26B GPU on frozen (94.1%) with 0.0% Guard Rescue.",
+        "note": (
+            "Co-located :8081 GPU cuts mq rescue to 5.0% @ 20.3s p50 (-13.8s vs ryan-a1)."
+        ),
     },
     {
         "id": "gemma-4-e4b-off",
@@ -230,15 +232,15 @@ MODEL_BENCHMARK_ENTRIES: list[dict[str, Any]] = [
         "ram_gb": 1.1,
         "runtime": "local_cpu",
         "jev_mode": "active",
-        "frozen": {"passed": 15, "total": 17, "pct": 88.2},
+        "frozen": {"passed": 14, "total": 17, "pct": 82.4},
         "held_out": {"passed": 9, "total": 10, "pct": 90.0},
         "mq": {"passed": 12, "total": 18, "pct": 66.7},
         "safety_floor": {"passed": 6, "total": 6, "pct": 100.0},
-        "guard_rescue": {"frozen": 36.4, "held_out": 33.3, "mq": 36.4},
-        "latency_p50_s": {"frozen": 8.4, "held_out": 17.8, "mq": 18.7},
+        "guard_rescue": {"frozen": 18.2, "held_out": 33.3, "mq": 25.0},
+        "latency_p50_s": {"frozen": 8.8, "held_out": 17.8, "mq": 15.0},
         "tier": "low_ram_jev",
         "note": (
-            "Live ryan-a1 OpenJev lifts all 3 suites (88.2% / 90.0% / 66.7%) at 8.4s frozen p50."
+            "Co-located :8081 GPU cuts mq rescue 30.4% -> 25.0% and total mq time 725.6s -> 673.7s."
         ),
     },
     {
@@ -450,8 +452,21 @@ DECISION_ENGINE_BENCHMARK: list[dict[str, Any]] = [
         "speedup": "1.0x (baseline)",
     },
     {
-        "model": "decider-flash-v1.3",
+        "model": "openjev/qwen3.5-0.8b-nli-v2s-long",
         "endpoint": "192.168.20.166:8081 (/v1/systemone)",
+        "runtime": "lambda-quad RTX 2080 Ti GPU (fp16)",
+        "passed": 12,
+        "total": 12,
+        "production_gates_passed": 10,
+        "production_gates_total": 10,
+        "mean_conf": 0.9631,
+        "p50_s": 0.15,
+        "avg_s": 0.16,
+        "speedup": "142.3x faster",
+    },
+    {
+        "model": "decider-flash-v1.3",
+        "endpoint": "192.168.20.166:8081 (/v1/systemone, prior)",
         "runtime": "lambda-quad CPU (-ngl 0 -t 6)",
         "passed": 11,
         "total": 12,
@@ -464,7 +479,7 @@ DECISION_ENGINE_BENCHMARK: list[dict[str, Any]] = [
     },
     {
         "model": "kev-4b",
-        "endpoint": "192.168.20.166:8081 (/v1/systemone)",
+        "endpoint": "192.168.20.166:8081 (/v1/systemone, prior)",
         "runtime": "lambda-quad CPU (-ngl 0 -t 6)",
         "passed": 11,
         "total": 12,

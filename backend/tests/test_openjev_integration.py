@@ -350,3 +350,73 @@ def test_jev_gate3_preserves_panel_balance_and_skips_unambiguous_turns() -> None
     assert out_rescue.speaker_domain == "architect"
     assert rep_rescue.invoked is True
     assert calls == 1
+
+
+@pytest.mark.asyncio
+async def test_openjev_client_falls_back_to_systemone_and_caches_protocol() -> None:
+    """Client auto-falls back from 404 /decide to /v1/systemone and caches per URL."""
+    seen_paths: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_paths.append(request.url.path)
+        if request.url.path == "/health":
+            return httpx.Response(200, json={"status": "ok", "model": "openjev/0.8b"})
+        if request.url.path == "/decide":
+            return httpx.Response(404, json={"detail": "Not Found"})
+        if request.url.path == "/v1/systemone":
+            body = json.loads(request.content.decode())
+            q = body["questions"]["decision"]
+            assert q["type"] == "choice"
+            assert set(q["criteria"].keys()) == {"architect", "skeptic"}
+            return httpx.Response(
+                200,
+                json={
+                    "probability_method": "normalized_entailment_v1",
+                    "answers": {
+                        "decision": {
+                            "type": "choice",
+                            "choice": "skeptic",
+                            "confidence": 0.90,
+                            "probabilities": {"architect": 0.05, "skeptic": 0.95},
+                        }
+                    },
+                },
+            )
+        return httpx.Response(404)
+
+    client = _mock_client(handler, api_key="sysone-token", failure_limit=2)
+    res1 = client.decide(
+        state="Stage: DEEP_DIVE. Candidate: Add Redis cache.",
+        instructions="Pick specialist.",
+        options={"architect": "DB", "skeptic": "Cache"},
+    )
+    assert res1.top_option == ("skeptic", pytest.approx(0.95))
+    assert res1.probability_method == "normalized_entailment_v1"
+    assert client.is_circuit_open is False
+
+    # Second call goes straight to /v1/systemone without re-hitting /decide
+    res2 = client.decide(
+        state="Stage: DEEP_DIVE. Candidate: Shard DB.",
+        instructions="Pick specialist.",
+        options={"architect": "DB", "skeptic": "Cache"},
+    )
+    assert res2.top_option == ("skeptic", pytest.approx(0.95))
+    assert seen_paths == ["/decide", "/v1/systemone", "/v1/systemone"]
+
+    # Explicit /v1/systemone suffix resolves /health at root and posts directly
+    direct_client = OpenJevClient(
+        base_url="http://sysone.test:8081/v1/systemone",
+        timeout=5.0,
+        transport=httpx.MockTransport(handler),
+        async_transport=httpx.MockTransport(handler),
+    )
+    seen_paths.clear()
+    h = direct_client.health()
+    assert h["status"] == "ok"
+    res3 = await direct_client.adecide(
+        state="Stage: DEEP_DIVE. Candidate: Cache.",
+        instructions="Pick specialist.",
+        options={"architect": "DB", "skeptic": "Cache"},
+    )
+    assert res3.top_option == ("skeptic", pytest.approx(0.95))
+    assert seen_paths == ["/health", "/v1/systemone"]

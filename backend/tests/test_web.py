@@ -157,9 +157,10 @@ def test_benchmarks_endpoint_and_advisory():
         "gemma-3-1b-qat",
         "llama-3.2-1b",
     }
-    assert len(payload["decision_engines"]) == 3
+    assert len(payload["decision_engines"]) == 4
     assert {e["model"] for e in payload["decision_engines"]} == {
         "AlexWortega/openjev",
+        "openjev/qwen3.5-0.8b-nli-v2s-long",
         "decider-flash-v1.3",
         "kev-4b",
     }
