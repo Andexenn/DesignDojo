@@ -111,41 +111,6 @@ Full per-case methodology &amp; `JEV=off` / `+Jev` snapshots: **[`docs/benchmark
 
 ---
 
-## 📁 Repository Structure
-
-```text
-DesignDojo/
-├── docs/                           # Organized documentation (see docs/README.md)
-│   ├── architecture/               # Core specs, Agent Contracts (C1-C9), MCP design
-│   ├── benchmarks/                 # OpenJev A/B benchmark report & QA/SSE plan
-│   ├── evals/                      # GRADING, DEV-SET, EVAL-CASES, CALIBRATION
-│   ├── plans/                      # OCI deployment, Edge-Case & Regex plans
-│   └── archive/                    # Historical build plans & review exports
-│
-├── data/
-│   ├── problems/                   # Problem configurations with question banks & scale facts
-│   │   ├── url-shortener.json      # White -> Green belt kata
-│   │   ├── vietnam-toll-network.json # Yellow -> Blue belt kata
-│   │   ├── notification-service.json # Yellow -> Blue belt kata
-│   │   └── news-feed.json          # Yellow -> Black belt kata
-│   └── fixtures/                   # Pre-seeded InterviewState snapshots
-│       └── states.json             # Snapshots for testing mid-flight interview states
-│
-├── evals/                          # Evaluation suites & playtest calibration
-│   ├── evals.yaml                  # Frozen 27-case behavioral regression suite (v1.1, L2)
-│   ├── dev_evals.yaml              # Scratch dev test cases for prompt tuning (L1)
-│   └── transcripts/                # Playtest transcript repository & protocol
-│       └── README.md               # JSONL schema, persona guidelines & 24h reading protocol
-│
-├── scripts/                        # Automation & testing utilities
-│   └── validate_data.py            # Dataset and cross-reference validation tool
-│
-├── .gitignore                      # Git ignore rules for Python, Node, Vite/Next.js, and env
-└── README.md                       # Project entry point & overview
-```
-
----
-
 ## 🚀 Quickstart
 
 ### 1. Install & Launch (Web Browser Experience)
@@ -213,60 +178,9 @@ Traces are automatically stored locally in SQLite (`data/observability/traces.db
 
 ---
 
-### 2. Validate Datasets & Eval Suites (Repo Mode)
-Ensure all problem definitions, test fixtures, and YAML evaluation cases are structurally consistent and valid:
-
-```bash
-python scripts/validate_data.py
-```
-
-Expected output:
-```text
-============================================================
-DesignDojo - Dataset & Eval Suite Validation
-============================================================
---> Checking problem configs in data/problems/...
-    Loaded 4 problem configs: ['news-feed', 'notification-service', 'url-shortener', 'vietnam-toll-network']
---> Checking state fixtures in data/fixtures/states.json...
-    Loaded 17 fixtures: [...]
---> Checking Frozen Eval Suite in evals/evals.yaml...
-    Loaded 17 cases in Frozen Eval Suite
---> Checking Dev Scratch Suite in evals/dev_evals.yaml...
-    Loaded 22 cases in Dev Scratch Suite
---> Checking Held-Out Blind Suite in evals/held_out_evals.yaml...
-    Loaded 10 cases in Held-Out Blind Suite
---> Checking Model-Qualification Suite in evals/mq_evals.yaml...
-    Loaded 18 cases in Model-Qualification Suite
-------------------------------------------------------------
-SUCCESS: All datasets, fixtures, and eval suites are consistent and valid!
-Summary: 4 problems | 17 fixtures | 17 frozen cases | 22 dev cases | 10 held-out cases | 18 mq cases
-============================================================
-```
-
-### 2. Inspect Problem Configs
+## 🧩 Inspect Problem Configs
 Problem files located in [`data/problems/`](file:///data/problems/) include comprehensive domain knowledge:
 * `seed_requirements`: Initial scale, latency, durability, and functional requirements.
 * `scale_facts`: Real-world numerical anchors (e.g., Hello Interview 2026 numbers, Discord Cassandra lessons).
 * `expected_components` & `common_pitfalls`: Core architectural criteria for each challenge.
 * `question_bank`: Specific probing questions for the Analyst, Architect, and Skeptic personas.
-
----
-
-## 🎯 The Three-Layer Calibration Strategy
-
-To prevent overfitting prompts to the test suite, DesignDojo implements a 3-layer data partition:
-1. **L1 — Dev Layer (`evals/dev_evals.yaml` & `evals/transcripts/`):** Scratch cases and annotated playtest logs used to iterate prompts and guardrails.
-2. **L2 — Frozen Suite (`evals/evals.yaml`):** The 27-case regression suite (v1.1) locked for benchmark reporting.
-3. **L3 — Held-Out Set (`docs/evals/DEV-SET.md` Layer 3):** 5 blind cases written independently to verify true generalization before final submission.
-
----
-
-## 📜 Build Plan & Descope Ladder
-
-Designed for sustainable execution across 6 weeks with a formal **descope ladder** to guarantee an on-time demo:
-* **Rung 0:** Win Tier B (Spline 3D lobby, belt record wall) — *Saves ~15–17 hrs, zero damage*.
-* **Rung 0.5:** Jev decision layer — Flip `use_jev_moderator` off; reverts to Haiku fallback — *Saves ~5 hrs, zero damage*.
-* **Rung 1:** News-feed problem — Demo 2 problems (White & Green belts) — *Saves ~6–8 hrs*.
-* **Rung 2:** Session resume demo — *Saves ~4 hrs*.
-* **Rung 3:** Eval suite 17 → 12 cases — *Saves ~6–8 hrs*.
-* **Never Cut:** 5 agents, eval suite existence, evidence-based scorecard, deployed URL, SSE streaming.
