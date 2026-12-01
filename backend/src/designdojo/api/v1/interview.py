@@ -18,7 +18,11 @@ from designdojo.models.state import (
     TurnRequest,
     TurnResponse,
 )
-from designdojo.schemas.observability import InterviewSessionResponse
+from designdojo.schemas.observability import (
+    InterviewSessionResponse,
+    SessionListResponse,
+    SessionLookupRequest,
+)
 from designdojo.services.interview_service import InterviewService
 
 router = APIRouter(prefix="/interview", tags=["Interview"])
@@ -58,6 +62,27 @@ async def submit_turn(
             limit_per_hour=cfg_settings.free_tier_turns_per_hour,
         )
     return await service.asubmit_turn(payload, credentials=credentials)
+
+
+@router.get("/sessions", response_model=SessionListResponse)
+async def list_interview_sessions(
+    limit: int = 50,
+    service: InterviewService = Depends(get_interview_service),
+    cfg_settings: Settings = Depends(get_settings),
+) -> SessionListResponse:
+    """Lists persisted sessions in local mode; returns empty in multi-user cloud mode."""
+    if cfg_settings.deployment_mode == "cloud":
+        return SessionListResponse(sessions=[])
+    return await service.alist_sessions(limit=limit)
+
+
+@router.post("/sessions/lookup", response_model=SessionListResponse)
+async def lookup_interview_sessions(
+    payload: SessionLookupRequest,
+    service: InterviewService = Depends(get_interview_service),
+) -> SessionListResponse:
+    """Fetches live session summaries only for session IDs already owned by the client."""
+    return await service.alist_sessions(session_ids=payload.session_ids)
 
 
 @router.get("/{session_id}", response_model=InterviewSessionResponse)

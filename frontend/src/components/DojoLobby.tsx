@@ -5,11 +5,12 @@ import {
   Activity,
   ArrowRight,
   ChevronRight,
+  MessageSquare,
   Settings,
   SlidersHorizontal,
-  Swords,
 } from "lucide-react";
-import { AGENTS, BELTS, formatProviderName, PANEL_AGENT_IDS } from "@/lib/dojo-constants";
+import { DesignDojoLogo } from "@/components/DesignDojoLogo";
+import { AGENTS, BELTS, PANEL_AGENT_IDS } from "@/lib/dojo-constants";
 import type { AgentId, ProblemMeta } from "@/lib/types";
 
 interface DojoLobbyProps {
@@ -20,9 +21,10 @@ interface DojoLobbyProps {
   onSelectBelt: (belt: string) => void;
   onEnterDojo: (problemId: string, belt: string) => void;
   isStarting: boolean;
-  providerLabel: string;
-  jevEnabled: boolean;
+  isConversationsOpen?: boolean;
+  conversationCount: number;
   traceCount: number;
+  onOpenConversations: () => void;
   onOpenConfig: () => void;
   onOpenTraces: () => void;
 }
@@ -37,9 +39,10 @@ export function DojoLobby({
   onSelectBelt,
   onEnterDojo,
   isStarting,
-  providerLabel,
-  jevEnabled,
+  isConversationsOpen = false,
+  conversationCount,
   traceCount,
+  onOpenConversations,
   onOpenConfig,
   onOpenTraces,
 }: DojoLobbyProps) {
@@ -51,17 +54,27 @@ export function DojoLobby({
   return (
     <div className="min-h-screen bg-sumi-vignette bg-tatami-grid flex flex-col">
       {/* Minimalist Header */}
-      <header className="h-16 px-6 sm:px-10 flex items-center justify-between max-w-5xl w-full mx-auto">
-        <div className="flex items-center gap-2.5 select-none">
-          <div className="w-7 h-7 rounded-lg bg-torii/15 border border-torii/40 flex items-center justify-center">
-            <Swords className="w-3.5 h-3.5 text-torii" />
-          </div>
-          <span className="font-bold tracking-tight text-slate-100 text-[15px]">
-            Design<span className="text-slate-400 font-medium">Dojo</span>
-          </span>
-        </div>
+      <header className="h-20 px-6 sm:px-10 flex items-center justify-between max-w-5xl w-full mx-auto">
+        <DesignDojoLogo />
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onOpenConversations}
+            className={`h-9 px-3 rounded-lg border text-xs flex items-center gap-1.5 transition-colors duration-150 ${
+              isConversationsOpen
+                ? "bg-white/[0.08] border-white/[0.16] text-white"
+                : "bg-white/[0.03] hover:bg-white/[0.07] border-white/[0.07] text-slate-400 hover:text-slate-200"
+            }`}
+            title="Toggle conversations sidebar"
+          >
+            <MessageSquare className="w-3.5 h-3.5 text-torii" />
+            <span className="hidden sm:inline">Conversations</span>
+            {conversationCount > 0 && (
+              <span className="font-mono text-[10px] text-slate-500">{conversationCount}</span>
+            )}
+          </button>
+
           <button
             type="button"
             onClick={onOpenTraces}
@@ -78,19 +91,12 @@ export function DojoLobby({
           <button
             type="button"
             onClick={onOpenConfig}
-            className="h-9 px-3 rounded-lg bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.07] text-xs text-slate-400 hover:text-slate-200 flex items-center gap-2 transition-colors duration-150"
-            title="Configure LLM provider & OpenJev verifier"
+            aria-label="Settings"
+            className="h-9 px-3 rounded-lg bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.07] text-xs text-slate-400 hover:text-slate-200 flex items-center gap-1.5 transition-colors duration-150"
+            title="Settings"
           >
-            <span className="w-1.5 h-1.5 rounded-full bg-bamboo" />
-            <span className="font-mono text-[11px] hidden sm:inline">
-              {formatProviderName(providerLabel)}
-            </span>
-            {jevEnabled && (
-              <span className="hidden sm:inline px-1.5 py-0.5 rounded bg-bamboo/15 text-bamboo font-mono text-[10px]">
-                +Jev
-              </span>
-            )}
             <Settings className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Settings</span>
           </button>
         </div>
       </header>

@@ -127,11 +127,31 @@ export interface InterviewStatePayload {
   exitCriteria?: Record<string, boolean>;
   sessionTokensUsed?: number;
   budgetDegraded?: boolean;
+  messages?: Array<{
+    role?: string;
+    sender?: string;
+    content?: string;
+    original_content?: string | null;
+    timestamp?: string;
+  }>;
   memory?: {
     summary?: string;
     compacted_up_to_index?: number;
     compaction_count?: number;
   };
+}
+
+export interface SessionSummaryItem {
+  session_id: string;
+  problem_id: string;
+  stage: string;
+  turn_count: number;
+  updated_at: string;
+  completed: boolean;
+  score?: number | null;
+  belt?: string | null;
+  preview: string;
+  message_count: number;
 }
 
 export interface TraceSummary {

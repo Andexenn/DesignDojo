@@ -23,3 +23,24 @@ class InterviewSessionResponse(BaseModel):
     session_id: str
     state: InterviewState
     checkpoints: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class SessionSummaryItem(BaseModel):
+    session_id: str
+    problem_id: str
+    stage: str
+    turn_count: int
+    updated_at: str
+    completed: bool = False
+    score: int | None = None
+    belt: str | None = None
+    preview: str = ""
+    message_count: int = 0
+
+
+class SessionListResponse(BaseModel):
+    sessions: list[SessionSummaryItem] = Field(default_factory=list)
+
+
+class SessionLookupRequest(BaseModel):
+    session_ids: list[str] = Field(default_factory=list, max_length=50)

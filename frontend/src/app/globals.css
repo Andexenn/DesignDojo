@@ -111,6 +111,17 @@ body {
   }
 }
 
+@keyframes dojo-slide-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(-16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
 @keyframes dojo-breathe {
   0%,
   100% {
@@ -164,6 +175,10 @@ body {
   animation: dojo-slide-in-right 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+.animate-dojo-slide-left {
+  animation: dojo-slide-in-left 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 .animate-dojo-breathe {
   animation: dojo-breathe 2.4s ease-in-out infinite;
 }
@@ -212,6 +227,7 @@ body {
   .animate-dojo-fade-in,
   .animate-dojo-scale-in,
   .animate-dojo-slide-right,
+  .animate-dojo-slide-left,
   .animate-dojo-breathe,
   .animate-dojo-dot-1,
   .animate-dojo-dot-2,

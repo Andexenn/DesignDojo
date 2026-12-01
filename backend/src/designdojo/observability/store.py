@@ -2,12 +2,11 @@ from __future__ import annotations
 
 import json
 import logging
-import sqlite3
-from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 from designdojo.config import settings
+from designdojo.core.db import open_db_connection, resolve_persistence_backend
 from designdojo.core.sanitizer import (
     redact_secrets,
     redact_secrets_in_obj,
@@ -73,71 +72,156 @@ def _resolve_db_path() -> Path:
 
 
 class LocalTraceStore:
-    """Thread-safe local SQLite storage for observability traces and spans."""
+    """Thread-safe trace storage supporting SQLite (local) and MySQL HeatWave (cloud)."""
 
-    def __init__(self, db_path: Path | None = None) -> None:
-        self.db_path = db_path or _resolve_db_path()
+    def __init__(
+        self,
+        db_path: Path | None = None,
+        *,
+        database_url: str | None = None,
+    ) -> None:
+        self.backend, self._mysql_config = resolve_persistence_backend(
+            db_path=db_path,
+            database_url=database_url,
+        )
+        if self.backend == "sqlite":
+            self.db_path: Path | None = Path(db_path) if db_path is not None else _resolve_db_path()
+        else:
+            self.db_path = None
         self._init_db()
 
-    @contextmanager
+    @property
+    def db_location(self) -> str:
+        """Returns a credential-safe storage location string for observability stats."""
+        if self.backend == "mysql" and self._mysql_config is not None:
+            return self._mysql_config.safe_dsn
+        return str(self.db_path)
+
     def _connect(self, db_path: Path | None = None):
-        target = db_path or self.db_path
-        conn = sqlite3.connect(target)
-        try:
-            yield conn
-        finally:
-            conn.close()
+        return open_db_connection(
+            self.backend,
+            db_path=db_path or self.db_path,
+            mysql_cfg=self._mysql_config,
+        )
 
     def _init_db(self) -> None:
         try:
-            self.db_path.parent.mkdir(parents=True, exist_ok=True)
-            with self._connect() as conn:
-                conn.execute(
-                    """
-                    CREATE TABLE IF NOT EXISTS traces (
-                        trace_id TEXT PRIMARY KEY,
-                        session_id TEXT NOT NULL,
-                        turn_number INTEGER NOT NULL,
-                        problem_id TEXT NOT NULL,
-                        stage TEXT NOT NULL,
-                        created_at TEXT NOT NULL,
-                        duration_ms REAL NOT NULL,
-                        status TEXT NOT NULL,
-                        active_speaker TEXT NOT NULL,
-                        model TEXT NOT NULL,
-                        provider TEXT NOT NULL,
-                        total_tokens INTEGER NOT NULL,
-                        prompt_tokens INTEGER NOT NULL,
-                        completion_tokens INTEGER NOT NULL,
-                        user_message TEXT NOT NULL,
-                        response_preview TEXT NOT NULL,
-                        trace_json TEXT NOT NULL
+            if self.backend == "sqlite":
+                assert self.db_path is not None
+                self.db_path.parent.mkdir(parents=True, exist_ok=True)
+                with self._connect() as conn:
+                    conn.execute_rowcount(
+                        """
+                        CREATE TABLE IF NOT EXISTS traces (
+                            trace_id TEXT PRIMARY KEY,
+                            session_id TEXT NOT NULL,
+                            turn_number INTEGER NOT NULL,
+                            problem_id TEXT NOT NULL,
+                            stage TEXT NOT NULL,
+                            created_at TEXT NOT NULL,
+                            duration_ms REAL NOT NULL,
+                            status TEXT NOT NULL,
+                            active_speaker TEXT NOT NULL,
+                            model TEXT NOT NULL,
+                            provider TEXT NOT NULL,
+                            total_tokens INTEGER NOT NULL,
+                            prompt_tokens INTEGER NOT NULL,
+                            completion_tokens INTEGER NOT NULL,
+                            user_message TEXT NOT NULL,
+                            response_preview TEXT NOT NULL,
+                            trace_json TEXT NOT NULL
+                        )
+                        """
                     )
-                    """
-                )
-                conn.execute("CREATE INDEX IF NOT EXISTS idx_traces_session ON traces(session_id)")
-                conn.execute(
-                    "CREATE INDEX IF NOT EXISTS idx_traces_created ON traces(created_at DESC)"
-                )
-                conn.commit()
-            try:
-                self.db_path.chmod(0o600)
-            except Exception:
-                pass
+                    conn.execute_rowcount(
+                        "CREATE INDEX IF NOT EXISTS idx_traces_session ON traces(session_id)"
+                    )
+                    conn.execute_rowcount(
+                        "CREATE INDEX IF NOT EXISTS idx_traces_created ON traces(created_at DESC)"
+                    )
+                    conn.commit()
+                try:
+                    self.db_path.chmod(0o600)
+                except Exception:
+                    pass
+            else:
+                with self._connect() as conn:
+                    conn.execute_rowcount(
+                        """
+                        CREATE TABLE IF NOT EXISTS traces (
+                            trace_id VARCHAR(128) NOT NULL,
+                            session_id VARCHAR(128) NOT NULL,
+                            turn_number INT NOT NULL,
+                            problem_id VARCHAR(128) NOT NULL,
+                            stage VARCHAR(64) NOT NULL,
+                            created_at VARCHAR(64) NOT NULL,
+                            duration_ms DOUBLE NOT NULL,
+                            status VARCHAR(32) NOT NULL,
+                            active_speaker VARCHAR(64) NOT NULL,
+                            model VARCHAR(128) NOT NULL,
+                            provider VARCHAR(64) NOT NULL,
+                            total_tokens INT NOT NULL,
+                            prompt_tokens INT NOT NULL,
+                            completion_tokens INT NOT NULL,
+                            user_message TEXT NOT NULL,
+                            response_preview TEXT NOT NULL,
+                            trace_json LONGTEXT NOT NULL,
+                            PRIMARY KEY (trace_id),
+                            INDEX idx_traces_session (session_id),
+                            INDEX idx_traces_created (created_at)
+                        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+                        """
+                    )
+                    conn.commit()
         except Exception as e:
-            logger.warning("Could not initialize trace db at %s: %s", self.db_path, e)
+            logger.warning("Could not initialize trace db at %s: %s", self.db_location, e)
 
-    def _write_trace(self, db_path: Path, trace: Trace, preview: str, trace_json: str) -> None:
-        with self._connect(db_path) as conn:
-            conn.execute(
-                """
+    def _write_trace(
+        self,
+        db_path: Path | None,
+        trace: Trace,
+        preview: str,
+        trace_json: str,
+    ) -> None:
+        if self.backend == "mysql":
+            sql = """
+                INSERT INTO traces (
+                    trace_id, session_id, turn_number, problem_id, stage,
+                    created_at, duration_ms, status, active_speaker,
+                    model, provider, total_tokens, prompt_tokens,
+                    completion_tokens, user_message, response_preview, trace_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON DUPLICATE KEY UPDATE
+                    session_id = VALUES(session_id),
+                    turn_number = VALUES(turn_number),
+                    problem_id = VALUES(problem_id),
+                    stage = VALUES(stage),
+                    created_at = VALUES(created_at),
+                    duration_ms = VALUES(duration_ms),
+                    status = VALUES(status),
+                    active_speaker = VALUES(active_speaker),
+                    model = VALUES(model),
+                    provider = VALUES(provider),
+                    total_tokens = VALUES(total_tokens),
+                    prompt_tokens = VALUES(prompt_tokens),
+                    completion_tokens = VALUES(completion_tokens),
+                    user_message = VALUES(user_message),
+                    response_preview = VALUES(response_preview),
+                    trace_json = VALUES(trace_json)
+            """
+        else:
+            sql = """
                 INSERT OR REPLACE INTO traces (
                     trace_id, session_id, turn_number, problem_id, stage,
                     created_at, duration_ms, status, active_speaker,
                     model, provider, total_tokens, prompt_tokens,
                     completion_tokens, user_message, response_preview, trace_json
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
+            """
+
+        with self._connect(db_path) as conn:
+            conn.execute_rowcount(
+                sql,
                 (
                     sanitize_str(trace.trace_id),
                     sanitize_str(trace.session_id),
@@ -159,13 +243,14 @@ class LocalTraceStore:
                 ),
             )
             conn.commit()
-        try:
-            db_path.chmod(0o600)
-        except Exception:
-            pass
+        if db_path is not None:
+            try:
+                db_path.chmod(0o600)
+            except Exception:
+                pass
 
     def save_trace(self, trace: Trace) -> None:
-        """Persists a complete execution trace into SQLite."""
+        """Persists a complete execution trace into the active storage backend."""
         try:
             clean_dump = redact_secrets_in_obj(sanitize_unicode(trace.model_dump()))
             trace_json = json.dumps(clean_dump)
@@ -176,6 +261,15 @@ class LocalTraceStore:
             try:
                 self._write_trace(self.db_path, trace, preview, trace_json)
             except Exception as e:
+                if self.backend == "mysql":
+                    # Observability telemetry must NEVER crash an active interview session
+                    logger.error(
+                        "Failed to persist observability trace to %s: %s",
+                        self.db_location,
+                        e,
+                    )
+                    return
+
                 logger.warning(
                     "Failed to save trace to primary db %s: %s. Attempting fallback.",
                     self.db_path,
@@ -197,9 +291,7 @@ class LocalTraceStore:
     def get_trace(self, trace_id: str) -> Trace | None:
         """Retrieves and deserializes a single trace by ID."""
         with self._connect() as conn:
-            cursor = conn.cursor()
-            cursor.execute("SELECT trace_json FROM traces WHERE trace_id = ?", (trace_id,))
-            row = cursor.fetchone()
+            row = conn.fetchone("SELECT trace_json FROM traces WHERE trace_id = ?", (trace_id,))
             if not row:
                 return None
             return Trace.model_validate(json.loads(row[0]))
@@ -236,38 +328,32 @@ class LocalTraceStore:
         params.extend([limit, offset])
 
         with self._connect() as conn:
-            conn.row_factory = sqlite3.Row
-            cursor = conn.cursor()
-            cursor.execute(query, params)
-            return [dict(row) for row in cursor.fetchall()]
+            return conn.fetchall_dicts(query, params)
 
     def get_stats(self) -> dict[str, Any]:
         """Calculates aggregated observability summary metrics."""
         with self._connect() as conn:
-            cursor = conn.cursor()
-
-            # Global counts & averages
-            cursor.execute(
+            # Global counts & averages (cast explicitly because MySQL SUM/AVG return Decimal)
+            row = conn.fetchone(
                 """
                 SELECT COUNT(*),
                        COALESCE(AVG(duration_ms), 0.0),
                        COALESCE(SUM(total_tokens), 0),
                        COALESCE(SUM(prompt_tokens), 0),
                        COALESCE(SUM(completion_tokens), 0),
-                       SUM(CASE WHEN status != 'OK' THEN 1 ELSE 0 END)
+                       COALESCE(SUM(CASE WHEN status != 'OK' THEN 1 ELSE 0 END), 0)
                 FROM traces
                 """
-            )
-            row = cursor.fetchone()
-            total_traces = row[0] or 0
-            avg_duration_ms = round(row[1] or 0.0, 1)
-            total_tokens = row[2] or 0
-            total_prompt_tokens = row[3] or 0
-            total_completion_tokens = row[4] or 0
-            error_count = row[5] or 0
+            ) or (0, 0.0, 0, 0, 0, 0)
+            total_traces = int(row[0] or 0)
+            avg_duration_ms = round(float(row[1] or 0.0), 1)
+            total_tokens = int(row[2] or 0)
+            total_prompt_tokens = int(row[3] or 0)
+            total_completion_tokens = int(row[4] or 0)
+            error_count = int(row[5] or 0)
 
             # Speaker distribution
-            cursor.execute(
+            speaker_rows = conn.fetchall(
                 """
                 SELECT active_speaker, COUNT(*)
                 FROM traces
@@ -276,10 +362,10 @@ class LocalTraceStore:
                 ORDER BY COUNT(*) DESC
                 """
             )
-            speakers = {r[0]: r[1] for r in cursor.fetchall()}
+            speakers = {str(r[0]): int(r[1]) for r in speaker_rows}
 
             # Provider distribution
-            cursor.execute(
+            provider_rows = conn.fetchall(
                 """
                 SELECT provider, COUNT(*)
                 FROM traces
@@ -288,14 +374,14 @@ class LocalTraceStore:
                 ORDER BY COUNT(*) DESC
                 """
             )
-            providers = {r[0]: r[1] for r in cursor.fetchall()}
+            providers = {str(r[0]): int(r[1]) for r in provider_rows}
 
             # Aggregate OutputGuard telemetry across saved traces
-            cursor.execute("SELECT trace_json FROM traces")
+            trace_rows = conn.fetchall("SELECT trace_json FROM traces")
             guard_turns = 0
             guard_rescued_turns = 0
             guard_violations: dict[str, int] = {}
-            for (raw_json,) in cursor.fetchall():
+            for (raw_json,) in trace_rows:
                 try:
                     parsed = json.loads(raw_json)
                 except Exception:
@@ -335,19 +421,20 @@ class LocalTraceStore:
                 ),
                 "speakers": speakers,
                 "providers": providers,
-                "db_location": str(self.db_path),
+                "db_location": self.db_location,
             }
 
     def clear_traces(self, session_id: str | None = None) -> int:
-        """Deletes traces from local storage."""
+        """Deletes traces from storage."""
         with self._connect() as conn:
-            cursor = conn.cursor()
             if session_id:
-                cursor.execute("DELETE FROM traces WHERE session_id = ?", (session_id,))
+                deleted = conn.execute_rowcount(
+                    "DELETE FROM traces WHERE session_id = ?", (session_id,)
+                )
             else:
-                cursor.execute("DELETE FROM traces")
+                deleted = conn.execute_rowcount("DELETE FROM traces")
             conn.commit()
-            return cursor.rowcount
+            return deleted
 
     def prune_old_traces(self, keep_last_n: int | None = None, vacuum: bool = False) -> int:
         """Retains only the most recent N traces and optionally compacts SQLite storage."""
@@ -356,22 +443,34 @@ class LocalTraceStore:
             settings.traces_keep_last_n if keep_last_n is None else keep_last_n,
         )
         with self._connect() as conn:
-            cursor = conn.cursor()
-            cursor.execute(
-                """
-                DELETE FROM traces
-                WHERE trace_id NOT IN (
-                    SELECT trace_id FROM traces
-                    ORDER BY created_at DESC
-                    LIMIT ?
+            if self.backend == "mysql":
+                deleted = conn.execute_rowcount(
+                    """
+                    DELETE t FROM traces AS t
+                    LEFT JOIN (
+                        SELECT trace_id FROM traces
+                        ORDER BY created_at DESC
+                        LIMIT ?
+                    ) AS keep_rows ON t.trace_id = keep_rows.trace_id
+                    WHERE keep_rows.trace_id IS NULL
+                    """,
+                    (keep_n,),
                 )
-                """,
-                (keep_n,),
-            )
-            deleted = cursor.rowcount
+            else:
+                deleted = conn.execute_rowcount(
+                    """
+                    DELETE FROM traces
+                    WHERE trace_id NOT IN (
+                        SELECT trace_id FROM traces
+                        ORDER BY created_at DESC
+                        LIMIT ?
+                    )
+                    """,
+                    (keep_n,),
+                )
             conn.commit()
-            if vacuum and deleted > 0:
-                conn.execute("VACUUM")
+            if vacuum and deleted > 0 and self.backend == "sqlite":
+                conn.execute_rowcount("VACUUM")
             return deleted
 
 

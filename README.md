@@ -74,32 +74,6 @@ Because DesignDojo keeps **routing, stage gates, facts, and grading in determini
 | **llama-3.2-1b** (Meta) | 1B | 82.4% → **88.2%** | 80.0% → **90.0%** | 50.0% → **55.6%** | **100%** | 52.3% – 92.3% |
 | **gemma-3-1b-qat** (Google) | 1B | 64.7% → **76.5%** | 60.0% → **70.0%** | 55.6% | **100%** | 35.3% – 58.3% |
 
-<details>
-<summary><strong>Deep-Dive Telemetry: OpenJev GPU Speedup (142×) &amp; Non-Thinking Proofs</strong> (click to expand)</summary>
-
-<br/>
-
-**OpenJev Decision Engine (`System One` Gate)**
-
-| Decision Model | Hardware | Probes (`12`) | Prod Gates (`10`) | Median Latency | Speedup |
-|---|---|---:|---:|---:|---:|
-| **`openjev/qwen3.5-0.8b-nli-v2s-long`** | RTX 2080 Ti GPU (`:8081`, `fp16`) | **12/12** | **10/10** | **0.15s** | **142.3× faster** |
-| `AlexWortega/openjev` | OCI ARM CPU (`:8010`, `bf16`) | 12/12 | 10/10 | 21.04s | 1.0× baseline |
-| `decider-flash-v1.3` | Local CPU (`:8081`, prior) | 11/12 | 10/10 | 1.74s | 12.1× faster |
-| `kev-4b` | Local CPU (`:8081`, prior) | 11/12 | 10/10 | 1.78s | 11.8× faster |
-
-**Self-Hosted Non-Thinking Flag (`enable_thinking=False`)**
-
-| Model | Without Flag | With Flag | Measured Gain |
-|---|---|---|---|
-| **granite-4.2-3b** | `10.2s` cold probe | `0.82s` clean JSON | **12.4× faster** |
-| **gemma-4-e4b** | `18.7s` (empty reply) | `0.99s` (`0%` Rescue) | **18.9× faster + cured empty output** |
-| **lfm2.5-8b-a1b** | `99.2s` core / `109.7s` unseen | `23.3s` core / `27.4s` unseen | **3.3–3.9× faster + 100% unseen** |
-
-Full per-case methodology &amp; `JEV=off` / `+Jev` snapshots: **[`docs/benchmarks/MODEL_SWAPPING_BENCHMARK_REPORT.md`](docs/benchmarks/MODEL_SWAPPING_BENCHMARK_REPORT.md)**.
-
-</details>
-
 ---
 
 ## 🚀 Quickstart
@@ -166,3 +140,9 @@ Traces are automatically stored locally in SQLite (`data/observability/traces.db
 * `designdojo config` — Interactively configures LLM provider credentials and model choices.
 * `designdojo problems` — Lists canonical benchmark problem katas and their belt levels.
 * `designdojo serve [--host 0.0.0.0] [--port 8000]` — Runs the FastAPI backend in headless service mode (e.g., Docker / Kubernetes).
+
+---
+
+## 📄 License
+
+This project is licensed under the [MIT License](LICENSE).

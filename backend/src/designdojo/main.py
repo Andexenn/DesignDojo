@@ -6,12 +6,14 @@ and serves static web UI assets.
 
 from __future__ import annotations
 
+import html
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from designdojo.api.router import api_router
@@ -83,7 +85,28 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
 
     # Mount static files for packaged web client if compiled assets are present
     static_dir = Path(__file__).resolve().parent / "static"
-    if (static_dir / "index.html").is_file():
+    index_html_path = static_dir / "index.html"
+    if index_html_path.is_file():
+        raw_index_html = index_html_path.read_text(encoding="utf-8")
+
+        @application.get("/", include_in_schema=False)
+        async def serve_index(request: Request) -> HTMLResponse:
+            origin = html.escape(str(request.base_url).rstrip("/"), quote=True)
+            rendered = raw_index_html.replace(
+                'content="http://localhost:3000/og-image.png"',
+                f'content="{origin}/og-image.png"',
+            ).replace(
+                'content="/og-image.png"',
+                f'content="{origin}/og-image.png"',
+            )
+            if 'property="og:url"' not in rendered:
+                rendered = rendered.replace(
+                    "</head>",
+                    f'<meta property="og:url" content="{origin}/"/></head>',
+                    1,
+                )
+            return HTMLResponse(content=rendered)
+
         application.mount("/", StaticFiles(directory=str(static_dir), html=True), name="static")
     else:
 

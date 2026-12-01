@@ -331,6 +331,7 @@ class Settings(BaseSettings):
     # ------------------------------------------------------------------
     # Data Paths, State Persistence & Storage Retention
     # ------------------------------------------------------------------
+    database_url: str = ""
     problems_dir: str = ""
     prompts_dir: str = ""
     checkpoint_db_path: str = "data/checkpoints/interviews.db"
@@ -385,6 +386,14 @@ class Settings(BaseSettings):
         if self.traces_fallback_db_path:
             return Path(self.traces_fallback_db_path).resolve()
         return (USER_CONFIG_DIR / "traces.db").resolve()
+
+    @property
+    def resolved_database_backend(self) -> Literal["sqlite", "mysql"]:
+        """Uses MySQL only in cloud mode when a `mysql` DATABASE_URL is set; else SQLite."""
+        url = (self.database_url or "").strip().lower()
+        if self.deployment_mode == "cloud" and url.startswith(("mysql://", "mysql+pymysql://")):
+            return "mysql"
+        return "sqlite"
 
     def resolve_provider(self, provider: str | None = None) -> str:
         """Resolves the effective LLM provider (handling `'auto'` credential detection)."""

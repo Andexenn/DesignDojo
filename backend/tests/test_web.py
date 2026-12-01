@@ -2,12 +2,20 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from fastapi.testclient import TestClient
+
 from designdojo import config as config_mod
 from designdojo.config import Settings
-from designdojo.core.dependencies import get_config_service
+from designdojo.core.dependencies import (
+    get_config_service,
+    get_interview_service,
+    get_settings,
+)
+from designdojo.graph.checkpointer import InterviewCheckpointer
 from designdojo.main import app
+from designdojo.models.state import ChatMessage, InterviewState, ScorecardResult
 from designdojo.services.config_service import ConfigService
-from fastapi.testclient import TestClient
+from designdojo.services.interview_service import InterviewService
 
 client = TestClient(app)
 
@@ -22,6 +30,13 @@ def test_static_web_serving():
     if static_index.is_file():
         assert "text/html" in response.headers.get("content-type", "")
         assert "DesignDojo" in response.text
+        assert 'property="og:title"' in response.text
+        assert 'property="og:description"' in response.text
+        assert 'content="http://testserver/og-image.png"' in response.text
+        assert 'name="twitter:card"' in response.text
+        og_img_res = client.get("/og-image.png")
+        assert og_img_res.status_code == 200
+        assert "image/png" in og_img_res.headers.get("content-type", "")
     else:
         assert "application/json" in response.headers.get("content-type", "")
         assert "DesignDojo" in response.json().get("service", "")
@@ -260,3 +275,59 @@ def test_list_provider_models_discovery_and_cloud_ssrf(tmp_path: Path, monkeypat
         assert blocked.json()["source"] == "validation"
     finally:
         app.dependency_overrides.pop(get_config_service, None)
+
+
+def test_list_and_lookup_interview_sessions_respects_cloud_privacy(tmp_path: Path):
+    cp = InterviewCheckpointer(db_path=str(tmp_path / "web_sessions.db"))
+    cp.save_state(
+        "sess-a",
+        InterviewState(
+            problem="url-shortener",
+            turnCount=2,
+            stage="HIGH_LEVEL",
+            messages=[ChatMessage(role="user", sender="candidate", content="Use Base62.")],
+        ),
+    )
+    cp.save_state(
+        "sess-b",
+        InterviewState(
+            problem="rate-limiter",
+            turnCount=9,
+            stage="WRAP_UP",
+            finalScorecard=ScorecardResult(total_score=88, belt="blue"),
+            messages=[ChatMessage(role="user", sender="candidate", content="Sliding window.")],
+        ),
+    )
+    svc = InterviewService(checkpointer=cp)
+
+    local_cfg = Settings(_env_file=None, deployment_mode="local")
+    cloud_cfg = Settings(_env_file=None, deployment_mode="cloud")
+
+    app.dependency_overrides[get_interview_service] = lambda: svc
+    app.dependency_overrides[get_settings] = lambda: local_cfg
+    try:
+        local_list = client.get("/interview/sessions")
+        assert local_list.status_code == 200
+        local_ids = {s["session_id"] for s in local_list.json()["sessions"]}
+        assert local_ids == {"sess-a", "sess-b"}
+
+        # Cloud mode must NOT expose global session list across users
+        app.dependency_overrides[get_settings] = lambda: cloud_cfg
+        cloud_list = client.get("/interview/sessions")
+        assert cloud_list.status_code == 200
+        assert cloud_list.json()["sessions"] == []
+
+        # Cloud lookup returns ONLY session IDs known to that browser
+        cloud_lookup = client.post(
+            "/interview/sessions/lookup",
+            json={"session_ids": ["sess-b", "nonexistent"]},
+        )
+        assert cloud_lookup.status_code == 200
+        found = cloud_lookup.json()["sessions"]
+        assert len(found) == 1
+        assert found[0]["session_id"] == "sess-b"
+        assert found[0]["completed"] is True
+        assert found[0]["score"] == 88
+    finally:
+        app.dependency_overrides.pop(get_interview_service, None)
+        app.dependency_overrides.pop(get_settings, None)

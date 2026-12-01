@@ -25,7 +25,11 @@ from designdojo.models.state import (
     TurnRequest,
     TurnResponse,
 )
-from designdojo.schemas.observability import InterviewSessionResponse
+from designdojo.schemas.observability import (
+    InterviewSessionResponse,
+    SessionListResponse,
+    SessionSummaryItem,
+)
 
 
 class InterviewService:
@@ -222,6 +226,18 @@ class InterviewService:
             checkpoints=checkpoints,
         )
 
+    def list_sessions(
+        self,
+        *,
+        session_ids: list[str] | None = None,
+        limit: int = 50,
+    ) -> SessionListResponse:
+        """Returns lightweight summaries for recent or caller-owned interview sessions."""
+        rows = self.checkpointer.list_sessions(session_ids=session_ids, limit=limit)
+        return SessionListResponse(
+            sessions=[SessionSummaryItem.model_validate(item) for item in rows]
+        )
+
     def compact_session_memory(
         self,
         session_id: str,
@@ -325,6 +341,19 @@ class InterviewService:
     async def aget_interview_session(self, session_id: str) -> InterviewSessionResponse:
         """Non-blocking async wrapper for checkpoint retrieval."""
         return await asyncio.to_thread(self.get_interview_session, session_id)
+
+    async def alist_sessions(
+        self,
+        *,
+        session_ids: list[str] | None = None,
+        limit: int = 50,
+    ) -> SessionListResponse:
+        """Non-blocking async wrapper for session summary listing."""
+        return await asyncio.to_thread(
+            self.list_sessions,
+            session_ids=session_ids,
+            limit=limit,
+        )
 
     async def acompact_session_memory(
         self,

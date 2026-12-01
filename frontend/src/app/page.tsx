@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   Award,
   Check,
+  PanelLeft,
   PanelRight,
   RotateCcw,
   Settings,
@@ -14,6 +15,7 @@ import {
 } from "lucide-react";
 import { ChatComposer } from "@/components/ChatComposer";
 import { ConfigModal } from "@/components/ConfigModal";
+import { ConversationSidebar } from "@/components/ConversationSidebar";
 import { DojoLobby } from "@/components/DojoLobby";
 import { MessageText } from "@/components/MessageText";
 import { ScorecardModal } from "@/components/ScorecardModal";
@@ -40,6 +42,11 @@ import {
   PANEL_AGENT_IDS,
   STAGES,
 } from "@/lib/dojo-constants";
+import {
+  forgetSessionId,
+  loadKnownSessionIds,
+  rememberSessionId,
+} from "@/lib/session-storage";
 import type {
   AgentId,
   ChatMessageItem,
@@ -54,6 +61,7 @@ import type {
   ProviderModelsResult,
   RequirementsSnapshot,
   ScorecardResult,
+  SessionSummaryItem,
   SshTunnelConnectPayload,
   SshTunnelStatus,
   StageKey,
@@ -128,6 +136,12 @@ export default function DesignDojoApp() {
   const [isScorecardOpen, setIsScorecardOpen] = useState<boolean>(false);
   const [isConfigOpen, setIsConfigOpen] = useState<boolean>(false);
   const [isTraceOpen, setIsTraceOpen] = useState<boolean>(false);
+  const [isConversationsOpen, setIsConversationsOpen] = useState<boolean>(false);
+
+  // Conversations history state
+  const [conversations, setConversations] = useState<SessionSummaryItem[]>([]);
+  const [isConversationsRefreshing, setIsConversationsRefreshing] = useState<boolean>(false);
+  const [resumingSessionId, setResumingSessionId] = useState<string | null>(null);
 
   // Observability state
   const [traces, setTraces] = useState<TraceSummary[]>([]);
@@ -239,6 +253,44 @@ export default function DesignDojoApp() {
     [fetchTraceDetail]
   );
 
+  const fetchConversations = useCallback(
+    async (modeOverride?: "local" | "cloud") => {
+      const mode = modeOverride ?? capabilities.mode;
+      setIsConversationsRefreshing(true);
+      try {
+        if (mode === "cloud") {
+          const ids = loadKnownSessionIds();
+          if (ids.length === 0) {
+            setConversations([]);
+            return;
+          }
+          const res = await fetch(apiUrl("/interview/sessions/lookup"), {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ session_ids: ids }),
+          });
+          if (res.ok) {
+            const data = await res.json();
+            const list: SessionSummaryItem[] = data.sessions || [];
+            setConversations(list);
+          }
+        } else {
+          const res = await fetch(apiUrl("/interview/sessions?limit=50"));
+          if (res.ok) {
+            const data = await res.json();
+            const list: SessionSummaryItem[] = data.sessions || [];
+            setConversations(list);
+          }
+        }
+      } catch {
+        // Non-fatal
+      } finally {
+        setIsConversationsRefreshing(false);
+      }
+    },
+    [capabilities.mode]
+  );
+
   const fetchProblems = useCallback(async () => {
     try {
       const res = await fetch(apiUrl("/interview/problems"));
@@ -265,6 +317,7 @@ export default function DesignDojoApp() {
         nextCaps = (await capRes.json()) as DeploymentCapabilities;
         setCapabilities(nextCaps);
       }
+      void fetchConversations(nextCaps.mode);
 
       if (cfgRes.ok) {
         const data = await cfgRes.json();
@@ -488,6 +541,7 @@ export default function DesignDojoApp() {
       const data = await res.json();
       const st: InterviewStatePayload = data.state || {};
       setSessionId(data.session_id);
+      rememberSessionId(data.session_id);
       setStage(st.stage || "CLARIFYING");
       setTurnCount(st.turnCount || 1);
       setActiveSpeaker(st.lastSpeaker || "analyst");
@@ -525,6 +579,7 @@ export default function DesignDojoApp() {
       ]);
       setView("arena");
       void fetchTraces(false);
+      void fetchConversations();
     } catch (err) {
       if (controller.signal.aborted && activeAbortRef.current !== controller) {
         return;
@@ -723,7 +778,9 @@ export default function DesignDojoApp() {
       }
 
       setMessages((prev) => [...prev, ...nextMessages]);
+      rememberSessionId(sessionId);
       void fetchTraces(false);
+      void fetchConversations();
     } catch (err) {
       if (controller.signal.aborted && activeAbortRef.current !== controller) {
         return;
@@ -971,6 +1028,102 @@ export default function DesignDojoApp() {
     }
   };
 
+  const resumeConversation = async (targetSessionId: string) => {
+    activeAbortRef.current?.abort();
+    setIsLoading(false);
+    setTurnError(null);
+    setResumingSessionId(targetSessionId);
+
+    try {
+      const res = await fetch(apiUrl(`/interview/${targetSessionId}`));
+      if (res.status === 404) {
+        forgetSessionId(targetSessionId);
+        setConversations((prev) => prev.filter((s) => s.session_id !== targetSessionId));
+        return;
+      }
+      if (!res.ok) {
+        throw new Error(`Could not load session (HTTP ${res.status})`);
+      }
+
+      const data = await res.json();
+      const st: InterviewStatePayload = data.state || {};
+      const loadedId = String(data.session_id || targetSessionId);
+
+      setSessionId(loadedId);
+      rememberSessionId(loadedId);
+      setSelectedProblem(st.problem || "url-shortener");
+      setSelectedBelt(st.target_belt || "");
+      setStage(st.stage || "CLARIFYING");
+      setTurnCount(st.turnCount ?? 1);
+      setActiveSpeaker(st.lastSpeaker || "analyst");
+      setWhiteboard(st.whiteboard || "");
+      setWhiteboardGraph(st.whiteboardGraph || EMPTY_GRAPH);
+      setComponentsMentioned(st.componentsMentioned || []);
+      setRequirements(st.requirements || EMPTY_REQUIREMENTS);
+      setCoverage(st.coverage || {});
+      setActiveScenario(st.activeScenario ?? null);
+      setFinalScorecard(st.finalScorecard ?? null);
+      setNeedsProvisionalConfirm(st.route?.meta_intent === "skip_to_scorecard");
+      const metricsRaw = st.route?.turn_metrics;
+      setLatestMetrics(
+        metricsRaw && typeof metricsRaw === "object"
+          ? (metricsRaw as TurnMetricsSummary)
+          : null
+      );
+      setHasUnreadNotes(false);
+      setIsWorkspaceOpen(false);
+      setIsScorecardOpen(false);
+
+      const mappedMessages: ChatMessageItem[] = (st.messages || []).map((m, idx) => {
+        const sender = (m.sender ||
+          (m.role === "user" ? "candidate" : "analyst")) as MessageSender;
+        const text =
+          sender === "candidate"
+            ? String(m.original_content || m.content || "")
+            : String(m.content || "");
+        return {
+          id: `resumed-${loadedId}-${idx}`,
+          sender,
+          text,
+          timestamp: m.timestamp || "",
+        };
+      });
+      setMessages(mappedMessages);
+      if (typeof window !== "undefined" && window.innerWidth < 768) {
+        setIsConversationsOpen(false);
+      }
+      setView("arena");
+      void fetchConversations();
+    } catch (err) {
+      setTurnError(err instanceof Error ? err.message : "Could not load conversation.");
+    } finally {
+      setResumingSessionId(null);
+    }
+  };
+
+  const deleteConversation = async (targetSessionId: string) => {
+    try {
+      const res = await fetch(apiUrl(`/interview/${targetSessionId}`), {
+        method: "DELETE",
+      });
+      if (!res.ok && res.status !== 404) {
+        return;
+      }
+      forgetSessionId(targetSessionId);
+      setConversations((prev) => prev.filter((s) => s.session_id !== targetSessionId));
+      if (targetSessionId === sessionId) {
+        activeAbortRef.current?.abort();
+        setIsLoading(false);
+        setSessionId(null);
+        setMessages([]);
+        setFinalScorecard(null);
+        setView("lobby");
+      }
+    } catch {
+      // Non-fatal
+    }
+  };
+
   const activeProblemObj = problems.find((p) => p.id === selectedProblem) || problems[0];
   const displayBelt = BELTS[selectedBelt || activeProblemObj?.belt || "white"] || BELTS.white;
   const activeStageIdx = Math.max(
@@ -979,32 +1132,87 @@ export default function DesignDojoApp() {
   );
   const ActiveAgentMeta = AGENTS[activeSpeaker] || AGENTS.analyst;
 
+  const sidebarNode = (fullHeight: boolean) => (
+    <ConversationSidebar
+      isOpen={isConversationsOpen}
+      onClose={() => setIsConversationsOpen(false)}
+      sessions={conversations}
+      activeSessionId={sessionId}
+      problems={problems}
+      loadingSessionId={resumingSessionId}
+      isRefreshing={isConversationsRefreshing}
+      fullHeight={fullHeight}
+      onSelectSession={(id) => void resumeConversation(id)}
+      onDeleteSession={deleteConversation}
+      onNewConversation={() => {
+        activeAbortRef.current?.abort();
+        setIsLoading(false);
+        if (view === "lobby" || (typeof window !== "undefined" && window.innerWidth < 768)) {
+          setIsConversationsOpen(false);
+        }
+        setView("lobby");
+      }}
+    />
+  );
+
   return (
     <>
       {view === "lobby" ? (
-        <DojoLobby
-          problems={problems}
-          selectedProblem={selectedProblem}
-          selectedBelt={selectedBelt}
-          onSelectProblem={setSelectedProblem}
-          onSelectBelt={setSelectedBelt}
-          onEnterDojo={(probId, belt) => startInterview(probId, belt)}
-          isStarting={isLoading}
-          providerLabel={configData.provider}
-          jevEnabled={configData.jevEnabled}
-          traceCount={traces.length}
-          onOpenConfig={() => setIsConfigOpen(true)}
-          onOpenTraces={() => {
-            setIsTraceOpen(true);
-            void fetchTraces(true);
-          }}
-        />
+        <div className="min-h-screen bg-sumi-vignette bg-tatami-grid flex overflow-x-hidden">
+          {sidebarNode(true)}
+          <div className="flex-1 min-w-0">
+            <DojoLobby
+              problems={problems}
+              selectedProblem={selectedProblem}
+              selectedBelt={selectedBelt}
+              onSelectProblem={setSelectedProblem}
+              onSelectBelt={setSelectedBelt}
+              onEnterDojo={(probId, belt) => startInterview(probId, belt)}
+              isStarting={isLoading}
+              isConversationsOpen={isConversationsOpen}
+              conversationCount={conversations.length}
+              traceCount={traces.length}
+              onOpenConversations={() => {
+                setIsConversationsOpen((prev) => {
+                  const next = !prev;
+                  if (next) void fetchConversations();
+                  return next;
+                });
+              }}
+              onOpenConfig={() => setIsConfigOpen(true)}
+              onOpenTraces={() => {
+                setIsTraceOpen(true);
+                void fetchTraces(true);
+              }}
+            />
+          </div>
+        </div>
       ) : (
         <div className="h-screen max-h-screen bg-obsidian text-slate-100 flex flex-col overflow-hidden">
           {/* Minimalist Arena Top Bar */}
           <header className="h-14 px-4 sm:px-6 border-b border-white/[0.07] bg-obsidian/90 backdrop-blur-md flex items-center justify-between gap-4 shrink-0 z-20">
-            {/* Left: Back + Challenge Title + Quiet Belt Pill */}
-            <div className="flex items-center gap-2.5 min-w-0">
+            {/* Left: Conversations + Back + Challenge Title + Quiet Belt Pill */}
+            <div className="flex items-center gap-2 min-w-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsConversationsOpen((prev) => {
+                    const next = !prev;
+                    if (next) void fetchConversations();
+                    return next;
+                  });
+                }}
+                aria-label="Toggle Conversations"
+                className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 transition-colors ${
+                  isConversationsOpen
+                    ? "bg-white/[0.08] border-white/[0.16] text-white"
+                    : "bg-transparent border-white/[0.07] text-slate-400 hover:text-slate-200 hover:bg-white/[0.04]"
+                }`}
+                title="Toggle Conversations"
+              >
+                <PanelLeft className="w-4 h-4" />
+              </button>
+
               <button
                 type="button"
                 onClick={() => {
@@ -1121,18 +1329,11 @@ export default function DesignDojoApp() {
               <button
                 type="button"
                 onClick={() => setIsConfigOpen(true)}
-                aria-label="Provider and OpenJev settings"
-                className="relative w-8 h-8 rounded-lg border border-white/[0.07] hover:bg-white/[0.05] text-slate-400 hover:text-slate-200 flex items-center justify-center transition-colors"
-                title={
-                  configData.jevEnabled
-                    ? `Settings (OpenJev ${configData.jevMode})`
-                    : "Provider Settings (LLM only)"
-                }
+                aria-label="Settings"
+                className="w-8 h-8 rounded-lg border border-white/[0.07] hover:bg-white/[0.05] text-slate-400 hover:text-slate-200 flex items-center justify-center transition-colors"
+                title="Settings"
               >
                 <Settings className="w-3.5 h-3.5" />
-                {configData.jevEnabled && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-bamboo absolute -top-0.5 -right-0.5" />
-                )}
               </button>
 
               <button
@@ -1146,8 +1347,9 @@ export default function DesignDojoApp() {
             </div>
           </header>
 
-          {/* Main Split Container (Centered Calm Stream + Collapsible Workspace Drawer) */}
+          {/* Main Split Container (Non-blocking Left Sidebar + Calm Stream + Right Workspace Drawer) */}
           <div className="flex-1 flex overflow-hidden min-h-0">
+            {sidebarNode(false)}
             <main className="flex-1 flex flex-col min-w-0 bg-sumi-vignette">
               {/* Whisper-Quiet Panel Presence Row (Click any specialist to @mention) */}
               <div className="px-4 sm:px-6 py-2.5 border-b border-white/[0.05] flex items-center justify-center gap-1.5 overflow-x-auto shrink-0">
@@ -1427,15 +1629,49 @@ export default function DesignDojoApp() {
                 </div>
               </div>
 
-              {/* Clean Floating Composer */}
-              <ChatComposer
-                value={inputMessage}
-                onChange={setInputMessage}
-                onSend={sendTurn}
-                disabled={isLoading || !sessionId}
-                stage={stage}
-                needsProvisionalConfirm={needsProvisionalConfirm}
-              />
+              {/* Read-Only Completion Footer vs Active Composer */}
+              {finalScorecard ? (
+                <div className="px-4 sm:px-6 pb-5 pt-2 shrink-0">
+                  <div className="max-w-3xl mx-auto px-4 py-3 rounded-2xl bg-tatami/85 border border-white/[0.08] flex flex-wrap items-center justify-between gap-3 text-xs">
+                    <div className="flex items-center gap-2 text-slate-300">
+                      <Award className="w-4 h-4 text-bamboo shrink-0" />
+                      <span>
+                        Session completed (
+                        <strong className="text-white font-semibold capitalize">
+                          {finalScorecard.belt} Belt · {finalScorecard.total_score}/100
+                        </strong>
+                        ) — read-only review.
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setIsScorecardOpen(true)}
+                        className="h-8 px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/[0.1] text-slate-100 font-medium transition-colors"
+                      >
+                        View Scorecard
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isLoading}
+                        onClick={() => startInterview(selectedProblem, selectedBelt)}
+                        className="h-8 px-3.5 rounded-xl bg-torii hover:bg-orange-500 disabled:opacity-50 text-white font-semibold transition-colors"
+                      >
+                        Practice Again
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <ChatComposer
+                  value={inputMessage}
+                  onChange={setInputMessage}
+                  onSend={sendTurn}
+                  disabled={isLoading || !sessionId}
+                  stage={stage}
+                  needsProvisionalConfirm={needsProvisionalConfirm}
+                />
+              )}
             </main>
 
             {/* Collapsible Right Workspace Drawer (Closed by Default on Clarifying) */}
