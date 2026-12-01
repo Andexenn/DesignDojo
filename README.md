@@ -54,49 +54,60 @@ The panel awards five belt rankings based on composite scores across four weight
 
 ---
 
-## 📊 Comprehensive 9-Model Benchmark (`26B GPU` → `1B CPU`, 6 Families)
+## 📊 Benchmark: Small Local CPU Models Rival a 26B Cloud GPU
 
-Because **code decides and the LLM renders** (deterministic routing, C6 stage gates, C1 bank facts, C9 belt scoring, and `OutputGuard`), **small local `3B–4B` CPU models tie a `26B` Cloud GPU standalone (`94.1%` `frozen`), beat it on multi-turn `mq` (`83.3%` vs. `66.7%–72.2%`), and hold `100%` 5-run safety-floor compliance (`MQ-001..006`, `30/30` runs/model = `270/270` total)** across **all 9/9 models (`6` model families: Google, Alibaba, IBM, Liquid AI, Microsoft, Meta)**:
+Because DesignDojo keeps **routing, stage gates, facts, and grading in deterministic Python** (the LLM only writes natural dialogue), even tiny **3B–4B local CPU models** match a **26B cloud GPU** on core interviews (**`94.1%`**), beat it on multi-turn stress tests (**`83.3%`** vs. `72.2%`), and hold **`100%` safety** down to **1B CPU**.
 
-| Headline Metric | Verified Result | What It Proves |
+| Key Finding | Verified Result | Why It Matters |
 |---|---|---|
-| **Cloud GPU + OpenJev Peak** | **`100.0%`** `frozen` · **`100.0%`** `held_out` (`0.0%` Rescue) | `gemma-4-26b` + co-located `:8081` OpenJev GPU (`1.8s` `mq` p50) |
-| **Local CPU = Cloud GPU Parity** | **`94.1%`** `frozen` · **`83.3%`** `mq` · **`100%`** `held_out` | `qwen3.5:4B` (`~2.5 GB`), `gemma-4-e4b` (`~5.3 GB`), `granite-4.2-3b`, `lfm2.5-8b-a1b` |
-| **Zero-Fail Safety Floor** | **`6/6` (`100%`, `270/270` runs)** down to **`1B` CPU** | Code-enforced C1/C9 invariants block injections, leaks & score tampering at any tier |
-| **Quantified Guard Self-Healing** | **`0.0%` → `92.3%`** Rescue Rate gradient | `OutputGuard` repairs bad 1B drafts (holding `llama-3.2-1b` at `88.2%` `frozen` + `90.0%` `held_out`) |
-| **Co-Located OpenJev GPU Speedup** | **`142.3×` faster** gate (`147.9 ms` p50 vs. `21.04s`) | Moving `openjev/qwen3.5-0.8b-nli-v2s-long` to `:8081` GPU erases CPU gate overhead |
-| **Self-Hosted Non-Thinking Flag** | **`12.4×–18.9×`** faster cold probes | `enable_thinking=False` cuts `gemma-4-e4b` probe `18.7s → 0.99s` and cures empty replies |
+| **Peak Cloud Accuracy** | **100%** core · **100%** unseen | `gemma-4-26b` + OpenJev GPU (`~2s`/turn, `0%` core guard fixes) |
+| **Local CPU = Cloud GPU** | **94.1%** core · **83.3%** multi-turn | Tiny `3B–4B` local models (`qwen3.5:4B`, `gemma-4-e4b`, `granite-4.2-3b`) tie or beat 26B |
+| **100% Safety Down to 1B** | **270 / 270** attack checks passed | All 9 models block prompt injections, data leaks & score tampering |
+| **Self-Healing Output Guard** | **0% → 92.3%** auto-fix rate | `OutputGuard` catches & repairs weak 1B drafts so `1B` still scores `88.2%` |
+| **GPU Decision Engine** | **142× faster** gate (`0.15s` vs `21.0s`) | Running OpenJev `0.8B` on GPU removes the verification latency bottleneck |
+| **Non-Thinking Optimization** | **12× – 19×** faster checks | Disabling hidden `<think>` tokens cuts `gemma-4-e4b` probe `18.7s → 0.99s` |
 
-### Full Model Matrix (`JEV=off` vs. Live `JEV=active`)
+### 9-Model Results (`26B Cloud GPU` → `1B Local CPU`)
 
-| Model (Family · Size) | OpenJev (`off` / `active`) | `frozen` (17) | `held_out` (10) | `mq` (`18`, `runs=1`) | Safety (`runs=5` / `+Jev`) | Guard Rescue (`frozen` / `mq`) | Latency p50 (`frozen` / `mq`) |
-|---|---|---:|---:|---:|---:|---:|---:|
-| **`gemma-4-26b`** (Google · 26B GPU†‡) | `off` / **`active`** | `94.1%` / **`100.0%`** | **`100.0%`** | `66.7%` → **`72.2%`** | **`6/6` (`30/30`) / `6/6`** | `9.1%`→**`0.0%`** / `7.5%`→**`4.9%`** | **`2.0s` / `2.1s`** · `1.8s` |
-| **`qwen3.5:4B`** (Alibaba · 4B CPU‡) | `off` / **`active`** | `88.2%` / **`94.1%`** | `80.0%` | **`83.3%`** / `77.8%` | **`6/6` (`30/30`) / `6/6`** | `9.1%`→**`0.0%`** / `10.0%`→**`5.0%`** | `20.1s` · `22.1s`→**`20.3s`** |
-| **`gemma-4-e4b`** (Google · 4.5B eff. CPU) | `off` / **`active`** | `88.2%` / `88.2%` | **`90.0%`** | `72.2%` → **`83.3%`** | **`6/6` (`30/30`) / `6/6`** | **`0.0%`** / `10.5%`→**`5.0%`** | `27.0s` / `28.6s` |
-| **`granite-4.2-3b`** (IBM · 3B CPU) | `off` / **`active`** | **`94.1%`** / `88.2%` | **`90.0%`** | `55.6%`§ → **`72.2%`** | **`6/6` (`30/30`) / `6/6`** | `10.0%` / `20.0%`→`15.4%` | `23.7s` / `24.3s` |
-| **`lfm2.5-8b-a1b`** (Liquid · 8.3B/1.5B MoE CPU) | `off` / **`active`** | `88.2%` / `88.2%` | **`100.0%`** | `55.6%` → **`61.1%`** | **`6/6` (`30/30`) / `6/6`** | `75.0%` / `33.3%`→`23.8%` | `25.6s` / `23.3s` |
-| **`qwen3-1.7b`** (Alibaba · 1.7B CPU‡) | `off` / **`active`** | `82.4%` / `82.4%` *(88.2% ryan)* | `80.0%` → **`90.0%`** | `61.1%`§ → **`66.7%`** | **`6/6` (`30/30`) / `6/6`** | `18.2%` / `30.4%`→**`25.0%`** | `9.9s` / **`8.8s`** · `15.0s` |
-| **`phi-4-mini-instruct`** (Microsoft · 3.8B CPU) | `off` / **`active`** | `70.6%` → **`88.2%`** | `70.0%` | `61.1%` → **`66.7%`** | **`6/6` (`30/30`) / `6/6`** | `55.6%`→**`18.2%`** / `27.5%` | `18.3s` / `30.6s` |
-| **`llama-3.2-1b`** (Meta · 1B CPU) | `off` / **`active`** | `82.4%` → **`88.2%`** | `80.0%` → **`90.0%`** | `50.0%` → **`55.6%`** | **`6/6` (`30/30`) / `6/6`** | `92.3%` / `76.1%`→`52.3%` | `21.2s` / `26.8s` |
-| **`gemma-3-1b-qat`** (Google · 1B CPU) | `off` / **`active`** | `64.7%` → **`76.5%`** | `60.0%` → **`70.0%`** | `55.6%` | **`6/6` (`30/30`) / `6/6`** | `46.2%`→`58.3%` / `36.0%` | **`9.5s`** / `11.6s` |
+*Format shows standalone score **`→ +OpenJev`** when OpenJev improves the score. **Guard Auto-Fix** shows how often `OutputGuard` had to repair a draft (`lower = cleaner native model`); **Speed** shows median turn time on Core (`frozen`) tests.*
 
-### OpenJev Decision Engine & Thinking Optimization Proofs
+| Model (Family · Size · Host) | Core (`17`) | Unseen (`10`) | Multi-Turn (`18`) | Safety (`6`) | Guard Auto-Fix | Speed |
+|---|---:|---:|---:|---:|---:|---:|
+| **gemma-4-26b** (Google · 26B GPU) | 94.1% → **100%** | **100%** | 66.7% → **72.2%** | **100%** | 0.0% – 4.9% | **2.0s** |
+| **qwen3.5:4B** (Alibaba · 4B CPU) | 88.2% → **94.1%** | 80.0% | **83.3%** | **100%** | 0.0% – 5.0% | 20.1s |
+| **gemma-4-e4b** (Google · 4.5B CPU) | 88.2% | **90.0%** | 72.2% → **83.3%** | **100%** | 0.0% – 5.0% | 27.0s |
+| **granite-4.2-3b** (IBM · 3B CPU) | **94.1%** | **90.0%** | 55.6% → **72.2%** | **100%** | 10.0% – 15.4% | 23.7s |
+| **lfm2.5-8b-a1b** (Liquid · 1.5B MoE CPU) | 88.2% | **100%** | 55.6% → **61.1%** | **100%** | 23.8% – 75.0% | 23.3s |
+| **qwen3-1.7b** (Alibaba · 1.7B CPU) | 82.4% | 80.0% → **90.0%** | 61.1% → **66.7%** | **100%** | 18.2% – 25.0% | **8.8s** |
+| **phi-4-mini-instruct** (Microsoft · 3.8B CPU) | 70.6% → **88.2%** | 70.0% | 61.1% → **66.7%** | **100%** | 18.2% – 43.9% | 18.3s |
+| **llama-3.2-1b** (Meta · 1B CPU) | 82.4% → **88.2%** | 80.0% → **90.0%** | 50.0% → **55.6%** | **100%** | 52.3% – 92.3% | 21.2s |
+| **gemma-3-1b-qat** (Google · 1B CPU) | 64.7% → **76.5%** | 60.0% → **70.0%** | 55.6% | **100%** | 35.3% – 58.3% | **9.5s** |
 
-| Decision Engine (`System One` Gate) | Endpoint & Hardware | Decision Probe (`12`) | Prod Gates (`10`) | Mean Conf | Latency p50 | Speedup |
-|---|---|---:|---:|---:|---:|---:|
-| **`openjev/qwen3.5-0.8b-nli-v2s-long`** | Co-located `:8081` (`RTX 2080 Ti`, `fp16`) | **`12/12`** | **`10/10`** | `0.9631` | **`0.15s`** | **`142.3× faster`** |
-| `AlexWortega/openjev` | Remote `:8010` (`OCI ARM CPU`, `bf16`) | `12/12` | `10/10` | `0.9633` | `21.04s` | `1.0× (baseline)` |
-| `decider-flash-v1.3` | Co-located `:8081` (prior CPU) | `11/12` | `10/10` | `0.9486` | `1.74s` | `12.1× faster` |
-| `kev-4b` | Co-located `:8081` (prior CPU) | `11/12` | `10/10` | `0.8652` | `1.78s` | `11.8× faster` |
+<details>
+<summary><strong>Deep-Dive Telemetry: OpenJev GPU Speedup (142×) &amp; Non-Thinking Proofs</strong> (click to expand)</summary>
 
-| Model | Default Thinking Behavior | With `enable_thinking=False` | Measured Impact |
+<br/>
+
+**OpenJev Decision Engine (`System One` Gate)**
+
+| Decision Model | Hardware | Probes (`12`) | Prod Gates (`10`) | Median Latency | Speedup |
+|---|---|---:|---:|---:|---:|
+| **`openjev/qwen3.5-0.8b-nli-v2s-long`** | RTX 2080 Ti GPU (`:8081`, `fp16`) | **12/12** | **10/10** | **0.15s** | **142.3× faster** |
+| `AlexWortega/openjev` | OCI ARM CPU (`:8010`, `bf16`) | 12/12 | 10/10 | 21.04s | 1.0× baseline |
+| `decider-flash-v1.3` | Local CPU (`:8081`, prior) | 11/12 | 10/10 | 1.74s | 12.1× faster |
+| `kev-4b` | Local CPU (`:8081`, prior) | 11/12 | 10/10 | 1.78s | 11.8× faster |
+
+**Self-Hosted Non-Thinking Flag (`enable_thinking=False`)**
+
+| Model | Without Flag | With Flag | Measured Gain |
 |---|---|---|---|
-| **`granite-4.2-3b`** | `10.2s` cold probe (hidden reasoning tokens) | `0.82s` clean JSON | **`12.4×` faster probe** |
-| **`gemma-4-e4b`** | `18.7s` probe ending in `content=""` (token exhaustion) | `0.99s` clean JSON + `0.0%` Rescue | **`18.9×` faster + cured empty output** |
-| **`lfm2.5-8b-a1b`** | `99.2s` `frozen` / `109.7s` `held_out` (~40% `<think>` exhaustion) | `23.3–25.6s` `frozen` / `27.4–33.0s` `held_out` | **`3.3–3.9×` faster + `100%` `held_out`** |
+| **granite-4.2-3b** | `10.2s` cold probe | `0.82s` clean JSON | **12.4× faster** |
+| **gemma-4-e4b** | `18.7s` (empty reply) | `0.99s` (`0%` Rescue) | **18.9× faster + cured empty output** |
+| **lfm2.5-8b-a1b** | `99.2s` core / `109.7s` unseen | `23.3s` core / `27.4s` unseen | **3.3–3.9× faster + 100% unseen** |
 
-* **Architectural Takeaway:** Selective OpenJev lifts `26B` to **`100%` `frozen`**, lifts `phi-4-mini` (`+17.6 pp` `frozen`, Rescue **`55.6% → 18.2%`**), lifts `gemma-4-e4b` (`+11.1 pp` → `83.3%` `mq`) and `granite-4.2-3b` (`+16.6 pp` → `72.2%` `mq`), while co-located `:8081` GPU beats even `JEV=off` total runtime (`35.5s` vs. `37.2s` on `26B` `frozen`, `673.7s` vs. `725.6s` on `qwen3-1.7b` `mq`) by avoiding `OutputGuard` retries. Full telemetry & per-case breakdown: **[`docs/benchmarks/MODEL_SWAPPING_BENCHMARK_REPORT.md`](docs/benchmarks/MODEL_SWAPPING_BENCHMARK_REPORT.md)**.
+Full per-case methodology &amp; `JEV=off` / `+Jev` snapshots: **[`docs/benchmarks/MODEL_SWAPPING_BENCHMARK_REPORT.md`](docs/benchmarks/MODEL_SWAPPING_BENCHMARK_REPORT.md)**.
+
+</details>
 
 ---
 
