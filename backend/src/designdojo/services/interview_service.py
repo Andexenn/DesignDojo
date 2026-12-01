@@ -82,7 +82,7 @@ class InterviewService:
         opening_q = problem_data.get("prompt", "Design a scalable system for this problem.")
         prob_title = problem_data.get("title", chosen_id)
         opening_msg = (
-            f"🥋 Welcome to the Dojo. Today's challenge: **{prob_title}**.\n\n"
+            f"Welcome to the Dojo. Today's challenge: **{prob_title}**.\n\n"
             f"**Prompt:** {opening_q}\n\n"
             f"The Requirements Analyst bows: Take it from here. "
             f"What clarifying questions do you have about the scope, scale, or constraints "

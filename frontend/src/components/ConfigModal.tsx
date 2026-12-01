@@ -120,6 +120,7 @@ export function ConfigModal({
   const isCloud = capabilities.mode === "cloud";
   const isCloudByok = isCloud && configData.credentialMode === "byok";
   const isLocalOrVpnUrl = !isCloud && PRIVATE_OR_LOCAL_URL_RE.test(configData.baseUrl.trim());
+  const isLocalOrVpnJevUrl = !isCloud && PRIVATE_OR_LOCAL_URL_RE.test(configData.jevBaseUrl.trim());
   const urlPattern = isCloud ? /^https:\/\/\S+/i : /^https?:\/\/\S+/i;
 
   const missingCloudLlmKey = isCloudByok && !configData.apiKey.trim();
@@ -129,6 +130,7 @@ export function ConfigModal({
   const missingJevKey =
     configData.jevEnabled &&
     !configData.jevApiKey.trim() &&
+    !isLocalOrVpnJevUrl &&
     (isCloud || !configData.jevHasKey);
   const canSave =
     !saving && !missingCloudLlmKey && !invalidCloudLlmUrl && !missingJevUrl && !missingJevKey;
@@ -186,16 +188,17 @@ export function ConfigModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="config-modal-title"
-      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 animate-dojo-fade-in"
+      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex justify-end animate-dojo-fade-in"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-[#0e1320] border border-white/[0.1] rounded-2xl p-6 shadow-2xl space-y-5 animate-dojo-scale-in"
+        className="w-full max-w-[540px] h-full bg-[#0b0f18] border-l border-white/[0.08] shadow-2xl flex flex-col animate-dojo-slide-right"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Settings className="w-4 h-4 text-slate-400" />
+        {/* Pinned Drawer Header (matches TraceDrawer) */}
+        <div className="h-14 px-5 border-b border-white/[0.07] flex items-center justify-between gap-4 shrink-0">
+          <div className="flex items-center gap-2.5">
+            <Settings className="w-4 h-4 text-katana" />
             <h3 id="config-modal-title" className="text-sm font-semibold text-slate-100">
               Provider Settings
             </h3>
@@ -215,6 +218,9 @@ export function ConfigModal({
             <X className="w-4 h-4" />
           </button>
         </div>
+
+        {/* Scrollable Drawer Body */}
+        <div className="flex-1 overflow-y-auto px-5 py-5 space-y-5">
 
         {/* Cloud Mode Segmented Toggle: Included Free Tier vs Bring Your Own Key */}
         {isCloud && (
@@ -299,33 +305,36 @@ export function ConfigModal({
 
             <div>
               <label className="block text-slate-400 mb-1.5">LLM Provider</label>
-              <select
-                value={
-                  !capabilities.ollama_supported && configData.provider === "ollama"
-                    ? "openrouter"
-                    : configData.provider
-                }
-                onChange={(e) => {
-                  const prov = e.target.value;
-                  const def = providerDefaults[prov];
-                  onChange({
-                    ...configData,
-                    provider: prov,
-                    baseUrl: def?.base_url ?? configData.baseUrl,
-                    model: def?.model ?? configData.model,
-                  });
-                }}
-                className="w-full bg-obsidian border border-white/[0.1] focus:border-katana/60 rounded-xl px-3 py-2.5 text-slate-100 focus:outline-none transition-colors"
-              >
-                <option value="openrouter">OpenRouter</option>
-                <option value="openai">
-                  {isCloud ? "OpenAI / Compatible" : "OpenAI / Self-Hosted (VPN · llama.cpp · vLLM)"}
-                </option>
-                <option value="anthropic">Anthropic</option>
-                <option value="gemini">Google Gemini</option>
-                <option value="groq">Groq</option>
-                {capabilities.ollama_supported && <option value="ollama">Ollama (Local)</option>}
-              </select>
+              <div className="relative">
+                <select
+                  value={
+                    !capabilities.ollama_supported && configData.provider === "ollama"
+                      ? "openrouter"
+                      : configData.provider
+                  }
+                  onChange={(e) => {
+                    const prov = e.target.value;
+                    const def = providerDefaults[prov];
+                    onChange({
+                      ...configData,
+                      provider: prov,
+                      baseUrl: def?.base_url ?? configData.baseUrl,
+                      model: def?.model ?? configData.model,
+                    });
+                  }}
+                  className="w-full appearance-none bg-obsidian border border-white/[0.1] focus:border-katana/60 rounded-xl pl-3 pr-9 py-2.5 text-slate-100 focus:outline-none transition-colors"
+                >
+                  <option value="openrouter">OpenRouter</option>
+                  <option value="openai">
+                    {isCloud ? "OpenAI / Compatible" : "OpenAI / Self-Hosted (VPN · llama.cpp · vLLM)"}
+                  </option>
+                  <option value="anthropic">Anthropic</option>
+                  <option value="gemini">Google Gemini</option>
+                  <option value="groq">Groq</option>
+                  {capabilities.ollama_supported && <option value="ollama">Ollama (Local)</option>}
+                </select>
+                <ChevronDown className="w-4 h-4 text-slate-400 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
+              </div>
               {isLocalOrVpnUrl && (
                 <p className="text-[11px] text-bamboo/90 mt-1.5 flex items-center gap-1.5">
                   <Network className="w-3 h-3 shrink-0" />
@@ -385,7 +394,7 @@ export function ConfigModal({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-3">
               <div>
                 <label className="block text-slate-400 mb-1.5">Model</label>
                 <input
@@ -824,7 +833,8 @@ export function ConfigModal({
 
               <div>
                 <label className="block text-slate-400 mb-1.5">
-                  OpenJev API Key / Token *
+                  OpenJev API Key / Token{" "}
+                  {isLocalOrVpnJevUrl ? "(Optional — Local / VPN)" : "*"}
                 </label>
                 <div className="relative">
                   <input
@@ -920,28 +930,47 @@ export function ConfigModal({
           )}
         </div>
 
-        {errorMessage && (
-          <div className="px-3 py-2 rounded-xl bg-kumite/10 border border-kumite/30 text-xs text-rose-200 flex items-center gap-2">
-            <AlertCircle className="w-3.5 h-3.5 text-kumite shrink-0" />
-            <span>{errorMessage}</span>
-          </div>
-        )}
+          {errorMessage && (
+            <div className="px-3 py-2 rounded-xl bg-kumite/10 border border-kumite/30 text-xs text-rose-200 flex items-center gap-2">
+              <AlertCircle className="w-3.5 h-3.5 text-kumite shrink-0" />
+              <span>{errorMessage}</span>
+            </div>
+          )}
+        </div>
 
-        <div className="flex items-center justify-between pt-2">
-          <span className="text-[11px] font-mono text-slate-500">
+        {/* Pinned Drawer Footer */}
+        <div className="px-5 py-3.5 border-t border-white/[0.07] bg-obsidian/90 flex items-center justify-between gap-3 shrink-0">
+          <span className="text-[11px] font-mono text-slate-500 truncate">
             {isCloud ? "sessionStorage (tab only)" : "~/.designdojo/config.json"}
           </span>
-          <button
-            type="button"
-            disabled={!canSave}
-            onClick={handleSaveClick}
-            className="h-9 px-4 rounded-xl bg-torii hover:bg-orange-500 disabled:bg-white/[0.06] disabled:text-slate-500 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors"
-          >
-            {saved && <Check className="w-3.5 h-3.5" />}
-            <span>
-              {saving ? "Saving..." : saved ? (isCloud ? "Applied" : "Saved") : isCloud ? "Apply" : "Save"}
-            </span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={onClose}
+              className="h-9 px-3.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-slate-300 hover:text-white text-xs font-medium transition-colors"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={!canSave}
+              onClick={handleSaveClick}
+              className="h-9 px-4 rounded-xl bg-torii hover:bg-orange-500 disabled:bg-white/[0.06] disabled:text-slate-500 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors"
+            >
+              {saved && <Check className="w-3.5 h-3.5" />}
+              <span>
+                {saving
+                  ? "Saving..."
+                  : saved
+                    ? isCloud
+                      ? "Applied"
+                      : "Saved"
+                    : isCloud
+                      ? "Apply"
+                      : "Save"}
+              </span>
+            </button>
+          </div>
         </div>
       </div>
     </div>

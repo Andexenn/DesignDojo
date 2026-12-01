@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Settings,
   SlidersHorizontal,
+  Swords,
 } from "lucide-react";
 import { AGENTS, BELTS, formatProviderName, PANEL_AGENT_IDS } from "@/lib/dojo-constants";
 import type { AgentId, ProblemMeta } from "@/lib/types";
@@ -56,7 +57,7 @@ export function DojoLobby({
       <header className="h-16 px-6 sm:px-10 flex items-center justify-between max-w-5xl w-full mx-auto">
         <div className="flex items-center gap-2.5 select-none">
           <div className="w-7 h-7 rounded-lg bg-torii/15 border border-torii/40 flex items-center justify-center">
-            <span className="font-kanji text-xs font-bold text-torii">道</span>
+            <Swords className="w-3.5 h-3.5 text-torii" />
           </div>
           <span className="font-bold tracking-tight text-slate-100 text-[15px]">
             Design<span className="text-slate-400 font-medium">Dojo</span>
