@@ -1,0 +1,53 @@
+# Shared VM Reverse Proxy & Auto-HTTPS Ingress Gateway (Caddy v2)
+# Serves all containers and host-bound apps on this VM over ports 80/443:
+#   - DesignDojo       (`designdojo-app:8000` on shared `vm-ingress` network)
+#   - NextTurn IAM     (`host.containers.internal:8180` -> `nextturn-keycloak`)
+#   - NextTurn Backend (`host.containers.internal:8080` -> `nextturn-backend`)
+#
+# Usage:
+#   cp infrastructure/ingress/.env.example infrastructure/ingress/.env
+#   make ingress-up
+
+name: vm-ingress
+
+services:
+  caddy:
+    image: docker.io/library/caddy:2-alpine
+    container_name: vm-caddy
+    restart: unless-stopped
+    env_file:
+      - ./.env
+    environment:
+      PRIMARY_DOMAIN: "${PRIMARY_DOMAIN:-:80}"
+      DESIGNDOJO_DOMAIN: "${DESIGNDOJO_DOMAIN:-:8001}"
+      DESIGNDOJO_UPSTREAM: "${DESIGNDOJO_UPSTREAM:-designdojo-app:8000}"
+      KEYCLOAK_DOMAIN: "${KEYCLOAK_DOMAIN:-:8181}"
+      KEYCLOAK_UPSTREAM: "${KEYCLOAK_UPSTREAM:-host.containers.internal:8180}"
+      NEXTTURN_DOMAIN: "${NEXTTURN_DOMAIN:-:8081}"
+      NEXTTURN_BACKEND_UPSTREAM: "${NEXTTURN_BACKEND_UPSTREAM:-host.containers.internal:8080}"
+      ACME_EMAIL_DIRECTIVE: "${ACME_EMAIL_DIRECTIVE:-}"
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - vm_caddy_data:/data
+      - vm_caddy_config:/config
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    mem_reservation: 64m
+    networks:
+      - vm-ingress
+
+volumes:
+  vm_caddy_data:
+    name: vm_caddy_data
+  vm_caddy_config:
+    name: vm_caddy_config
+
+networks:
+  vm-ingress:
+    name: vm-ingress
+    external: true

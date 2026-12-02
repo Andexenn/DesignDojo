@@ -3,12 +3,13 @@
 # ==============================================================================
 
 .DEFAULT_GOAL := help
-.PHONY: help all test units unit evals eval checkpoint validate lint format interview serve web clean
+.PHONY: help all test units unit evals eval checkpoint validate lint format interview serve web clean ingress-up ingress-redeploy ingress-reload ingress-down ingress-ps ingress-logs prod-up prod-redeploy prod-migrate prod-down prod-ps prod-logs prod-backup migration-new
 
 # ------------------------------------------------------------------------------
 # Configuration Variables
 # ------------------------------------------------------------------------------
 IMAGE       ?= ghcr.io/andexenn/designdojo/backend:latest
+PROD_IMAGE  ?= localhost/designdojo:latest
 CONTAINER   ?= podman
 REPO_ROOT   := $(shell pwd)
 PORT        ?= 8000
@@ -60,6 +61,8 @@ help: ## Show this help message
 	@echo "  make checkpoint                # Run 6-beat Checkpoint #1 mock interview"
 	@echo "  make interview                 # Start live interactive sparring kata in terminal"
 	@echo "  make interview PROBLEM=news-feed # Spar on a different challenge problem"
+	@echo "  make prod-up                   # Start production Podman stack (Caddy + App + Vault)"
+	@echo "  make prod-redeploy             # Backup SQLite, refresh Vault secrets & recreate containers"
 
 test: validate lint units evals checkpoint ## Run entire test & verification battery (validate, lint, units, evals, checkpoint)
 	@echo ""
@@ -130,3 +133,66 @@ clean: ## Clean up caches and temporary database files
 	@find . -type d -name ".ruff_cache" -exec rm -rf {} + 2>/dev/null || true
 	@rm -f data/checkpoints/*.db data/observability/*.db 2>/dev/null || true
 	@echo "✨ Clean complete."
+
+# ------------------------------------------------------------------------------
+# Shared VM Ingress Targets (Generic Caddy for all apps on VM)
+# ------------------------------------------------------------------------------
+
+ingress-up: ## Start shared VM Caddy reverse proxy (`vm-caddy`)
+	@$(CONTAINER) network exists vm-ingress >/dev/null 2>&1 || $(CONTAINER) network create vm-ingress >/dev/null
+	@test -f infrastructure/ingress/.env || cp infrastructure/ingress/.env.example infrastructure/ingress/.env
+	@$(CONTAINER) compose -f infrastructure/ingress/docker-compose.yml --env-file infrastructure/ingress/.env up -d
+
+ingress-redeploy: ## Recreate shared VM Caddy (picks up edited infrastructure/ingress/.env)
+	@$(CONTAINER) network exists vm-ingress >/dev/null 2>&1 || $(CONTAINER) network create vm-ingress >/dev/null
+	@test -f infrastructure/ingress/.env || cp infrastructure/ingress/.env.example infrastructure/ingress/.env
+	@$(CONTAINER) compose -f infrastructure/ingress/docker-compose.yml --env-file infrastructure/ingress/.env up -d --force-recreate
+
+ingress-reload: ## Validate and hot-reload shared VM Caddyfile without downtime
+	@$(CONTAINER) exec vm-caddy caddy validate --config /etc/caddy/Caddyfile
+	@$(CONTAINER) exec vm-caddy caddy reload --config /etc/caddy/Caddyfile
+
+ingress-down: ## Stop shared VM Caddy reverse proxy
+	@$(CONTAINER) compose -f infrastructure/ingress/docker-compose.yml --env-file infrastructure/ingress/.env down
+
+ingress-ps: ## Show status of shared VM Caddy container
+	@$(CONTAINER) compose -f infrastructure/ingress/docker-compose.yml --env-file infrastructure/ingress/.env ps
+
+ingress-logs: ## Tail logs from shared VM Caddy (`vm-caddy`)
+	@$(CONTAINER) compose -f infrastructure/ingress/docker-compose.yml --env-file infrastructure/ingress/.env logs -f --tail=100
+
+# ------------------------------------------------------------------------------
+# DesignDojo App Targets (Podman Compose + OCI Vault)
+# ------------------------------------------------------------------------------
+
+prod-up: ## Start DesignDojo app container (`designdojo-app` + Vault)
+	@bash infrastructure/deploy/scripts/compose_stack.sh up
+
+prod-redeploy: ## Backup SQLite, pull PROD_IMAGE if remote, refresh Vault & recreate
+	@if podman ps --format '{{.Names}}' | grep -qx 'designdojo-app'; then \
+		bash infrastructure/deploy/scripts/backup_sqlite.sh; \
+	fi
+	@case "$(PROD_IMAGE)" in \
+		localhost/*) ;; \
+		*) podman pull "$(PROD_IMAGE)" && podman tag "$(PROD_IMAGE)" localhost/designdojo:latest ;; \
+	esac
+	@DESIGNDOJO_IMAGE="$(PROD_IMAGE)" bash infrastructure/deploy/scripts/compose_stack.sh migrate
+	@DESIGNDOJO_IMAGE="$(PROD_IMAGE)" bash infrastructure/deploy/scripts/compose_stack.sh redeploy
+
+prod-migrate: ## Apply pending timestamped MySQL HeatWave migrations
+	@DESIGNDOJO_IMAGE="$(PROD_IMAGE)" bash infrastructure/deploy/scripts/compose_stack.sh migrate
+
+migration-new: ## Scaffold a new timestamped MySQL migration (use NAME=add_feature)
+	@.venv/bin/python -m designdojo.core.migrations new "$(NAME)" 2>/dev/null || python3 -m designdojo.core.migrations new "$(NAME)"
+
+prod-down: ## Stop production Podman Compose stack
+	@bash infrastructure/deploy/scripts/compose_stack.sh down
+
+prod-ps: ## Show status of production containers
+	@bash infrastructure/deploy/scripts/compose_stack.sh ps
+
+prod-logs: ## Tail logs from production containers
+	@bash infrastructure/deploy/scripts/compose_stack.sh logs
+
+prod-backup: ## Run online SQLite hot backup inside designdojo-app
+	@bash infrastructure/deploy/scripts/backup_sqlite.sh

@@ -1,0 +1,189 @@
+# Generic Caddy v2 Reverse Proxy for the Shared Cloud VM
+#
+# Routes traffic across all co-hosted services on this VM:
+#   1. Primary / IP fallback ingress (`PRIMARY_DOMAIN`, default `:80`)
+#   2. DesignDojo (`DESIGNDOJO_DOMAIN`, e.g. `dojo.yourdomain.com`)
+#   3. Keycloak IAM (`KEYCLOAK_DOMAIN`, e.g. `auth.yourdomain.com`)
+#   4. NextTurn API & Docs (`NEXTTURN_DOMAIN`, e.g. `api.nextturn.yourdomain.com`)
+#
+# Unset app domain variables fall back to unexposed internal ports (:8001, :8181, :8081)
+# so Caddy starts cleanly with zero domain collisions, while `PRIMARY_DOMAIN` forwards
+# non-colliding path prefixes cleanly during IP-only or single-domain testing.
+#
+# Note: HSTS is omitted here until TLS domains are finalized so HTTP testing does
+# not trap browsers in strict HTTPS redirects.
+
+{
+	# Optional ACME email for Let's Encrypt alerts
+	{$ACME_EMAIL_DIRECTIVE:}
+}
+
+(base_headers) {
+	header {
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+}
+
+(forwarded_headers) {
+	header_up Host {host}
+	header_up X-Real-IP {remote_host}
+	header_up X-Forwarded-Proto {scheme}
+	header_up X-Forwarded-Port {server_port}
+}
+
+(keycloak_routes) {
+	reverse_proxy {$KEYCLOAK_UPSTREAM:host.containers.internal:8180} {
+		import forwarded_headers
+		transport http {
+			dial_timeout 10s
+			response_header_timeout 60s
+		}
+	}
+}
+
+(nextturn_backend_routes) {
+	request_body {
+		max_size 10MB
+	}
+	header Content-Security-Policy "frame-ancestors *;"
+
+	# NextTurn SSE streams (`overview/stream`, `display/stream`, `{ticket}/stream`)
+	@nextturn_sse path */stream */stream/*
+	handle @nextturn_sse {
+		reverse_proxy {$NEXTTURN_BACKEND_UPSTREAM:host.containers.internal:8080} {
+			flush_interval -1
+			import forwarded_headers
+			transport http {
+				dial_timeout 10s
+				response_header_timeout 180s
+				read_timeout 180s
+			}
+		}
+	}
+
+	handle {
+		reverse_proxy {$NEXTTURN_BACKEND_UPSTREAM:host.containers.internal:8080} {
+			import forwarded_headers
+			transport http {
+				dial_timeout 10s
+				response_header_timeout 120s
+			}
+		}
+	}
+}
+
+(designdojo_routes) {
+	request_body {
+		max_size 2MB
+	}
+	header X-Frame-Options "DENY"
+
+	@health path /health
+	handle @health {
+		reverse_proxy {$DESIGNDOJO_UPSTREAM:designdojo-app:8000}
+	}
+
+	# Long-lived SSE / NDJSON streaming turns must flush immediately
+	@streaming path /interview/*/turn /interview/*/turn/*
+	handle @streaming {
+		reverse_proxy {$DESIGNDOJO_UPSTREAM:designdojo-app:8000} {
+			flush_interval -1
+			header_up X-Real-IP {remote_host}
+			transport http {
+				dial_timeout 10s
+				response_header_timeout 180s
+				read_timeout 180s
+			}
+		}
+	}
+
+	handle {
+		reverse_proxy {$DESIGNDOJO_UPSTREAM:designdojo-app:8000} {
+			header_up X-Real-IP {remote_host}
+			transport http {
+				dial_timeout 10s
+				response_header_timeout 120s
+			}
+		}
+	}
+}
+
+# 1. Primary / IP Fallback Gateway (routes non-colliding NextTurn & Keycloak paths + DesignDojo default)
+{$PRIMARY_DOMAIN::80} {
+	encode zstd gzip
+	import base_headers
+
+	@keycloak_paths path /admin* /realms* /resources* /js* /auth*
+	handle @keycloak_paths {
+		import keycloak_routes
+	}
+
+	redir /nextturn /nextturn/ permanent
+	handle_path /nextturn/* {
+		import nextturn_backend_routes
+	}
+
+	@nextturn_paths path /api/v1/* /actuator/* /swagger-ui/* /v3/api-docs/* /scalar* /scalar.html
+	handle @nextturn_paths {
+		import nextturn_backend_routes
+	}
+
+	handle {
+		import designdojo_routes
+	}
+
+	log {
+		output stdout
+		format console
+		level INFO
+	}
+}
+
+# 2. Dedicated DesignDojo Domain (set `DESIGNDOJO_DOMAIN=dojo.yourdomain.com`)
+{$DESIGNDOJO_DOMAIN::8001} {
+	encode zstd gzip
+	import base_headers
+	import designdojo_routes
+
+	log {
+		output stdout
+		format console
+		level INFO
+	}
+}
+
+# 3. Dedicated Keycloak IAM Domain (set `KEYCLOAK_DOMAIN=auth.yourdomain.com`)
+{$KEYCLOAK_DOMAIN::8181} {
+	encode zstd gzip
+	import base_headers
+	import keycloak_routes
+
+	log {
+		output stdout
+		format console
+		level INFO
+	}
+}
+
+# 4. Dedicated NextTurn Domain (set `NEXTTURN_DOMAIN=api.nextturn.yourdomain.com`)
+{$NEXTTURN_DOMAIN::8081} {
+	encode zstd gzip
+	import base_headers
+
+	@nt_keycloak_paths path /admin* /realms* /resources* /js* /auth*
+	handle @nt_keycloak_paths {
+		import keycloak_routes
+	}
+
+	handle {
+		import nextturn_backend_routes
+	}
+
+	log {
+		output stdout
+		format console
+		level INFO
+	}
+}

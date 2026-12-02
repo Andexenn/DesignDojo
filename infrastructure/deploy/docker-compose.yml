@@ -1,0 +1,62 @@
+# DesignDojo application container (`designdojo-app`) for the shared 24 GB cloud VM.
+# Shared VM reverse proxy / TLS (`vm-caddy`) lives separately under `infrastructure/ingress/`.
+#
+# Model & OpenJev connectivity:
+#   Remote GPU models (LLMs + OpenJev/SystemOne) are NOT packaged on this VM;
+#   `designdojo-app` calls them over split-tunnel OpenVPN (`infrastructure/vpn/`) or cloud APIs.
+#
+# Usage:
+#   cp infrastructure/deploy/.env.cloud.example infrastructure/deploy/.env.cloud
+#   make prod-up
+
+name: designdojo
+
+services:
+  designdojo:
+    build:
+      context: ../..
+      dockerfile: infrastructure/deploy/Dockerfile
+    image: ${DESIGNDOJO_IMAGE:-localhost/designdojo:latest}
+    container_name: designdojo-app
+    restart: unless-stopped
+    init: true
+    env_file:
+      - ./.env.cloud
+      - ${VAULT_SECRETS_FILE:-/dev/null}
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "8000"
+      DEPLOYMENT_MODE: "${DEPLOYMENT_MODE:-cloud}"
+      PROBLEMS_DIR: "/app/data/problems"
+      CHECKPOINT_DB_PATH: "/var/lib/designdojo/checkpoints/interviews.db"
+      TRACES_DB_PATH: "/var/lib/designdojo/observability/traces.db"
+      TRACES_FALLBACK_DB_PATH: "/tmp/designdojo_traces.db"
+    # Bind strictly to loopback on host so external clients cannot bypass `vm-caddy`
+    # to spoof X-Forwarded-For free-tier rate limits.
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - designdojo_runtime:/var/lib/designdojo
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 2g
+    mem_reservation: 512m
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    networks:
+      - designdojo_net
+      - vm-ingress
+
+networks:
+  designdojo_net:
+    driver: bridge
+  vm-ingress:
+    name: vm-ingress
+    external: true
+
+volumes:
+  designdojo_runtime:

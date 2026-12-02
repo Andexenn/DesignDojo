@@ -1,0 +1,199 @@
+name: CD Pipeline
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "build-and-deploy = rebuild ARM64 image & deploy; redeploy-only = pull GHCR tag & restart containers"
+        type: choice
+        default: build-and-deploy
+        options:
+          - build-and-deploy
+          - redeploy-only
+      image_tag:
+        description: "GHCR tag to pull when redeploying (e.g. latest or sha-<short>)"
+        type: string
+        default: latest
+      force_recreate:
+        description: "Recreate containers even if image digest is unchanged (picks up updated .env.cloud / Vault secrets)"
+        type: boolean
+        default: true
+      compose_profiles:
+        description: "Optional Compose profiles override"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: cd-deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-push:
+    name: Build & Push Unified Image (ARM64)
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.mode != 'redeploy-only' }}
+    runs-on: ubuntu-24.04-arm
+    outputs:
+      image_tag: ${{ steps.image_ref.outputs.latest }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry (GHCR)
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Compute lowercase image ref
+        id: image_ref
+        run: |
+          REPO_LOWER="$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')"
+          echo "repo=${REPO_LOWER}" >> "$GITHUB_OUTPUT"
+          echo "latest=ghcr.io/${REPO_LOWER}/designdojo:latest" >> "$GITHUB_OUTPUT"
+
+      - name: Extract image metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ steps.image_ref.outputs.repo }}/designdojo
+          tags: |
+            type=sha,prefix=sha-
+            type=raw,value=latest
+
+      - name: Build and push native ARM64 image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ./infrastructure/deploy/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            NEXT_PUBLIC_API_BASE=
+            NEXT_PUBLIC_SITE_URL=${{ vars.SITE_URL || '' }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy-to-server:
+    name: Deploy to Server via Tailscale & Podman
+    needs: [build-and-push]
+    if: ${{ always() && (needs.build-and-push.result == 'success' || needs.build-and-push.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Connect to Tailscale
+        uses: tailscale/github-action@v3
+        with:
+          authkey: ${{ secrets.TAILSCALE_AUTHKEY }}
+
+      - name: Pull image & roll out Podman stack via SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_KEY || secrets.SSH_PRIVATE_KEY }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BUILT_IMAGE: ${{ needs.build-and-push.outputs.image_tag }}
+          GITHUB_REPO: ${{ github.repository }}
+          IMAGE_TAG_INPUT: ${{ github.event.inputs.image_tag || 'latest' }}
+          FORCE_RECREATE: ${{ github.event_name == 'workflow_dispatch' && (inputs.force_recreate == true || inputs.force_recreate == 'true') }}
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST || '100.94.57.125' }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER || 'ryan' }}
+          DEPLOY_PATH: ${{ vars.DEPLOY_PATH || '/mnt/data/DesignDojo' }}
+          COMPOSE_PROFILES: ${{ github.event.inputs.compose_profiles || vars.COMPOSE_PROFILES || '' }}
+        run: |
+          if [ -z "$SSH_PRIVATE_KEY" ]; then
+            echo "::error::Neither SSH_KEY nor SSH_PRIVATE_KEY secret is configured in GitHub Repository Secrets!"
+            exit 1
+          fi
+
+          mkdir -p ~/.ssh
+          python3 - <<'PY'
+          import os
+          key = os.environ.get("SSH_PRIVATE_KEY", "")
+          normalized = "\n".join(
+              line.strip()
+              for line in key.replace("\\\\n", "\n").replace("\\n", "\n").splitlines()
+          ) + "\n"
+          with open(os.path.expanduser("~/.ssh/deploy_key"), "w", encoding="utf-8") as f:
+              f.write(normalized)
+          PY
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keygen -l -f ~/.ssh/deploy_key >/dev/null || { echo "Invalid SSH key format"; exit 1; }
+
+          REPO_LOWER="$(echo "${GITHUB_REPO}" | tr '[:upper:]' '[:lower:]')"
+          TAG_CLEAN="$(echo "${IMAGE_TAG_INPUT}" | xargs)"
+          IMAGE="${BUILT_IMAGE:-ghcr.io/${REPO_LOWER}/designdojo:${TAG_CLEAN:-latest}}"
+
+          echo "--> Deploying ${IMAGE} to ${DEPLOY_USER}@${DEPLOY_HOST}:${DEPLOY_PATH} (force_recreate=${FORCE_RECREATE}) ..."
+          ssh -i ~/.ssh/deploy_key \
+            -o StrictHostKeyChecking=no \
+            -o ConnectTimeout=20 \
+            "${DEPLOY_USER}@${DEPLOY_HOST}" \
+            bash -s -- "${DEPLOY_PATH}" "${IMAGE}" "${{ github.actor }}" "${GHCR_TOKEN}" "${COMPOSE_PROFILES}" "${FORCE_RECREATE}" <<'REMOTE_EOF'
+          set -euo pipefail
+          DEPLOY_PATH="$1"
+          IMAGE="$2"
+          GHCR_USER="$3"
+          GHCR_TOKEN="$4"
+          COMPOSE_PROFILES_RAW="$5"
+          FORCE_RECREATE="${6:-false}"
+
+          DEPLOY_DIR="${DEPLOY_PATH}/infrastructure/deploy"
+          ENV_FILE="${DEPLOY_DIR}/.env.cloud"
+
+          cd "${DEPLOY_PATH}"
+          git fetch origin main
+          git reset --hard origin/main
+
+          if [[ ! -f "${ENV_FILE}" ]]; then
+            echo "Error: Missing ${ENV_FILE}. Create it from .env.cloud.example first." >&2
+            exit 1
+          fi
+
+          # Pre-upgrade hot SQLite backup when running local SQLite inside designdojo-app
+          if podman ps --format '{{.Names}}' | grep -qx 'designdojo-app'; then
+            bash "${DEPLOY_DIR}/scripts/backup_sqlite.sh"
+          fi
+
+          echo "${GHCR_TOKEN}" | podman login ghcr.io -u "${GHCR_USER}" --password-stdin
+          podman pull "${IMAGE}"
+          podman tag "${IMAGE}" localhost/designdojo:latest
+          export DESIGNDOJO_IMAGE="${IMAGE}"
+          export COMPOSE_PROFILES="${COMPOSE_PROFILES_RAW}"
+
+          bash "${DEPLOY_DIR}/scripts/compose_stack.sh" migrate
+
+          STACK_ACTION="up"
+          if [[ "${FORCE_RECREATE}" == "true" ]]; then
+            STACK_ACTION="redeploy"
+          fi
+          bash "${DEPLOY_DIR}/scripts/compose_stack.sh" "${STACK_ACTION}"
+
+          HEALTH_OK=0
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/health >/dev/null 2>&1; then
+              HEALTH_OK=1
+              break
+            fi
+            sleep 2
+          done
+
+          if [[ "${HEALTH_OK}" -ne 1 ]]; then
+            echo "Error: Backend did not become healthy within 60 seconds." >&2
+            podman logs --tail 80 designdojo-app >&2 || true
+            exit 1
+          fi
+
+          bash "${DEPLOY_DIR}/scripts/compose_stack.sh" ps
+          if podman ps --format '{{.Names}}' | grep -qx 'vm-caddy'; then
+            podman exec vm-caddy caddy reload --config /etc/caddy/Caddyfile >/dev/null 2>&1 || true
+          fi
+          podman image prune -f >/dev/null 2>&1 || true
+          REMOTE_EOF
