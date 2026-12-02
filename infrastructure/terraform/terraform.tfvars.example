@@ -1,0 +1,45 @@
+# Copy to terraform.tfvars (gitignored) and populate with your OCI settings.
+# By default, Terraform reads user/key/fingerprint/region from ~/.oci/config (`DEFAULT` profile).
+# Leave user_ocid/fingerprint/private_key_path/region commented out unless overriding ~/.oci/config.
+
+oci_config_profile = "DEFAULT"
+tenancy_ocid       = "ocid1.tenancy.oc1..replace_me"
+compartment_ocid   = "ocid1.compartment.oc1..replace_me" # Can equal tenancy_ocid
+# user_ocid        = "ocid1.user.oc1..replace_me"
+# fingerprint      = "aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99"
+# private_key_path = "C:/Users/PC/.oci/oci_api_key.pem"
+# region           = "ap-singapore-1"
+
+ssh_public_key   = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI... operator@host"
+ssh_allowed_cidr = "0.0.0.0/0" # Replace with YOUR_HOME_IP/32 once tested
+
+vm_display_name         = "ryan-a1"
+vm_shape                = "VM.Standard.A1.Flex"
+vm_ocpus                = 4
+vm_memory_in_gbs        = 24
+boot_volume_size_in_gbs = 47
+
+# Existing VCN/subnet/VNIC overrides when adopting `ryan-a1` via imports.tf:
+# availability_domain             = "RXIj:AP-SINGAPORE-1-AD-1"
+# vcn_cidr                        = "10.0.0.0/16"
+# vcn_display_name                = "ryan-vnic-1"
+# vcn_dns_label                   = "vcn10172311"
+# igw_display_name                = "Internet Gateway ryan-vnic-1"
+# route_table_display_name        = "Default Route Table for ryan-vnic-1"
+# security_list_display_name      = "Default Security List for ryan-vnic-1"
+# public_subnet_cidr              = "10.0.0.0/24"
+# public_subnet_display_name      = "public-subnet-1"
+# public_subnet_dns_label         = "subnet10172311"
+# preserve_existing_mysql_ingress = true
+# vnic_display_name               = "ryan-a1"
+# vnic_hostname_label             = "ryan-a1"
+# skip_source_dest_check          = true
+
+enable_mysql_heatwave = false
+enable_vault          = true
+budget_alert_email    = "" # Set your email to enable $1 monthly OCI Budget alert
+budget_amount         = 1
+
+# IAM Identity Domains (`Default` domain on modern OCI tenancies):
+identity_domain_name = "Default"
+# existing_vault_dynamic_group_name = ""
