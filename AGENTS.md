@@ -1,0 +1,56 @@
+# AGENTS.md
+
+The interview engine is `backend/src/designdojo/`; the UI is `frontend/`, built into it for serving.
+
+## Verify before you commit
+
+Run these from the repo root. They are the gates CI runs, and all pass offline.
+
+```
+$env:LLM_PROVIDER = "mock"
+.venv\Scripts\python.exe -m pytest backend/tests -q            # 231 tests, ~12s
+.venv\Scripts\python.exe -m ruff check --config backend/pyproject.toml backend scripts
+.venv\Scripts\python.exe scripts\validate_data.py
+```
+
+Behaviour changes to the panel also need the eval suites:
+
+```
+$env:LLM_PROVIDER = "mock"; $env:PYTHONIOENCODING = "utf-8"
+.venv\Scripts\python.exe scripts\run_evals.py --suite frozen   # 17 cases
+.venv\Scripts\python.exe scripts\run_evals.py --suite dev      # 22 cases
+.venv\Scripts\python.exe scripts\run_evals.py --suite held_out # 10 cases
+```
+
+`--suite mq` makes live LLM calls and needs real credentials; the others run on the deterministic
+mock provider.
+
+The behavioural contracts the code, `OutputGuard`, and the supervisor enforce are in
+`docs/architecture/AGENT_CONTRACTS.md` — read it before changing moderator routing, stage gates,
+or evidence scoring.
+
+## Environment notes
+
+- **The `Makefile` targets are Podman-backed** and assume a Linux shell (`:Z` volume flags,
+  `find`-based `clean`). Run the `pytest`/`ruff` commands above directly instead.
+- **`backend/src/designdojo/static/` is build output** — produced from `frontend/out` by
+  `infrastructure/deploy/Dockerfile`, gitignored and untracked. Edit `frontend/src`.
+- **There is no frontend test runner.** `frontend/package.json` has no test script and no
+  vitest/jest/testing-library dependency, so UI work has no red-green loop yet. `npm run build`
+  in `frontend/` is the only frontend gate.
+
+`docs/README.md` is the index for everything under `docs/`; check it before adding a new doc.
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs live as GitHub issues on `Andexenn/DesignDojo`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Five canonical roles, each label string equal to its name. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
