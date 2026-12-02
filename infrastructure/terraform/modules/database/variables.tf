@@ -18,6 +18,12 @@ variable "name_prefix" {
   type        = string
 }
 
+variable "db_display_name" {
+  description = "Optional explicit display name for the DB system (defaults to <name_prefix>-mysql)"
+  type        = string
+  default     = ""
+}
+
 variable "shape_name" {
   description = "OCI MySQL DB shape"
   type        = string
@@ -31,12 +37,14 @@ variable "data_storage_size_in_gb" {
 }
 
 variable "admin_username" {
-  description = "MySQL admin username"
+  description = "MySQL admin username (placeholder when adopting an existing DB; ignored after import)"
   type        = string
+  default     = "designdojo_admin"
 }
 
 variable "admin_password" {
-  description = "MySQL admin password (14+ chars)"
+  description = "MySQL admin password (placeholder when adopting an existing DB; real credential lives in OCI Vault)"
   type        = string
   sensitive   = true
+  default     = "managed-outside-terraform"
 }

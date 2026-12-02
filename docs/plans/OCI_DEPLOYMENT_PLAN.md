@@ -1,7 +1,7 @@
 # OCI Deployment Plan: Dual-Backend DB (SQLite3 / MySQL HeatWave), BYOK CLI, Terraform & Split-Tunnel OpenVPN
 
-> **Status:** Planning document — not yet implemented.  
-> **Target Monthly Cost:** **$0.00/month** on OCI PAYG Always Free (`2 OCPU / 10 GB RAM` Ampere A1 + `MySQL.Free` 50 GB + `200 GB` Block Volume cap + `$1` Budget Alert).
+> **Status:** Largely implemented (see `infrastructure/terraform/README.md` for the live layout). The stack runs at **4 OCPU / 24 GB RAM** (`ryan-a1`), and the production `MySQL.Free` DB (`nextturn`, ACTIVE at `10.0.1.100` on `private-subnet-1` `10.0.1.0/24`) plus the 150 GB block volume (`volume1`) are imported into Terraform state with `prevent_destroy`. MySQL admin credentials live in OCI Vault (`designdojo-database-url`), not in tfvars/tfstate. Remaining gaps: CLI custom-endpoint option and OpenJev CLI prompts (budget guardrail with ACTUAL + FORECAST alerts now deployed).  
+> **Target Monthly Cost:** **$0.00/month** on OCI PAYG Always Free (`4 OCPU / 24 GB RAM` Ampere A1 + `MySQL.Free` 50 GB + `200 GB` Block Volume cap (47 GB boot + 150 GB data = 197 GB used) + `$1` Budget Alert).
 
 ---
 

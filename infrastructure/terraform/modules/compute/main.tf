@@ -82,6 +82,7 @@ resource "oci_core_instance" "designdojo" {
   }
 
   lifecycle {
+    prevent_destroy = true
     # Prevent cloud-init, image refreshes, or existing imported boot/SSH metadata from recreating the live VM
     ignore_changes = [
       source_details[0].source_id,
@@ -89,5 +90,31 @@ resource "oci_core_instance" "designdojo" {
       metadata["user_data"],
       metadata["ssh_authorized_keys"],
     ]
+  }
+}
+
+resource "oci_core_volume" "data" {
+  count               = var.data_volume_size_in_gbs > 0 ? 1 : 0
+  availability_domain = local.selected_ad
+  compartment_id      = var.compartment_ocid
+  display_name        = var.data_volume_display_name != "" ? var.data_volume_display_name : "${var.vm_display_name}-data"
+  size_in_gbs         = var.data_volume_size_in_gbs
+  vpus_per_gb         = var.data_volume_vpus_per_gb
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "oci_core_volume_attachment" "data" {
+  count           = var.data_volume_size_in_gbs > 0 ? 1 : 0
+  attachment_type = "paravirtualized"
+  instance_id     = oci_core_instance.designdojo.id
+  volume_id       = oci_core_volume.data[0].id
+  display_name    = var.data_volume_attachment_display_name != "" ? var.data_volume_attachment_display_name : null
+  is_read_only    = false
+
+  lifecycle {
+    prevent_destroy = true
   }
 }
