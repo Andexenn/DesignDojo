@@ -31,13 +31,31 @@ services:
       - "443:443"
       - "443:443/udp"
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro,z
       - vm_caddy_data:/data
       - vm_caddy_config:/config
     security_opt:
       - no-new-privileges:true
     mem_limit: 256m
     mem_reservation: 64m
+    networks:
+      - vm-ingress
+
+  cloudflared:
+    image: docker.io/cloudflare/cloudflared:latest
+    container_name: vm-cloudflared
+    restart: unless-stopped
+    profiles:
+      - tunnel
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: "${CLOUDFLARE_TUNNEL_TOKEN:-}"
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    mem_reservation: 32m
+    depends_on:
+      - caddy
     networks:
       - vm-ingress
 
