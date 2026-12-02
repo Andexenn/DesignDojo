@@ -291,3 +291,40 @@ def test_resolved_jev_base_url_follows_llm_host_without_ryan_a1(
         jev_base_url="https://openjev.internal:9000/",
     )
     assert s_explicit.resolved_jev_base_url == "https://openjev.internal:9000"
+
+
+def test_openrouter_and_groq_api_keys_resolve_from_env(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """OPENROUTER_API_KEY and GROQ_API_KEY (e.g. from OCI Vault) must load and resolve cleanly."""
+    monkeypatch.setattr(config_mod, "USER_CONFIG_PATH", tmp_path / "missing.json")
+    for env_name in (
+        "OPENAI_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "GEMINI_API_KEY",
+        "OPENROUTER_API_KEY",
+        "GROQ_API_KEY",
+        "LLM_PROVIDER",
+    ):
+        monkeypatch.delenv(env_name, raising=False)
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-v1-vaultsecret1234")
+    s_or = Settings(_env_file=None)
+    assert s_or.openrouter_api_key == "sk-or-v1-vaultsecret1234"
+    assert s_or.resolve_provider() == "openrouter"
+    assert s_or.get_provider_api_key("openrouter") == "sk-or-v1-vaultsecret1234"
+
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.setenv("GROQ_API_KEY", "gsk_vaultsecret5678")
+    s_groq = Settings(_env_file=None)
+    assert s_groq.groq_api_key == "gsk_vaultsecret5678"
+    assert s_groq.resolve_provider() == "groq"
+    assert s_groq.get_provider_api_key("groq") == "gsk_vaultsecret5678"
+
+    s_groq.apply_provider_update(
+        provider="openrouter",
+        api_key="sk-or-updated-9999",
+        model="google/gemma-4-26b-a4b-it:free",
+    )
+    assert s_groq.get_provider_api_key("openrouter") == "sk-or-updated-9999"
+    assert s_groq.openrouter_model == "google/gemma-4-26b-a4b-it:free"
