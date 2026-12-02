@@ -16,6 +16,12 @@
 {
 	# Optional ACME email for Let's Encrypt alerts
 	{$ACME_EMAIL_DIRECTIVE:}
+	servers {
+		# Trust private container/local proxies (e.g. Cloudflare Tunnel `vm-cloudflared`)
+		# so real visitor IPs and `X-Forwarded-Proto: https` are preserved safely.
+		trusted_proxies static private_ranges
+		client_ip_headers CF-Connecting-IP X-Forwarded-For X-Real-IP
+	}
 }
 
 (base_headers) {
@@ -28,9 +34,7 @@
 
 (forwarded_headers) {
 	header_up Host {host}
-	header_up X-Real-IP {remote_host}
-	header_up X-Forwarded-Proto {scheme}
-	header_up X-Forwarded-Port {server_port}
+	header_up X-Real-IP {client_ip}
 }
 
 (keycloak_routes) {
@@ -90,7 +94,7 @@
 	handle @streaming {
 		reverse_proxy {$DESIGNDOJO_UPSTREAM:designdojo-app:8000} {
 			flush_interval -1
-			header_up X-Real-IP {remote_host}
+			header_up X-Real-IP {client_ip}
 			transport http {
 				dial_timeout 10s
 				response_header_timeout 180s
@@ -101,7 +105,7 @@
 
 	handle {
 		reverse_proxy {$DESIGNDOJO_UPSTREAM:designdojo-app:8000} {
-			header_up X-Real-IP {remote_host}
+			header_up X-Real-IP {client_ip}
 			transport http {
 				dial_timeout 10s
 				response_header_timeout 120s

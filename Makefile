@@ -3,7 +3,7 @@
 # ==============================================================================
 
 .DEFAULT_GOAL := help
-.PHONY: help all test units unit evals eval checkpoint validate lint format interview serve web clean ingress-up ingress-redeploy ingress-reload ingress-down ingress-ps ingress-logs prod-up prod-redeploy prod-migrate prod-down prod-ps prod-logs prod-backup migration-new
+.PHONY: help all test units unit evals eval checkpoint validate lint format interview serve web clean ingress-up ingress-redeploy ingress-reload ingress-down ingress-ps ingress-logs ingress-tunnel-up ingress-tunnel-redeploy ingress-tunnel-down ingress-tunnel-logs prod-up prod-redeploy prod-migrate prod-down prod-ps prod-logs prod-backup migration-new
 
 # ------------------------------------------------------------------------------
 # Configuration Variables
@@ -160,6 +160,24 @@ ingress-ps: ## Show status of shared VM Caddy container
 
 ingress-logs: ## Tail logs from shared VM Caddy (`vm-caddy`)
 	@$(CONTAINER) compose -f infrastructure/ingress/docker-compose.yml --env-file infrastructure/ingress/.env logs -f --tail=100
+
+ingress-tunnel-up: ## Start shared VM Caddy + Cloudflare Tunnel (`vm-caddy` + `vm-cloudflared`)
+	@$(CONTAINER) network exists vm-ingress >/dev/null 2>&1 || $(CONTAINER) network create vm-ingress >/dev/null
+	@test -f infrastructure/ingress/.env || cp infrastructure/ingress/.env.example infrastructure/ingress/.env
+	@grep -Eq '^[[:space:]]*CLOUDFLARE_TUNNEL_TOKEN=.+' infrastructure/ingress/.env || { echo "Error: Set CLOUDFLARE_TUNNEL_TOKEN in infrastructure/ingress/.env first."; exit 1; }
+	@$(CONTAINER) compose -f infrastructure/ingress/docker-compose.yml --env-file infrastructure/ingress/.env --profile tunnel up -d
+
+ingress-tunnel-redeploy: ## Recreate shared VM Caddy + Cloudflare Tunnel (picks up updated .env/token)
+	@$(CONTAINER) network exists vm-ingress >/dev/null 2>&1 || $(CONTAINER) network create vm-ingress >/dev/null
+	@test -f infrastructure/ingress/.env || cp infrastructure/ingress/.env.example infrastructure/ingress/.env
+	@grep -Eq '^[[:space:]]*CLOUDFLARE_TUNNEL_TOKEN=.+' infrastructure/ingress/.env || { echo "Error: Set CLOUDFLARE_TUNNEL_TOKEN in infrastructure/ingress/.env first."; exit 1; }
+	@$(CONTAINER) compose -f infrastructure/ingress/docker-compose.yml --env-file infrastructure/ingress/.env --profile tunnel up -d --force-recreate
+
+ingress-tunnel-down: ## Stop shared VM Caddy + Cloudflare Tunnel
+	@$(CONTAINER) compose -f infrastructure/ingress/docker-compose.yml --env-file infrastructure/ingress/.env --profile tunnel down
+
+ingress-tunnel-logs: ## Tail logs from Cloudflare Tunnel (`vm-cloudflared`)
+	@$(CONTAINER) compose -f infrastructure/ingress/docker-compose.yml --env-file infrastructure/ingress/.env --profile tunnel logs -f --tail=100 cloudflared
 
 # ------------------------------------------------------------------------------
 # DesignDojo App Targets (Podman Compose + OCI Vault)
