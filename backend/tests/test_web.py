@@ -2,8 +2,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from fastapi.testclient import TestClient
-
 from designdojo import config as config_mod
 from designdojo.config import Settings
 from designdojo.core.dependencies import (
@@ -16,6 +14,7 @@ from designdojo.main import app
 from designdojo.models.state import ChatMessage, InterviewState, ScorecardResult
 from designdojo.services.config_service import ConfigService
 from designdojo.services.interview_service import InterviewService
+from fastapi.testclient import TestClient
 
 client = TestClient(app)
 
