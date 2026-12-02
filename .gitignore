@@ -51,6 +51,8 @@ backend/src/designdojo/static/
 !.env.example
 !backend/.env.example
 !frontend/.env.example
+!.env.*.example
+!infrastructure/**/.env*.example
 *.pem
 *.key
 *.p12
@@ -81,6 +83,9 @@ temp/
 data/checkpoints/
 data/observability/
 evals/results/*.json
+infrastructure/deploy/models/
+infrastructure/deploy/backups/
+*.gguf
 
 # IDE & OS
 .vscode/

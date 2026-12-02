@@ -34,7 +34,7 @@ designdojo = "designdojo.cli:main"
 where = ["backend/src"]
 
 [tool.setuptools.package-data]
-"designdojo" = ["static/**/*", "data/**/*", "skills/**/*", "prompts/**/*"]
+"designdojo" = ["static/**/*", "data/**/*", "skills/**/*", "prompts/**/*", "migrations/**/*"]
 
 [project.optional-dependencies]
 dev = [

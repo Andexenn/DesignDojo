@@ -1,0 +1,60 @@
+# Split-Tunnel OpenVPN Client Template for Remote Self-Hosted LLM / OpenJev GPUs
+#
+# CRITICAL SAFETY INVARIANT:
+#   `route-nopull` + `pull-filter ignore "redirect-gateway"` prevent the VPN server
+#   from hijacking `0.0.0.0/0` (which would drop your cloud SSH session and break
+#   public HTTPS traffic on ports 80/443).
+#   ONLY explicit `/32` subnet/host routes go over `tun0`.
+#
+# Setup:
+#   1. Copy to `/etc/openvpn/client/uit-split.conf` (`chmod 600`).
+#   2. Replace `<VPN_SERVER_HOST>`, `<LLM_HOST_IP>`, and embedded CA/cert/key blocks
+#      from your `.ovpn` profile.
+#   3. Create `/etc/openvpn/client/uit.auth` with username on line 1 and
+#      password on line 2 (`chmod 600`), or remove `auth-user-pass` if cert-only.
+#   4. Launch safely using `infrastructure/vpn/setup-split-vpn.sh`.
+
+client
+dev tun
+proto udp
+remote <VPN_SERVER_HOST> 1194
+resolv-retry infinite
+nobind
+persist-key
+persist-tun
+
+# NEVER pull default gateway or override public DNS on the cloud host
+route-nopull
+pull-filter ignore "redirect-gateway"
+pull-filter ignore "dhcp-option DNS"
+
+# Route ONLY your self-hosted LLM / OpenJev GPU host(s) through the tunnel
+route <LLM_HOST_IP> 255.255.255.255
+# Example if OpenJev runs on a separate internal IP:
+# route 192.168.20.166 255.255.255.255
+
+# Authentication (remove if your server uses client cert/key without user+pass)
+auth-user-pass /etc/openvpn/client/uit.auth
+
+remote-cert-tls server
+cipher AES-256-GCM
+auth SHA256
+keepalive 10 60
+verb 3
+
+<ca>
+# Paste -----BEGIN CERTIFICATE----- ... -----END CERTIFICATE----- here
+</ca>
+
+<cert>
+# Paste client certificate here (if required)
+</cert>
+
+<key>
+# Paste client private key here (if required)
+</key>
+
+# Optional tls-auth / tls-crypt block if present in your original .ovpn:
+# key-direction 1
+# <tls-auth>
+# </tls-auth>

@@ -1,0 +1,11 @@
+[Unit]
+Description=Watchdog check for DesignDojo UIT split-tunnel OpenVPN link
+After=network-online.target openvpn-client@uit-split.service
+
+[Service]
+Type=oneshot
+Environment=VPN_NAME=uit-split
+Environment=LLM_VPN_IP=192.168.20.166
+Environment=LLM_VPN_PORT=8080
+EnvironmentFile=-/etc/default/uit-vpn-watchdog
+ExecStart=/usr/local/sbin/uit-vpn-watchdog.sh

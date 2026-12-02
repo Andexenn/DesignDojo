@@ -8,7 +8,6 @@ from typing import Any
 
 import pymysql
 import pytest
-
 from designdojo.config import Settings
 from designdojo.core.db import parse_mysql_url, resolve_persistence_backend
 from designdojo.graph.checkpointer import InterviewCheckpointer, SessionConcurrencyError

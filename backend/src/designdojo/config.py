@@ -205,9 +205,11 @@ class Settings(BaseSettings):
     openai_model: str = PROVIDER_DEFAULTS["openai"]["model"]
 
     # Optional overrides for OpenAI-compatible gateways (fall back to openai_model / defaults)
+    openrouter_api_key: str = ""
     openrouter_base_url: str = PROVIDER_DEFAULTS["openrouter"]["base_url"]
     openrouter_model: str = ""
 
+    groq_api_key: str = ""
     groq_base_url: str = PROVIDER_DEFAULTS["groq"]["base_url"]
     groq_model: str = ""
 
@@ -403,10 +405,14 @@ class Settings(BaseSettings):
 
         if self.openai_base_url and "openrouter.ai" in self.openai_base_url:
             return "openrouter"
+        if self.openrouter_api_key:
+            return "openrouter"
         if self.openai_api_key and self.openai_api_key.startswith("sk-or-v1-"):
             return "openrouter"
         if self.openai_api_key:
             return "openai"
+        if self.groq_api_key:
+            return "groq"
         if self.anthropic_api_key:
             return "anthropic"
         if self.gemini_api_key:
@@ -422,7 +428,11 @@ class Settings(BaseSettings):
             return self.gemini_api_key
         if resolved == "ollama":
             return "ollama"
-        if resolved in ("openrouter", "openai", "groq"):
+        if resolved == "openrouter":
+            return self.openrouter_api_key or self.openai_api_key
+        if resolved == "groq":
+            return self.groq_api_key or self.openai_api_key
+        if resolved == "openai":
             return self.openai_api_key
         return ""
 
@@ -579,6 +589,12 @@ class Settings(BaseSettings):
             elif target == "gemini":
                 self.gemini_api_key = api_key
                 updates["gemini_api_key"] = api_key
+            elif target == "openrouter":
+                self.openrouter_api_key = api_key
+                updates["openrouter_api_key"] = api_key
+            elif target == "groq":
+                self.groq_api_key = api_key
+                updates["groq_api_key"] = api_key
             elif target != "ollama":
                 self.openai_api_key = api_key
                 updates["openai_api_key"] = api_key
