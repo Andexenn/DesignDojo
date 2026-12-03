@@ -79,5 +79,25 @@ class FreeTierRateLimiter:
                 for sk in stale_keys:
                     self._buckets.pop(sk, None)
 
+    def remaining(
+        self,
+        *,
+        bucket: str,
+        client_ip: str,
+        limit_per_hour: int,
+    ) -> int:
+        """Returns the hourly budget left for this IP without recording a hit."""
+        limit = max(1, int(limit_per_hour))
+        cutoff = time.monotonic() - _WINDOW_SECONDS
+        key = (bucket, client_ip)
+
+        with self._lock:
+            hits = self._buckets.get(key)
+            if hits is None:
+                return limit
+            while hits and hits[0] <= cutoff:
+                hits.popleft()
+            return max(0, limit - len(hits))
+
 
 free_tier_rate_limiter = FreeTierRateLimiter()

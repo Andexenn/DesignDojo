@@ -22,6 +22,16 @@ from designdojo.services.interview_service import InterviewService
 
 KEEPALIVE_SECONDS = 15.0
 
+
+class SseEvent:
+    """Event names shared with the browser client (``frontend/src/lib/sse.ts``)."""
+
+    AGENT_STATUS = "agent_status"
+    TOKEN = "token"
+    DONE = "done"
+    ERROR = "error"
+
+
 # Split into word + trailing whitespace runs so concatenating deltas reproduces
 # the original reply byte-for-byte (including any leading whitespace run).
 _CHUNK_RE = re.compile(r"\S+\s*|\s+")
@@ -45,6 +55,7 @@ async def stream_turn_events(
     credentials: RequestCredentials | None,
     request: Request,
     keepalive_seconds: float = KEEPALIVE_SECONDS,
+    quota_remaining: int | None = None,
 ) -> AsyncIterator[str]:
     """Yields SSE frames while the turn pipeline runs in a producer task."""
     queue: asyncio.Queue[str | None] = asyncio.Queue()
@@ -53,14 +64,8 @@ async def stream_turn_events(
         try:
             await queue.put(
                 format_sse(
-                    "agent_status",
+                    SseEvent.AGENT_STATUS,
                     {"step": "analyzing", "detail": "Reading your answer and the whiteboard..."},
-                )
-            )
-            await queue.put(
-                format_sse(
-                    "agent_status",
-                    {"step": "routing", "detail": "Deciding which specialist should reply..."},
                 )
             )
 
@@ -70,17 +75,32 @@ async def stream_turn_events(
 
             await queue.put(
                 format_sse(
-                    "agent_status",
+                    SseEvent.AGENT_STATUS,
                     {"step": "speaking", "speaker": response.speaker},
                 )
             )
             for delta in chunk_reply(response.response):
-                await queue.put(format_sse("token", {"delta": delta}))
-            await queue.put(
-                format_sse("done", response.model_dump(mode="json"))
+                await queue.put(format_sse(SseEvent.TOKEN, {"delta": delta}))
+
+            turn_metrics = response.state.route.get("turn_metrics")
+            if isinstance(turn_metrics, dict):
+                token_usage: dict[str, Any] = dict(turn_metrics)
+            else:
+                token_usage = {}
+            token_usage["session_tokens_used"] = response.state.sessionTokensUsed
+
+            done_payload: dict[str, Any] = response.model_dump(mode="json")
+            done_payload.update(
+                {
+                    "turn_count": response.state.turnCount,
+                    "stage": response.state.stage,
+                    "token_usage": token_usage,
+                    "quota_remaining": quota_remaining,
+                }
             )
+            await queue.put(format_sse(SseEvent.DONE, done_payload))
         except Exception as exc:  # Never surface a 500 mid-stream.
-            await queue.put(format_sse("error", {"message": str(exc)}))
+            await queue.put(format_sse(SseEvent.ERROR, {"message": str(exc)}))
         finally:
             await queue.put(None)
 

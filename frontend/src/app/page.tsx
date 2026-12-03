@@ -47,7 +47,7 @@ import {
   loadKnownSessionIds,
   rememberSessionId,
 } from "@/lib/session-storage";
-import { readSseFrames } from "@/lib/sse";
+import { readSseFrames, SSE_EVENTS } from "@/lib/sse";
 import type {
   AgentId,
   ChatMessageItem,
@@ -601,6 +601,10 @@ export default function DesignDojoApp() {
     }
   };
 
+  const resetAgentStatus = useCallback(() => {
+    setAgentStatusDetail("");
+  }, []);
+
   const sendTurn = async (
     customMessage?: string,
     action: TurnAction = "chat",
@@ -633,7 +637,7 @@ export default function DesignDojoApp() {
     activeAbortRef.current = controller;
 
     setIsLoading(true);
-    setAgentStatusDetail("");
+    resetAgentStatus();
     const turnStartedAt = performance.now();
     const streamMessageId = `agent-stream-${clientTurnId}`;
     let turnTimeout: number | undefined;
@@ -677,7 +681,7 @@ export default function DesignDojoApp() {
           continue;
         }
 
-        if (frame.event === "agent_status") {
+        if (frame.event === SSE_EVENTS.AGENT_STATUS) {
           if (typeof payload.detail === "string" && payload.detail) {
             setAgentStatusDetail(payload.detail);
           }
@@ -685,7 +689,7 @@ export default function DesignDojoApp() {
             streamSpeaker = payload.speaker as AgentId;
             setActiveSpeaker(streamSpeaker);
           }
-        } else if (frame.event === "token") {
+        } else if (frame.event === SSE_EVENTS.TOKEN) {
           const delta = typeof payload.delta === "string" ? payload.delta : "";
           if (!delta) continue;
           setMessages((prev) => {
@@ -705,9 +709,12 @@ export default function DesignDojoApp() {
             next[idx] = { ...next[idx], text: next[idx].text + delta };
             return next;
           });
-        } else if (frame.event === "done") {
+        } else if (frame.event === SSE_EVENTS.DONE) {
+          if (typeof payload.response !== "string" || typeof payload.speaker !== "string") {
+            throw new Error("Malformed done event.");
+          }
           data = payload as unknown as TurnResponsePayload;
-        } else if (frame.event === "error") {
+        } else if (frame.event === SSE_EVENTS.ERROR) {
           throw new Error(
             typeof payload.message === "string" ? payload.message : "The turn stream failed."
           );
@@ -724,7 +731,7 @@ export default function DesignDojoApp() {
       // `done` is authoritative: drop the provisional token bubble, then let the
       // existing renderer append the guarded final messages/state below.
       setMessages((prev) => prev.filter((m) => m.id !== streamMessageId));
-      setAgentStatusDetail("");
+      resetAgentStatus();
 
       const clientDurationMs = Math.max(1, Math.round(performance.now() - turnStartedAt));
       const speaker = (data.speaker as AgentId) || "analyst";
@@ -857,12 +864,15 @@ export default function DesignDojoApp() {
       }
       const isAbort = err instanceof DOMException && err.name === "AbortError";
       if (stopRequestedRef.current) {
-        // User pressed Stop: keep whatever streamed, drop nothing else, no error.
+        // User pressed Stop: the server still completes the turn and persists its
+        // checkpoint, so drop the truncated provisional bubble and stay quiet. The
+        // authoritative reply appears on the next sync/reload.
+        setMessages((prev) => prev.filter((m) => m.id !== streamMessageId));
+        resetAgentStatus();
         setTurnError(null);
-        setAgentStatusDetail("");
       } else {
         setMessages((prev) => prev.filter((m) => m.id !== streamMessageId));
-        setAgentStatusDetail("");
+        resetAgentStatus();
         setTurnError(
           isAbort
             ? "Request timed out after 90s. Check your LLM or OpenJev host and retry."

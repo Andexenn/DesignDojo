@@ -10,6 +10,16 @@ export interface SseFrame {
   data: string;
 }
 
+/** Event names emitted by `turn_stream.py`; keep in sync with `SseEvent` there. */
+export const SSE_EVENTS = {
+  AGENT_STATUS: "agent_status",
+  TOKEN: "token",
+  DONE: "done",
+  ERROR: "error",
+} as const;
+
+export type SseEventName = (typeof SSE_EVENTS)[keyof typeof SSE_EVENTS];
+
 function parseFrame(raw: string): SseFrame | null {
   let event = "message";
   const dataLines: string[] = [];

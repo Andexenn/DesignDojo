@@ -30,6 +30,33 @@ from designdojo.services.turn_stream import stream_turn_events
 router = APIRouter(prefix="/interview", tags=["Interview"])
 
 
+def _uses_free_tier(
+    cfg_settings: Settings,
+    credentials: RequestCredentials | None,
+) -> bool:
+    """True when the request draws on the server-funded Cloud Free Tier budget."""
+    return cfg_settings.deployment_mode == "cloud" and not (
+        credentials and credentials.use_byok
+    )
+
+
+def _enforce_free_tier(
+    cfg_settings: Settings,
+    credentials: RequestCredentials | None,
+    request: Request,
+    *,
+    bucket: str,
+    limit_per_hour: int,
+) -> None:
+    """Records a Free Tier hit (HTTP 429 propagates) unless the request is BYOK."""
+    if _uses_free_tier(cfg_settings, credentials):
+        free_tier_rate_limiter.check_and_record(
+            bucket=bucket,
+            client_ip=extract_client_ip(request),
+            limit_per_hour=limit_per_hour,
+        )
+
+
 @router.post("/start", response_model=StartInterviewResponse)
 async def start_interview(
     payload: StartInterviewRequest,
@@ -39,12 +66,13 @@ async def start_interview(
     credentials: RequestCredentials | None = Depends(get_request_credentials),
 ) -> StartInterviewResponse:
     """Initializes a new interview session and checkpoints the opening state."""
-    if cfg_settings.deployment_mode == "cloud" and not (credentials and credentials.use_byok):
-        free_tier_rate_limiter.check_and_record(
-            bucket="sessions",
-            client_ip=extract_client_ip(request),
-            limit_per_hour=cfg_settings.free_tier_sessions_per_hour,
-        )
+    _enforce_free_tier(
+        cfg_settings,
+        credentials,
+        request,
+        bucket="sessions",
+        limit_per_hour=cfg_settings.free_tier_sessions_per_hour,
+    )
     return await service.astart_interview(payload.problem, target_belt=payload.target_belt)
 
 
@@ -57,12 +85,13 @@ async def submit_turn(
     credentials: RequestCredentials | None = Depends(get_request_credentials),
 ) -> TurnResponse:
     """Processes a user turn off the event loop with request-scoped BYOK credentials."""
-    if cfg_settings.deployment_mode == "cloud" and not (credentials and credentials.use_byok):
-        free_tier_rate_limiter.check_and_record(
-            bucket="turns",
-            client_ip=extract_client_ip(request),
-            limit_per_hour=cfg_settings.free_tier_turns_per_hour,
-        )
+    _enforce_free_tier(
+        cfg_settings,
+        credentials,
+        request,
+        bucket="turns",
+        limit_per_hour=cfg_settings.free_tier_turns_per_hour,
+    )
     return await service.asubmit_turn(payload, credentials=credentials)
 
 
@@ -81,18 +110,29 @@ async def stream_turn(
             status_code=400,
             detail="session_id in the body must match the path session_id.",
         )
-    if cfg_settings.deployment_mode == "cloud" and not (credentials and credentials.use_byok):
-        free_tier_rate_limiter.check_and_record(
+    _enforce_free_tier(
+        cfg_settings,
+        credentials,
+        request,
+        bucket="turns",
+        limit_per_hour=cfg_settings.free_tier_turns_per_hour,
+    )
+
+    quota_remaining: int | None = None
+    if _uses_free_tier(cfg_settings, credentials):
+        quota_remaining = free_tier_rate_limiter.remaining(
             bucket="turns",
             client_ip=extract_client_ip(request),
             limit_per_hour=cfg_settings.free_tier_turns_per_hour,
         )
+
     return StreamingResponse(
         stream_turn_events(
             service=service,
             payload=payload,
             credentials=credentials,
             request=request,
+            quota_remaining=quota_remaining,
         ),
         media_type="text/event-stream; charset=utf-8",
         headers={

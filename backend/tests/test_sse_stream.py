@@ -61,11 +61,9 @@ def test_stream_headers_and_frame_order():
 
     assert names[0] == "agent_status"
     assert names[1] == "agent_status"
-    assert names[2] == "agent_status"
     assert events[0][1]["step"] == "analyzing"
-    assert events[1][1]["step"] == "routing"
-    assert events[2][1]["step"] == "speaking"
-    assert events[2][1]["speaker"]
+    assert events[1][1]["step"] == "speaking"
+    assert events[1][1]["speaker"]
 
     first_token = names.index("token")
     assert names.index("agent_status") < first_token
@@ -75,8 +73,21 @@ def test_stream_headers_and_frame_order():
     delta_text = "".join(data["delta"] for name, data in events if name == "token")
     done = events[-1][1]
     assert delta_text == done["response"]
-    assert set(done) >= {"session_id", "speaker", "response", "state"}
+    assert set(done) >= {
+        "session_id",
+        "speaker",
+        "response",
+        "state",
+        "turn_count",
+        "stage",
+        "token_usage",
+        "quota_remaining",
+    }
     assert done["session_id"] == session_id
+    assert done["turn_count"] == done["state"]["turnCount"]
+    assert done["stage"] == done["state"]["stage"]
+    assert done["token_usage"]["session_tokens_used"] == done["state"]["sessionTokensUsed"]
+    assert done["quota_remaining"] is None
 
 
 def test_stream_rejects_session_id_mismatch():
@@ -155,3 +166,43 @@ def test_stream_frames_are_single_line_json():
         if line.startswith("data:"):
             assert "\r" not in line
             json.loads(line[len("data:") :].strip())
+
+
+def test_stream_emits_keepalive_while_turn_is_slow():
+    """A turn slower than the keepalive interval must not look like a dead stream."""
+    import asyncio
+
+    from designdojo.models.state import TurnRequest
+    from designdojo.services.turn_stream import stream_turn_events
+
+    class SlowService:
+        async def asubmit_turn(self, payload, *, credentials=None):
+            await asyncio.sleep(0.05)
+            return TurnResponse(
+                session_id="session-keepalive",
+                speaker="analyst",
+                response="Slow reply.",
+                state=InterviewState(problem="url-shortener"),
+            )
+
+    class ConnectedRequest:
+        async def is_disconnected(self) -> bool:
+            return False
+
+    async def collect() -> list[str]:
+        frames: list[str] = []
+        async for frame in stream_turn_events(
+            service=SlowService(),  # type: ignore[arg-type]
+            payload=TurnRequest(session_id="session-keepalive", user_message="hello"),
+            credentials=None,
+            request=ConnectedRequest(),  # type: ignore[arg-type]
+            keepalive_seconds=0.01,
+        ):
+            frames.append(frame)
+        return frames
+
+    frames = asyncio.run(collect())
+    assert ": keepalive\n\n" in frames
+    assert frames[0] == "retry: 3000\n\n"
+    events = _events("".join(frames))
+    assert events[-1][0] == "done"
