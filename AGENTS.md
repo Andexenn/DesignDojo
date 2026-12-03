@@ -31,6 +31,12 @@ or evidence scoring.
 
 ## Environment notes
 
+- **Who supplies models depends on the deployment mode.** Remote (hosted) supplies and meters the
+  models behind free tier and paid plans; local (self-hosted) supplies **none** and expects the
+  user to attach their own per aspect (`analyze`, `render`, `vision`, `translate`,
+  `speech to text`). Read `docs/plans/MULTIMODAL_OCR_AND_TASK_MODEL_ROUTING_PLAN.md` §4–§5 before
+  touching `get_llm_client`, `resolve_task_target`, any `ANALYZER_`/`VISION_`/`TRANSLATE_`/
+  `SPEECH_TO_TEXT_` env prefix, or a new plugin aspect.
 - **The `Makefile` targets are Podman-backed** and assume a Linux shell (`:Z` volume flags,
   `find`-based `clean`). Run the `pytest`/`ruff` commands above directly instead.
 - **`backend/src/designdojo/static/` is build output** — produced from `frontend/out` by
