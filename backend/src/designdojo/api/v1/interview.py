@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import StreamingResponse
 
 from designdojo.config import Settings
 from designdojo.core.credentials import RequestCredentials
@@ -24,6 +25,7 @@ from designdojo.schemas.observability import (
     SessionLookupRequest,
 )
 from designdojo.services.interview_service import InterviewService
+from designdojo.services.turn_stream import stream_turn_events
 
 router = APIRouter(prefix="/interview", tags=["Interview"])
 
@@ -62,6 +64,42 @@ async def submit_turn(
             limit_per_hour=cfg_settings.free_tier_turns_per_hour,
         )
     return await service.asubmit_turn(payload, credentials=credentials)
+
+
+@router.post("/{session_id}/turns/stream")
+async def stream_turn(
+    session_id: str,
+    payload: TurnRequest,
+    request: Request,
+    service: InterviewService = Depends(get_interview_service),
+    cfg_settings: Settings = Depends(get_settings),
+    credentials: RequestCredentials | None = Depends(get_request_credentials),
+) -> StreamingResponse:
+    """Streams a turn as SSE: agent status, post-guard token deltas, then done."""
+    if payload.session_id != session_id:
+        raise HTTPException(
+            status_code=400,
+            detail="session_id in the body must match the path session_id.",
+        )
+    if cfg_settings.deployment_mode == "cloud" and not (credentials and credentials.use_byok):
+        free_tier_rate_limiter.check_and_record(
+            bucket="turns",
+            client_ip=extract_client_ip(request),
+            limit_per_hour=cfg_settings.free_tier_turns_per_hour,
+        )
+    return StreamingResponse(
+        stream_turn_events(
+            service=service,
+            payload=payload,
+            credentials=credentials,
+            request=request,
+        ),
+        media_type="text/event-stream; charset=utf-8",
+        headers={
+            "Cache-Control": "no-cache, no-store, no-transform",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @router.get("/sessions", response_model=SessionListResponse)

@@ -47,6 +47,7 @@ import {
   loadKnownSessionIds,
   rememberSessionId,
 } from "@/lib/session-storage";
+import { readSseFrames } from "@/lib/sse";
 import type {
   AgentId,
   ChatMessageItem,
@@ -70,6 +71,7 @@ import type {
   TraceSummary,
   TurnAction,
   TurnMetricsSummary,
+  TurnResponsePayload,
   WhiteboardGraph,
 } from "@/lib/types";
 
@@ -131,6 +133,7 @@ export default function DesignDojoApp() {
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
   const [turnError, setTurnError] = useState<string | null>(null);
+  const [agentStatusDetail, setAgentStatusDetail] = useState<string>("");
   const [isWorkspaceOpen, setIsWorkspaceOpen] = useState<boolean>(false);
   const [hasUnreadNotes, setHasUnreadNotes] = useState<boolean>(false);
   const [isScorecardOpen, setIsScorecardOpen] = useState<boolean>(false);
@@ -185,6 +188,7 @@ export default function DesignDojoApp() {
     clientTurnId: string;
   } | null>(null);
   const activeAbortRef = useRef<AbortController | null>(null);
+  const stopRequestedRef = useRef<boolean>(false);
   const selectedTraceIdRef = useRef<string | null>(null);
 
   // Abort any in-flight request cleanly on unmount
@@ -624,18 +628,23 @@ export default function DesignDojoApp() {
     }
 
     activeAbortRef.current?.abort();
+    stopRequestedRef.current = false;
     const controller = new AbortController();
     activeAbortRef.current = controller;
 
     setIsLoading(true);
+    setAgentStatusDetail("");
     const turnStartedAt = performance.now();
+    const streamMessageId = `agent-stream-${clientTurnId}`;
+    let turnTimeout: number | undefined;
     try {
       // 90s ceiling accommodates selective OpenJev verification on ARM CPU
-      const timeout = window.setTimeout(() => controller.abort(), 90_000);
-      const res = await fetch(apiUrl("/interview/turn"), {
+      turnTimeout = window.setTimeout(() => controller.abort(), 90_000);
+      const res = await fetch(apiUrl(`/interview/${sessionId}/turns/stream`), {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          Accept: "text/event-stream",
           ...buildRequestAuthHeaders(configData, capabilities),
         },
         signal: controller.signal,
@@ -647,15 +656,76 @@ export default function DesignDojoApp() {
           action,
         }),
       });
-      window.clearTimeout(timeout);
 
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
         const detail = typeof errData.detail === "string" ? errData.detail : null;
         throw new Error(detail || `Turn failed (HTTP ${res.status})`);
       }
+      if (!res.body) {
+        throw new Error("Streaming is not supported by this browser.");
+      }
 
-      const data = await res.json();
+      let data: TurnResponsePayload | null = null;
+      let streamSpeaker: AgentId = "analyst";
+
+      for await (const frame of readSseFrames(res.body)) {
+        let payload: Record<string, unknown>;
+        try {
+          payload = JSON.parse(frame.data);
+        } catch {
+          continue;
+        }
+
+        if (frame.event === "agent_status") {
+          if (typeof payload.detail === "string" && payload.detail) {
+            setAgentStatusDetail(payload.detail);
+          }
+          if (payload.step === "speaking" && typeof payload.speaker === "string") {
+            streamSpeaker = payload.speaker as AgentId;
+            setActiveSpeaker(streamSpeaker);
+          }
+        } else if (frame.event === "token") {
+          const delta = typeof payload.delta === "string" ? payload.delta : "";
+          if (!delta) continue;
+          setMessages((prev) => {
+            const idx = prev.findIndex((m) => m.id === streamMessageId);
+            if (idx === -1) {
+              return [
+                ...prev,
+                {
+                  id: streamMessageId,
+                  sender: streamSpeaker,
+                  text: delta,
+                  timestamp: formatTimeNow(),
+                },
+              ];
+            }
+            const next = [...prev];
+            next[idx] = { ...next[idx], text: next[idx].text + delta };
+            return next;
+          });
+        } else if (frame.event === "done") {
+          data = payload as unknown as TurnResponsePayload;
+        } else if (frame.event === "error") {
+          throw new Error(
+            typeof payload.message === "string" ? payload.message : "The turn stream failed."
+          );
+        }
+      }
+
+      if (!data) {
+        if (controller.signal.aborted) {
+          throw new DOMException("Aborted", "AbortError");
+        }
+        throw new Error("The response stream ended before the turn completed.");
+      }
+
+      // `done` is authoritative: drop the provisional token bubble, then let the
+      // existing renderer append the guarded final messages/state below.
+      setMessages((prev) => prev.filter((m) => m.id !== streamMessageId));
+      setAgentStatusDetail("");
+
       const clientDurationMs = Math.max(1, Math.round(performance.now() - turnStartedAt));
       const speaker = (data.speaker as AgentId) || "analyst";
       setActiveSpeaker(speaker);
@@ -786,18 +856,33 @@ export default function DesignDojoApp() {
         return;
       }
       const isAbort = err instanceof DOMException && err.name === "AbortError";
-      setTurnError(
-        isAbort
-          ? "Request timed out after 90s. Check your LLM or OpenJev host and retry."
-          : err instanceof Error
-            ? err.message
-            : "Could not reach the DesignDojo server."
-      );
+      if (stopRequestedRef.current) {
+        // User pressed Stop: keep whatever streamed, drop nothing else, no error.
+        setTurnError(null);
+        setAgentStatusDetail("");
+      } else {
+        setMessages((prev) => prev.filter((m) => m.id !== streamMessageId));
+        setAgentStatusDetail("");
+        setTurnError(
+          isAbort
+            ? "Request timed out after 90s. Check your LLM or OpenJev host and retry."
+            : err instanceof Error
+              ? err.message
+              : "Could not reach the DesignDojo server."
+        );
+      }
     } finally {
+      if (turnTimeout !== undefined) window.clearTimeout(turnTimeout);
       if (activeAbortRef.current === controller) {
         setIsLoading(false);
+        stopRequestedRef.current = false;
       }
     }
+  };
+
+  const stopGenerating = () => {
+    stopRequestedRef.current = true;
+    activeAbortRef.current?.abort();
   };
 
   const saveConfig = async () => {
@@ -1520,6 +1605,8 @@ export default function DesignDojoApp() {
                     <WaitingAnswerCard
                       agent={ActiveAgentMeta}
                       elapsedSeconds={elapsedSeconds}
+                      detail={agentStatusDetail}
+                      onStop={stopGenerating}
                     />
                   )}
 
