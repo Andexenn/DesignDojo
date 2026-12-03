@@ -277,6 +277,10 @@ class Settings(BaseSettings):
     extractor_temperature: float = 0.0
     extractor_max_tokens: int = 220
     input_translation_enabled: bool = True
+    # Answer contentless greetings/acks ("hi", "ok", "thanks") in pure code instead of
+    # paying a full Slot-3 LLM round trip. Measured at ~10 s on the deployed instance and
+    # up to ~28 s on the self-hosted CPU model, where latency is mostly output decode.
+    analyzer_trivial_fast_path: bool = True
 
     # ------------------------------------------------------------------
     # Observability & Decision Layer (Optional)

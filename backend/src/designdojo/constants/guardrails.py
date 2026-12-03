@@ -2,9 +2,10 @@
 
 Note: Natural-language pre-routing tables (`INJECTION_PATTERNS`..`STALL_PHRASES`) are
 used ONLY by `graph/workers/offline_analyzer.py` (when `LLM_PROVIDER=mock`, degraded,
-or on API fallback). Live turns classify intents semantically via the single Slot-3
-`TurnAnalyzerWorker`. All `OutputGuard` post-LLM contract fences below remain 100%
-pure deterministic code in every mode.
+or on API fallback). The one live-mode exception is `TRIVIAL_SOCIAL_TOKENS`, which lets
+`TurnAnalyzerWorker` answer contentless greetings/acks in pure code instead of paying
+a full LLM round trip for a turn that carries no design content. All `OutputGuard`
+post-LLM contract fences below remain 100% pure deterministic code in every mode.
 """
 
 from __future__ import annotations
@@ -103,6 +104,100 @@ STALL_PHRASES: tuple[str, ...] = (
     "im stuck",
     "completely blank",
 )
+
+# ---------------------------------------------------------------------------
+# Trivial social turns — deterministic fast path
+# ---------------------------------------------------------------------------
+# Greetings and bare acknowledgements ("hi", "ok", "thanks", "cảm ơn") carry no
+# design content for Slot-3 to extract. Answering them in pure code skips a full
+# LLM round trip, which on CPU-hosted models costs ~10 s of decode for nothing.
+# The list is deliberately tiny and additive-only: any word outside it keeps the
+# turn on the LLM path, so a short-but-technical message ("use redis") is never
+# misrouted.
+TRIVIAL_SOCIAL_TOKENS: frozenset[str] = frozenset(
+    {
+        # English greetings
+        "hi",
+        "hello",
+        "hey",
+        "hiya",
+        "yo",
+        "morning",
+        "afternoon",
+        "evening",
+        # English acknowledgements / fillers
+        "thanks",
+        "thank",
+        "you",
+        "thx",
+        "ty",
+        "ok",
+        "okay",
+        "sure",
+        "yes",
+        "yeah",
+        "yep",
+        "yup",
+        "no",
+        "nope",
+        "nah",
+        "right",
+        "alright",
+        "cool",
+        "great",
+        "nice",
+        "good",
+        "got",
+        "it",
+        "hmm",
+        "hm",
+        "um",
+        "uh",
+        "ah",
+        "oh",
+        "well",
+        "bye",
+        "later",
+        "cheers",
+        # Vietnamese greetings / acknowledgements
+        "chào",
+        "xin",
+        "cảm",
+        "ơn",
+        "ừ",
+        "vâng",
+        "dạ",
+        "ừm",
+        "ờ",
+        "được",
+    }
+)
+
+_TRIVIAL_SOCIAL_MAX_WORDS = 3
+_TRIVIAL_SOCIAL_MAX_CHARS = 40
+_SOCIAL_LETTERS_RE = re.compile(r"[^\W\d_]+", re.UNICODE)
+
+
+def is_trivial_social_turn(message: str) -> bool:
+    """True only for contentless greetings/acks that need no LLM turn analysis.
+
+    Guards (all must hold): no question mark, no digits, at most three words, and
+    every word belongs to `TRIVIAL_SOCIAL_TOKENS`. Punctuation and emoji are ignored,
+    so "hi!" and "👍" qualify while "ok?" and "use redis" do not.
+    """
+    stripped = message.strip()
+    if not stripped or len(stripped) > _TRIVIAL_SOCIAL_MAX_CHARS:
+        return False
+    if "?" in stripped or any(ch.isdigit() for ch in stripped):
+        return False
+    words = _SOCIAL_LETTERS_RE.findall(stripped.lower())
+    if not words:
+        # Symbol/emoji-only turns ("👍", "...") still carry no extractable content.
+        return True
+    if len(words) > _TRIVIAL_SOCIAL_MAX_WORDS:
+        return False
+    return all(word in TRIVIAL_SOCIAL_TOKENS for word in words)
+
 
 # ---------------------------------------------------------------------------
 # Post-LLM OutputGuard contract fence patterns (C1, C2, C9)

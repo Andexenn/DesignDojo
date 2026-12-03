@@ -19,6 +19,7 @@ from designdojo.constants.guardrails import (
     infer_requested_specialist_domain,
     is_fast_prompt_injection,
     is_stage_or_panel_advance_request,
+    is_trivial_social_turn,
 )
 from designdojo.graph.workers.offline_analyzer import (
     analyze_turn_offline,
@@ -391,6 +392,14 @@ class TurnAnalyzerWorker:
 
         if not stripped:
             return analyze_turn_offline(state, user_message, problem_data)
+
+        # Contentless greetings/acks ("hi", "ok", "thanks") have nothing for Slot-3 to
+        # extract. Resolving them in pure code avoids a full LLM round trip, which on a
+        # CPU-hosted model is ~10 s of decode spent to learn "this is a greeting".
+        if settings.analyzer_trivial_fast_path and is_trivial_social_turn(stripped):
+            analysis = analyze_turn_offline(state, user_message, problem_data)
+            analysis.model = "fast-path:trivial"
+            return analysis
 
         client = self._get_llm()
         if (
