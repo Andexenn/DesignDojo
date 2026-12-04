@@ -39,7 +39,7 @@ jobs:
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.mode != 'redeploy-only' }}
     runs-on: ubuntu-24.04-arm
     outputs:
-      image_tag: ${{ steps.image_ref.outputs.latest }}
+      image_tag: ${{ steps.image_ref.outputs.sha }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -60,6 +60,7 @@ jobs:
           REPO_LOWER="$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')"
           echo "repo=${REPO_LOWER}" >> "$GITHUB_OUTPUT"
           echo "latest=ghcr.io/${REPO_LOWER}/designdojo:latest" >> "$GITHUB_OUTPUT"
+          echo "sha=ghcr.io/${REPO_LOWER}/designdojo:sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
 
       - name: Extract image metadata
         id: meta
@@ -170,8 +171,13 @@ jobs:
 
           bash "${DEPLOY_DIR}/scripts/compose_stack.sh" migrate
 
+          # Recreate when the pulled image differs from the running container. A same-tag
+          # `podman-compose up -d` otherwise reports "up-to-date" and keeps the old
+          # container alive even after a fresh `podman pull`.
+          RUNNING_IMAGE="$(podman inspect designdojo-app --format '{{.Image}}' 2>/dev/null || true)"
+          NEW_IMAGE="$(podman image inspect "${IMAGE}" --format '{{.Id}}' 2>/dev/null || true)"
           STACK_ACTION="up"
-          if [[ "${FORCE_RECREATE}" == "true" ]]; then
+          if [[ "${FORCE_RECREATE}" == "true" || -z "${RUNNING_IMAGE}" || "${RUNNING_IMAGE}" != "${NEW_IMAGE}" ]]; then
             STACK_ACTION="redeploy"
           fi
           bash "${DEPLOY_DIR}/scripts/compose_stack.sh" "${STACK_ACTION}"

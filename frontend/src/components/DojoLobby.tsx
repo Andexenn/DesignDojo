@@ -32,6 +32,22 @@ interface DojoLobbyProps {
 
 const BELT_OPTIONS = ["", "white", "yellow", "green", "blue", "black"];
 
+const AGENT_DOT_COLORS: Record<AgentId, string> = {
+  moderator: "bg-amber-400",
+  analyst: "bg-sky-400",
+  architect: "bg-indigo-400",
+  skeptic: "bg-rose-400",
+  hiring_manager: "bg-emerald-400",
+};
+
+const RANK_BELT_KEYS: Array<"white" | "yellow" | "green" | "blue" | "black"> = [
+  "white",
+  "yellow",
+  "green",
+  "blue",
+  "black",
+];
+
 export function DojoLobby({
   problems,
   selectedProblem,
@@ -105,16 +121,16 @@ export function DojoLobby({
 
       {/* Main Centered Content */}
       <main className="flex-1 flex flex-col justify-center px-6 sm:px-10 py-10 max-w-4xl w-full mx-auto">
-        {/* Restrained Hero */}
-        <div className="mb-10 animate-dojo-fade-up">
-          <p className="text-[11px] font-mono tracking-[0.18em] text-slate-500 uppercase mb-3">
-            System Design Arena
-          </p>
-          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-50 leading-tight">
-            Choose a challenge to begin.
+        {/* Editorial Hero (Matches OG Card Visual Language) */}
+        <div className="mb-9 animate-dojo-fade-up">
+          <h1 className="text-4xl sm:text-5xl font-extrabold tracking-tight text-white leading-[1.08]">
+            The AI System Design Panel
+            <br />
+            that <span className="text-orange-400">Fights Back</span>.
           </h1>
-          <p className="text-sm text-slate-400 mt-2.5 max-w-lg leading-relaxed">
-            Clarify requirements before sketching. Defend every trade-off under pressure.
+          <p className="text-sm sm:text-base text-slate-400 mt-4 max-w-2xl leading-relaxed">
+            Practice system design against 5 opinionated specialists with stage-gated rigor, live
+            interactive whiteboards, and evidence-backed belt rankings.
           </p>
         </div>
 
@@ -130,10 +146,10 @@ export function DojoLobby({
                 type="button"
                 onClick={() => onSelectProblem(problem.id)}
                 style={{ animationDelay: `${idx * 55}ms` }}
-                className={`group text-left p-5 rounded-2xl border transition-all duration-200 ease-dojo animate-dojo-fade-up focus:outline-none focus-visible:ring-2 focus-visible:ring-torii/60 ${
+                className={`group text-left p-5 rounded-2xl border backdrop-blur-sm transition-all duration-200 ease-dojo animate-dojo-fade-up focus:outline-none focus-visible:ring-2 focus-visible:ring-torii/60 ${
                   isSelected
-                    ? "bg-elevated/90 border-torii/50 shadow-[0_0_32px_rgba(234,88,12,0.08)] -translate-y-0.5"
-                    : "bg-tatami/70 border-white/[0.07] hover:border-white/[0.16] hover:bg-tatami hover:-translate-y-0.5"
+                    ? "bg-elevated/85 border-torii/50 shadow-[0_0_32px_rgba(234,88,12,0.12)] -translate-y-0.5"
+                    : "bg-[#0d111a]/75 border-white/[0.08] hover:border-white/[0.18] hover:bg-tatami/85 hover:-translate-y-0.5"
                 }`}
               >
                 <div className="flex items-start justify-between gap-3">
@@ -257,33 +273,60 @@ export function DojoLobby({
           </div>
         </div>
 
-        {/* Quiet Optional Panel Explorer (Collapsed until user clicks) */}
+        {/* Panel Specialists & Belt Ranks Strip (Matches OG Card Bottom Bar) */}
         <div
-          className="mt-12 pt-6 border-t border-white/[0.05] animate-dojo-fade-up"
+          className="mt-10 pt-6 border-t border-white/[0.08] animate-dojo-fade-up"
           style={{ animationDelay: "300ms" }}
         >
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[11px] text-slate-500 mr-1">Panel</span>
-            {PANEL_AGENT_IDS.map((id) => {
-              const agent = AGENTS[id];
-              const Icon = agent.icon;
-              const isOpen = inspectedAgent === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setInspectedAgent(isOpen ? null : id)}
-                  className={`h-8 px-2.5 rounded-full text-[11px] border flex items-center gap-1.5 transition-all duration-150 ${
-                    isOpen
-                      ? `${agent.activePillClass}`
-                      : "bg-transparent border-white/[0.07] text-slate-400 hover:text-slate-200 hover:border-white/[0.15]"
-                  }`}
-                >
-                  <Icon className="w-3 h-3" />
-                  <span>{agent.shortName}</span>
-                </button>
-              );
-            })}
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center gap-2">
+              {PANEL_AGENT_IDS.map((id) => {
+                const agent = AGENTS[id];
+                const isOpen = inspectedAgent === id;
+                const dotColor = AGENT_DOT_COLORS[id];
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setInspectedAgent(isOpen ? null : id)}
+                    className={`h-8 px-3 rounded-full text-xs font-medium border flex items-center gap-2 transition-all duration-150 ${
+                      isOpen
+                        ? `${agent.activePillClass}`
+                        : "bg-[#111622]/85 border-white/[0.08] text-slate-300 hover:text-white hover:border-white/[0.18]"
+                    }`}
+                  >
+                    <span className={`w-2 h-2 rounded-full shrink-0 ${dotColor}`} />
+                    <span>{agent.shortName}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-2.5">
+              <span className="text-[11px] font-mono tracking-[0.14em] text-slate-500 uppercase">
+                Belt Ranks
+              </span>
+              <div className="flex items-center gap-1.5">
+                {RANK_BELT_KEYS.map((b) => {
+                  const meta = BELTS[b];
+                  const isActive = selectedBelt === b;
+                  return (
+                    <button
+                      key={b}
+                      type="button"
+                      onClick={() => onSelectBelt(isActive ? "" : b)}
+                      title={`${meta.label} — click to ${isActive ? "reset to Auto" : "set target belt"}`}
+                      aria-label={`Set target belt to ${meta.label}`}
+                      className={`w-3 h-3 rounded-full transition-transform duration-150 ${meta.dot} ${
+                        isActive
+                          ? "scale-125 ring-2 ring-white/80 ring-offset-2 ring-offset-obsidian"
+                          : "opacity-85 hover:opacity-100 hover:scale-110"
+                      }`}
+                    />
+                  );
+                })}
+              </div>
+            </div>
           </div>
 
           {inspectedAgent && (
