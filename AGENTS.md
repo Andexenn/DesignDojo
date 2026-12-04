@@ -17,11 +17,14 @@ $env:LLM_PROVIDER = "mock"
 Behaviour changes to the panel also need the eval suites:
 
 ```
-$env:LLM_PROVIDER = "mock"; $env:PYTHONIOENCODING = "utf-8"
+$env:LLM_PROVIDER = "mock"
 .venv\Scripts\python.exe scripts\run_evals.py --suite frozen   # 17 cases
 .venv\Scripts\python.exe scripts\run_evals.py --suite dev      # 22 cases
 .venv\Scripts\python.exe scripts\run_evals.py --suite held_out # 10 cases
 ```
+
+The eval runner configures its own console encoding at startup, so `PYTHONIOENCODING` is not
+needed on a stock Windows console.
 
 `--suite mq` makes live LLM calls and needs real credentials; the others run on the deterministic
 mock provider.
