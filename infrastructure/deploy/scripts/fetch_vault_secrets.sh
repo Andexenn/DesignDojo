@@ -79,7 +79,7 @@ if ! command -v oci >/dev/null 2>&1; then
 fi
 
 if [[ -z "${SECRET_MAP}" ]]; then
-  SECRET_MAP="OPENROUTER_API_KEY=${SECRET_PREFIX}-openrouter-api-key,OPENAI_API_KEY=${SECRET_PREFIX}-openai-api-key,GEMINI_API_KEY=${SECRET_PREFIX}-gemini-api-key,ANTHROPIC_API_KEY=${SECRET_PREFIX}-anthropic-api-key,GROQ_API_KEY=${SECRET_PREFIX}-groq-api-key,ANALYZER_API_KEY=${SECRET_PREFIX}-analyzer-api-key,INTERVIEWER_API_KEY=${SECRET_PREFIX}-interviewer-api-key,VISION_API_KEY=${SECRET_PREFIX}-vision-api-key,JEV_API_KEY=${SECRET_PREFIX}-jev-api-key,LANGCHAIN_API_KEY=${SECRET_PREFIX}-langchain-api-key,DATABASE_URL=${SECRET_PREFIX}-database-url"
+  SECRET_MAP="OPENROUTER_API_KEY=${SECRET_PREFIX}-openrouter-api-key,OPENAI_API_KEY=${SECRET_PREFIX}-openai-api-key,GEMINI_API_KEY=${SECRET_PREFIX}-gemini-api-key,ANTHROPIC_API_KEY=${SECRET_PREFIX}-anthropic-api-key,GROQ_API_KEY=${SECRET_PREFIX}-groq-api-key,ANALYZER_API_KEY=${SECRET_PREFIX}-analyzer-api-key,INTERVIEWER_API_KEY=${SECRET_PREFIX}-interviewer-api-key,VISION_API_KEY=${SECRET_PREFIX}-vision-api-key,JEV_API_KEY=${SECRET_PREFIX}-jev-api-key,LANGCHAIN_API_KEY=${SECRET_PREFIX}-langchain-api-key,DATABASE_URL=${SECRET_PREFIX}-database-url,AUTH_JWT_SECRET=${SECRET_PREFIX}-auth-jwt-secret"
 fi
 
 OUT_DIR="$(dirname "${OUT_FILE}")"

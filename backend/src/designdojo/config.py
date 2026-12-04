@@ -11,7 +11,9 @@ Precedence order (highest -> lowest):
 from __future__ import annotations
 
 import json
+import logging
 import os
+import secrets
 from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlparse
@@ -21,6 +23,9 @@ from pydantic.fields import FieldInfo
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 
 from designdojo.constants.providers import PROVIDER_DEFAULTS
+
+logger = logging.getLogger("designdojo.config")
+_DEV_AUTH_SECRET = ""
 
 LLMTaskRole = Literal["default", "analyzer", "interviewer", "renderer", "vision"]
 CANONICAL_TASK_ROLES: tuple[str, ...] = ("analyzer", "interviewer", "vision")
@@ -183,6 +188,15 @@ class Settings(BaseSettings):
     free_tier_turns_per_hour: int = 20
     free_tier_sessions_per_hour: int = 5
     trusted_private_hosts: str = ""
+
+    # Accounts are cloud-only. The packaged local app has no login; AUTH_ENABLED
+    # overrides the deployment-mode default so local development can test auth.
+    auth_enabled: bool | None = None
+    auth_jwt_secret: str = ""
+    auth_access_token_minutes: int = 15
+    auth_refresh_token_days: int = 30
+    auth_password_min_length: int = 8
+    auth_rate_limit_per_hour: int = 30
 
     # Optional managed SSH tunnel for local/VPN mode (connects to LLM/OpenJev on a remote VM)
     ssh_tunnel_enabled: bool = False
@@ -388,6 +402,32 @@ class Settings(BaseSettings):
     @property
     def cors_origins_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @property
+    def resolved_auth_enabled(self) -> bool:
+        """Cloud defaults to auth on; the local package defaults off; AUTH_ENABLED overrides."""
+        if self.auth_enabled is not None:
+            return bool(self.auth_enabled)
+        return self.deployment_mode == "cloud"
+
+    @property
+    def resolved_auth_jwt_secret(self) -> str:
+        """Returns the HS256 signing secret, fail-closed in cloud when it is missing."""
+        configured = (self.auth_jwt_secret or "").strip()
+        if configured:
+            return configured
+        if self.deployment_mode == "local":
+            global _DEV_AUTH_SECRET
+            if not _DEV_AUTH_SECRET:
+                _DEV_AUTH_SECRET = secrets.token_urlsafe(48)
+                logger.warning(
+                    "AUTH_JWT_SECRET is unset; generated an ephemeral local dev secret."
+                )
+            return _DEV_AUTH_SECRET
+        raise RuntimeError(
+            "AUTH_JWT_SECRET is required when auth is enabled in cloud mode. "
+            "Store it in OCI Vault as designdojo-auth-jwt-secret."
+        )
 
     @property
     def trusted_private_hosts_set(self) -> frozenset[str]:
