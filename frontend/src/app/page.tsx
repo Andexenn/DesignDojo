@@ -679,7 +679,49 @@ export default function DesignDojoApp() {
       let data: TurnResponsePayload | null = null;
       let streamSpeaker: AgentId = "analyst";
 
-      for await (const frame of readSseFrames(res.body)) {
+      // Buffer token deltas and flush at most once per animation frame.
+      // Updating React for every token caused a re-render storm and visible jitter.
+      let pendingDelta = "";
+      let flushFrame: number | null = null;
+      const flushTokens = () => {
+        flushFrame = null;
+        if (!pendingDelta) return;
+        const chunk = pendingDelta;
+        pendingDelta = "";
+        setMessages((prev) => {
+          const idx = prev.findIndex((m) => m.id === streamMessageId);
+          if (idx === -1) {
+            return [
+              ...prev,
+              {
+                id: streamMessageId,
+                sender: streamSpeaker,
+                text: chunk,
+                timestamp: formatTimeNow(),
+              },
+            ];
+          }
+          const next = [...prev];
+          next[idx] = { ...next[idx], text: next[idx].text + chunk };
+          return next;
+        });
+      };
+      const queueDelta = (delta: string) => {
+        pendingDelta += delta;
+        if (flushFrame === null) {
+          flushFrame = window.requestAnimationFrame(flushTokens);
+        }
+      };
+      const cancelPendingDelta = () => {
+        if (flushFrame !== null) {
+          window.cancelAnimationFrame(flushFrame);
+          flushFrame = null;
+        }
+        pendingDelta = "";
+      };
+
+      try {
+        for await (const frame of readSseFrames(res.body)) {
         let payload: Record<string, unknown>;
         try {
           payload = JSON.parse(frame.data);
@@ -698,23 +740,7 @@ export default function DesignDojoApp() {
         } else if (frame.event === SSE_EVENTS.TOKEN) {
           const delta = typeof payload.delta === "string" ? payload.delta : "";
           if (!delta) continue;
-          setMessages((prev) => {
-            const idx = prev.findIndex((m) => m.id === streamMessageId);
-            if (idx === -1) {
-              return [
-                ...prev,
-                {
-                  id: streamMessageId,
-                  sender: streamSpeaker,
-                  text: delta,
-                  timestamp: formatTimeNow(),
-                },
-              ];
-            }
-            const next = [...prev];
-            next[idx] = { ...next[idx], text: next[idx].text + delta };
-            return next;
-          });
+          queueDelta(delta);
         } else if (frame.event === SSE_EVENTS.DONE) {
           if (typeof payload.response !== "string" || typeof payload.speaker !== "string") {
             throw new Error("Malformed done event.");
@@ -725,6 +751,9 @@ export default function DesignDojoApp() {
             typeof payload.message === "string" ? payload.message : "The turn stream failed."
           );
         }
+      }
+      } finally {
+        cancelPendingDelta();
       }
 
       if (!data) {

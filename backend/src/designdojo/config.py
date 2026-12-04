@@ -260,6 +260,9 @@ class Settings(BaseSettings):
     llm_default_max_tokens: int = 500
     llm_enable_prompt_caching: bool = True
     llm_disable_thinking: bool = True
+    # SSE token pacing: a small delay between token frames lets the browser paint
+    # progressively instead of receiving one burst. 0 disables pacing (tests/CI).
+    stream_chunk_delay_ms: float = 18.0
 
     moderator_model: str = "claude-3-5-haiku-20241022"
     moderator_temperature: float = 0.0
