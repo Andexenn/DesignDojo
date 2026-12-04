@@ -10,7 +10,8 @@ Production deployment, reverse proxy / TLS, split-tunnel VPN, and OCI Terraform 
 infrastructure/
 ├── README.md
 ├── ingress/                         # Generic VM-wide Caddy reverse proxy (`vm-caddy`, all apps)
-│   ├── Caddyfile                    # Shared HTTPS/TLS gateway: DesignDojo + NextTurn + Keycloak
+│   ├── caddy/
+│   │   └── Caddyfile                # Shared HTTPS/TLS gateway: DesignDojo + NextTurn + Keycloak
 │   ├── docker-compose.yml           # Standalone `vm-ingress` Podman Compose stack
 │   └── .env.example                 # Domains & upstream ports template (`PRIMARY_DOMAIN`, etc.)
 ├── deploy/                          # DesignDojo-specific container build & rollout

@@ -1,0 +1,119 @@
+name: CD Ingress
+
+# Ingress-only rollout: updates the shared Caddyfile / compose stack on the VM
+# without rebuilding the ARM64 application image.
+#
+# - Caddyfile only  -> validate + hot reload (zero downtime)
+# - compose changed -> recreate `vm-caddy` (needed for mount/volume changes)
+#
+# App changes are handled by `cd.yml`; both share the `cd-main` concurrency group
+# so they never `git reset --hard` the VM at the same time.
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "infrastructure/ingress/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cd-main
+  cancel-in-progress: false
+
+jobs:
+  reload-ingress:
+    name: Update repo & reload shared Caddy
+    runs-on: ubuntu-latest
+    steps:
+      - name: Connect to Tailscale
+        uses: tailscale/github-action@v3
+        with:
+          authkey: ${{ secrets.TAILSCALE_AUTHKEY }}
+
+      - name: Update repo & reload Caddy via SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_KEY || secrets.SSH_PRIVATE_KEY }}
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST || '100.94.57.125' }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER || 'ryan' }}
+          DEPLOY_PATH: ${{ vars.DEPLOY_PATH || '/mnt/data/DesignDojo' }}
+        run: |
+          if [ -z "$SSH_PRIVATE_KEY" ]; then
+            echo "::error::Neither SSH_KEY nor SSH_PRIVATE_KEY is configured in GitHub Repository Secrets!"
+            exit 1
+          fi
+
+          mkdir -p ~/.ssh
+          python3 - <<'PY'
+          import os
+          key = os.environ.get("SSH_PRIVATE_KEY", "")
+          normalized = "\n".join(
+              line.strip()
+              for line in key.replace("\\\\n", "\n").replace("\\n", "\n").splitlines()
+          ) + "\n"
+          with open(os.path.expanduser("~/.ssh/deploy_key"), "w", encoding="utf-8") as f:
+              f.write(normalized)
+          PY
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keygen -l -f ~/.ssh/deploy_key >/dev/null || { echo "Invalid SSH key format"; exit 1; }
+
+          ssh -i ~/.ssh/deploy_key \
+            -o StrictHostKeyChecking=no \
+            -o ConnectTimeout=20 \
+            "${DEPLOY_USER}@${DEPLOY_HOST}" \
+            bash -s -- "${DEPLOY_PATH}" <<'REMOTE_EOF'
+          set -euo pipefail
+          DEPLOY_PATH="$1"
+          cd "${DEPLOY_PATH}"
+
+          BEFORE="$(git rev-parse HEAD)"
+          git fetch origin main
+          git reset --hard origin/main
+          AFTER="$(git rev-parse HEAD)"
+
+          INGRESS_DIR="${DEPLOY_PATH}/infrastructure/ingress"
+          if [[ ! -f "${INGRESS_DIR}/.env" ]]; then
+            echo "Error: ${INGRESS_DIR}/.env is missing. Create it from .env.example first." >&2
+            exit 1
+          fi
+
+          podman network exists vm-ingress >/dev/null 2>&1 || podman network create vm-ingress >/dev/null
+
+          if podman compose --version >/dev/null 2>&1 || podman compose version >/dev/null 2>&1; then
+            COMPOSE=(podman compose)
+          else
+            COMPOSE=(podman-compose)
+          fi
+
+          # Detect the actual `/etc/caddy` mount source. This is authoritative even if
+          # another workflow already reset the repo, and it catches the one-time
+          # file-mount -> directory-mount migration.
+          CADDY_MOUNT_SRC="$(podman inspect vm-caddy --format '{{range .Mounts}}{{if eq .Destination "/etc/caddy"}}{{.Source}}{{end}}{{end}}' 2>/dev/null || true)"
+          EXPECTED_MOUNT="${INGRESS_DIR}/caddy"
+
+          recreate_caddy() {
+            echo "--> Recreating the Caddy stack ..."
+            "${COMPOSE[@]}" -f "${INGRESS_DIR}/docker-compose.yml" --env-file "${INGRESS_DIR}/.env" up -d --force-recreate
+            for _ in $(seq 1 15); do
+              if podman exec vm-caddy caddy version >/dev/null 2>&1; then break; fi
+              sleep 1
+            done
+            podman exec vm-caddy caddy validate --config /etc/caddy/Caddyfile
+          }
+
+          if [[ "${CADDY_MOUNT_SRC}" != "${EXPECTED_MOUNT}" ]]; then
+            echo "--> Caddy config mount is '${CADDY_MOUNT_SRC:-<none>}', expected '${EXPECTED_MOUNT}'."
+            recreate_caddy
+          elif git diff --name-only "${BEFORE}" "${AFTER}" -- infrastructure/ingress/docker-compose.yml | grep -q .; then
+            echo "--> Ingress compose changed."
+            recreate_caddy
+          elif podman ps --format '{{.Names}}' | grep -qx 'vm-caddy'; then
+            echo "--> Validating and hot-reloading the shared Caddyfile ..."
+            podman exec vm-caddy caddy validate --config /etc/caddy/Caddyfile
+            podman exec vm-caddy caddy reload --config /etc/caddy/Caddyfile
+          else
+            echo "--> vm-caddy is not running; nothing to reload."
+          fi
+          REMOTE_EOF

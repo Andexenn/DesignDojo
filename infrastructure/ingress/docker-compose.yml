@@ -31,7 +31,10 @@ services:
       - "443:443"
       - "443:443/udp"
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro,z
+      # Mount the directory, not the file: `git reset --hard` replaces the file inode,
+      # which leaves a file bind-mount pointing at stale content. A directory mount
+      # always resolves the current Caddyfile.
+      - ./caddy:/etc/caddy:ro,z
       - vm_caddy_data:/data
       - vm_caddy_config:/config
     security_opt:
