@@ -125,6 +125,17 @@ jobs:
               podman pod rm -f "${pod}" || true
             done
 
+            # A stale rootless port forwarder can keep :443 bound after the containers
+            # are gone (podman rm does not always reap it). Clear it before starting.
+            if ss -ltn 2>/dev/null | grep -qE ':443[[:space:]]'; then
+              echo "--> :443 is still bound; stopping stale port forwarders ..."
+              for pid in $(ss -ltnp 2>/dev/null | grep -E ':443[[:space:]]' | grep -oE 'pid=[0-9]+' | cut -d= -f2 | sort -u); do
+                echo "    killing pid ${pid}"
+                kill "${pid}" 2>/dev/null || true
+              done
+              sleep 2
+            fi
+
             echo "--> Starting the Caddy stack ..."
             "${COMPOSE[@]}" -f "${INGRESS_DIR}/docker-compose.yml" --env-file "${INGRESS_DIR}/.env" "${PROFILE_ARGS[@]}" up -d
             for _ in $(seq 1 20); do
