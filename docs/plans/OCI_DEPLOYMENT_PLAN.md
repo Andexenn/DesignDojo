@@ -170,7 +170,7 @@ University `.ovpn` profiles commonly push `redirect-gateway def1` and `dhcp-opti
 ## Phase 5 — Single-VM Production Runtime (`infra/deploy/`) for `2 OCPU / 10 GB`
 
 Lightweight deployment templates sized for `ryan-a1` (`~5.7 GiB` total used, **`~4.2 GiB` free headroom**):
-- **`infra/deploy/Caddyfile`:** Automatic Let's Encrypt HTTPS (`80/443`), proxies `/api/*` and `/health` to FastAPI (`127.0.0.1:8000`, SSE flush enabled) and `/` to Next.js (`127.0.0.1:3000`).
+- **`infrastructure/ingress/caddy/Caddyfile`:** Automatic Let's Encrypt HTTPS (`80/443`), proxies `/api/*` and `/health` to FastAPI (`127.0.0.1:8000`, SSE flush enabled) and `/` to Next.js (`127.0.0.1:3000`).
 - **`infra/deploy/docker-compose.prod.yml` (or systemd units):**
   - `openjev`: existing server on `127.0.0.1:8010`, started under `nice -n 10` so PyTorch never starves UI/API requests on 2 OCPUs.
   - `backend`: `uvicorn designdojo.main:app --host 127.0.0.1 --port 8000 --workers 1`, `DATABASE_URL=mysql+pymysql://...`, `JEV_MODE=active`, `JEV_STRATEGY=selective`, `JEV_BASE_URL=http://127.0.0.1:8010`.
