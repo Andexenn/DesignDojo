@@ -93,10 +93,39 @@ jobs:
           CADDY_MOUNT_SRC="$(podman inspect vm-caddy --format '{{range .Mounts}}{{if eq .Destination "/etc/caddy"}}{{.Source}}{{end}}{{end}}' 2>/dev/null || true)"
           EXPECTED_MOUNT="${INGRESS_DIR}/caddy"
 
+          # podman-compose runs the stack inside a pod; the pod's infra container owns
+          # the published ports. `--force-recreate` cannot remove it in dependency order
+          # ("container has dependent containers"/"address already in use"), so tear the
+          # whole project down first, then start clean.
+          PROFILE_ARGS=()
+          if podman ps -a --format '{{.Names}}' | grep -qx 'vm-cloudflared'; then
+            PROFILE_ARGS=(--profile tunnel)
+          fi
+
           recreate_caddy() {
-            echo "--> Recreating the Caddy stack ..."
-            "${COMPOSE[@]}" -f "${INGRESS_DIR}/docker-compose.yml" --env-file "${INGRESS_DIR}/.env" up -d --force-recreate
-            for _ in $(seq 1 15); do
+            echo "--> Tearing down the Caddy stack ..."
+            "${COMPOSE[@]}" -f "${INGRESS_DIR}/docker-compose.yml" --env-file "${INGRESS_DIR}/.env" "${PROFILE_ARGS[@]}" down -t 10 || true
+
+            # Capture the pods that own our containers BEFORE removing them: the pod's
+            # infra container is what holds the published :443, so `podman rm` alone
+            # leaves the port bound.
+            LEFTOVER_PODS="$( { podman ps -a --filter name=vm-caddy --format '{{.Pod}}'; podman ps -a --filter name=vm-cloudflared --format '{{.Pod}}'; } | sort -u || true )"
+            podman rm -f vm-caddy vm-cloudflared 2>/dev/null || true
+            for pod in ${LEFTOVER_PODS}; do
+              if [[ -n "${pod}" ]]; then
+                echo "--> Removing pod ${pod} ..."
+                podman pod rm -f "${pod}" || true
+              fi
+            done
+            # Name-based fallback for pods whose containers were already gone.
+            for pod in $(podman pod ps --format '{{.Name}}' | grep -Ei 'vm-ingress|pod_vm' || true); do
+              echo "--> Removing leftover pod ${pod} ..."
+              podman pod rm -f "${pod}" || true
+            done
+
+            echo "--> Starting the Caddy stack ..."
+            "${COMPOSE[@]}" -f "${INGRESS_DIR}/docker-compose.yml" --env-file "${INGRESS_DIR}/.env" "${PROFILE_ARGS[@]}" up -d
+            for _ in $(seq 1 20); do
               if podman exec vm-caddy caddy version >/dev/null 2>&1; then break; fi
               sleep 1
             done
