@@ -307,6 +307,24 @@ Every SSE response from `GET /interview/{session_id}/turns/{run_id}/events` MUST
 
 ---
 
+## 4. Implementation note (as built)
+
+- SSE framing kept: `retry: 3000`, single-line JSON `data:`, `\n\n` boundaries, 15 s `: keepalive`.
+- The client is `fetch` + `response.body.getReader()` with a hand-written parser, **not** native
+  `EventSource`, because the turn carries a JSON body and auth headers that `EventSource` cannot send.
+- Streaming is a direct `POST /interview/{session_id}/turns/stream`; the 202 + `GET .../events`
+  handshake was not built. The legacy `POST /interview/turn` is unchanged.
+- `token` deltas are post-guard chunks of the final `response_text`, since the LLM client is
+  non-streaming; no unguarded text can reach the browser.
+- `Accept`/406 validation, `Last-Event-ID` replay, and the `204`/`404` expiry responses are not
+  implemented: they belong to the 202+GET handshake that was intentionally not built.
+- Stop aborts the client stream only; the server completes the turn atomically so the checkpoint
+  stays valid.
+- `page.tsx` hook decomposition (Phase 5) is deferred.
+- Time-to-first-**token** < 2 s is not met by construction (post-guard chunking); first *visible
+  feedback* (`agent_status`) is emitted immediately.
+- Cloudflare no-buffering and the recorded demo remain manual verification steps.
+
 # PART III — Model-Independent QA Kit Wiring, Model-Swap Protocol & Competition Demo Roadmap
 
 ## 1. Wiring the 6 QA-Kit Layers Into DesignDojo's *Real* Production Classes

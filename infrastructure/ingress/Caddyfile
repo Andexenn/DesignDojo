@@ -90,7 +90,7 @@
 	}
 
 	# Long-lived SSE / NDJSON streaming turns must flush immediately
-	@streaming path /interview/*/turn /interview/*/turn/*
+	@streaming path /interview/*/turn /interview/*/turn/* /interview/*/turns*
 	handle @streaming {
 		reverse_proxy {$DESIGNDOJO_UPSTREAM:designdojo-app:8000} {
 			flush_interval -1

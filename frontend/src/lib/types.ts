@@ -141,6 +141,13 @@ export interface InterviewStatePayload {
   };
 }
 
+export interface TurnResponsePayload {
+  session_id: string;
+  speaker: AgentId;
+  response: string;
+  state: InterviewStatePayload;
+}
+
 export interface SessionSummaryItem {
   session_id: string;
   problem_id: string;
