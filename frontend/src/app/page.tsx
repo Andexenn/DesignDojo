@@ -125,6 +125,7 @@ export default function DesignDojoApp() {
   const [requirements, setRequirements] = useState<RequirementsSnapshot>(EMPTY_REQUIREMENTS);
   const [coverage, setCoverage] = useState<Record<string, CoverageTopic>>({});
   const [activeScenario, setActiveScenario] = useState<string | null>(null);
+  const [demoStage, setDemoStage] = useState<string | null>(null);
   const [finalScorecard, setFinalScorecard] = useState<ScorecardResult | null>(null);
   const [needsProvisionalConfirm, setNeedsProvisionalConfirm] = useState<boolean>(false);
   const [latestMetrics, setLatestMetrics] = useState<TurnMetricsSummary | null>(null);
@@ -477,6 +478,7 @@ export default function DesignDojoApp() {
         setCoverage(st.coverage);
       }
       setActiveScenario(st.activeScenario ?? null);
+      setDemoStage(st.demo_stage ?? null);
 
       const metaIntent = st.route?.meta_intent;
       setNeedsProvisionalConfirm(metaIntent === "skip_to_scorecard");
@@ -497,7 +499,8 @@ export default function DesignDojoApp() {
 
   const startInterview = async (
     probId: string = selectedProblem,
-    targetBelt: string = selectedBelt
+    targetBelt: string = selectedBelt,
+    demoStageArg: string | null = null
   ) => {
     setIsLoading(true);
     setTurnError(null);
@@ -532,6 +535,7 @@ export default function DesignDojoApp() {
         body: JSON.stringify({
           problem: probId,
           target_belt: targetBelt || undefined,
+          ...(demoStageArg ? { demo_stage: demoStageArg } : {}),
         }),
       });
       window.clearTimeout(timeout);
@@ -549,6 +553,7 @@ export default function DesignDojoApp() {
       setStage(st.stage || "CLARIFYING");
       setTurnCount(st.turnCount || 1);
       setActiveSpeaker(st.lastSpeaker || "analyst");
+      setDemoStage(st.demo_stage ?? null);
       if (st.target_belt) setSelectedBelt(st.target_belt);
 
       const initialMetricsRaw = st.route?.turn_metrics;
@@ -1157,6 +1162,7 @@ export default function DesignDojoApp() {
       setRequirements(st.requirements || EMPTY_REQUIREMENTS);
       setCoverage(st.coverage || {});
       setActiveScenario(st.activeScenario ?? null);
+      setDemoStage(st.demo_stage ?? null);
       setFinalScorecard(st.finalScorecard ?? null);
       setNeedsProvisionalConfirm(st.route?.meta_intent === "skip_to_scorecard");
       const metricsRaw = st.route?.turn_metrics;
@@ -1263,6 +1269,7 @@ export default function DesignDojoApp() {
               onSelectProblem={setSelectedProblem}
               onSelectBelt={setSelectedBelt}
               onEnterDojo={(probId, belt) => startInterview(probId, belt)}
+              onStartDemo={(stage) => startInterview(selectedProblem, selectedBelt, stage)}
               isStarting={isLoading}
               isConversationsOpen={isConversationsOpen}
               conversationCount={conversations.length}
@@ -1481,6 +1488,19 @@ export default function DesignDojoApp() {
                   );
                 })}
               </div>
+
+              {/* Persistent Demo Banner (seeded session, never a real candidate run) */}
+              {demoStage && (
+                <div className="px-4 sm:px-6 pt-3 shrink-0">
+                  <div className="max-w-3xl mx-auto px-4 py-2 rounded-xl bg-amber-500/[0.08] border border-amber-500/35 flex items-center gap-2.5 text-xs text-amber-200">
+                    <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+                    <span>
+                      DEMO — seeded at the &apos;{demoStage}&apos; fixture; not a real candidate
+                      run.
+                    </span>
+                  </div>
+                </div>
+              )}
 
               {/* Active Chaos / Outage Alert Banner (Only visible during Skeptic outage drills) */}
               {activeScenario && (

@@ -344,6 +344,7 @@ class Settings(BaseSettings):
     database_url: str = ""
     problems_dir: str = ""
     prompts_dir: str = ""
+    demo_states_path: str = ""
     checkpoint_db_path: str = "data/checkpoints/interviews.db"
     checkpoint_keep_last_n: int = 5
 

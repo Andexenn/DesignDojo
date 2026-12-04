@@ -66,14 +66,19 @@ async def start_interview(
     credentials: RequestCredentials | None = Depends(get_request_credentials),
 ) -> StartInterviewResponse:
     """Initializes a new interview session and checkpoints the opening state."""
-    _enforce_free_tier(
-        cfg_settings,
-        credentials,
-        request,
-        bucket="sessions",
-        limit_per_hour=cfg_settings.free_tier_sessions_per_hour,
+    if payload.demo_stage is None:
+        _enforce_free_tier(
+            cfg_settings,
+            credentials,
+            request,
+            bucket="sessions",
+            limit_per_hour=cfg_settings.free_tier_sessions_per_hour,
+        )
+    return await service.astart_interview(
+        payload.problem,
+        target_belt=payload.target_belt,
+        demo_stage=payload.demo_stage,
     )
-    return await service.astart_interview(payload.problem, target_belt=payload.target_belt)
 
 
 @router.post("/turn", response_model=TurnResponse)
@@ -85,13 +90,14 @@ async def submit_turn(
     credentials: RequestCredentials | None = Depends(get_request_credentials),
 ) -> TurnResponse:
     """Processes a user turn off the event loop with request-scoped BYOK credentials."""
-    _enforce_free_tier(
-        cfg_settings,
-        credentials,
-        request,
-        bucket="turns",
-        limit_per_hour=cfg_settings.free_tier_turns_per_hour,
-    )
+    if not service.is_demo_session(payload.session_id):
+        _enforce_free_tier(
+            cfg_settings,
+            credentials,
+            request,
+            bucket="turns",
+            limit_per_hour=cfg_settings.free_tier_turns_per_hour,
+        )
     return await service.asubmit_turn(payload, credentials=credentials)
 
 
@@ -110,16 +116,18 @@ async def stream_turn(
             status_code=400,
             detail="session_id in the body must match the path session_id.",
         )
-    _enforce_free_tier(
-        cfg_settings,
-        credentials,
-        request,
-        bucket="turns",
-        limit_per_hour=cfg_settings.free_tier_turns_per_hour,
-    )
+    is_demo = service.is_demo_session(payload.session_id)
+    if not is_demo:
+        _enforce_free_tier(
+            cfg_settings,
+            credentials,
+            request,
+            bucket="turns",
+            limit_per_hour=cfg_settings.free_tier_turns_per_hour,
+        )
 
     quota_remaining: int | None = None
-    if _uses_free_tier(cfg_settings, credentials):
+    if not is_demo and _uses_free_tier(cfg_settings, credentials):
         quota_remaining = free_tier_rate_limiter.remaining(
             bucket="turns",
             client_ip=extract_client_ip(request),

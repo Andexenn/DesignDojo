@@ -101,6 +101,7 @@ def process_turn(
         stage=updated_state.stage,
         problem_id=updated_state.problem,
         user_message=effective_message,
+        demo_session=updated_state.demo_stage is not None,
     ) as trace:
         # 1. Moderator supervisor decision & graph workflow
         with trace.span("moderator.decide") as span:

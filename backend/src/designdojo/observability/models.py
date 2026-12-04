@@ -47,6 +47,7 @@ class Trace(BaseModel):
     completion_tokens: int = 0
     model: str = ""
     provider: str = ""
+    demo_session: bool = False
 
     # Nested waterfall spans
     spans: list[Span] = Field(default_factory=list)

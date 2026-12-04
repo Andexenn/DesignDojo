@@ -124,6 +124,7 @@ export interface InterviewStatePayload {
   target_belt?: string | null;
   session_belt_floor?: string;
   session_belt_ceiling?: string | null;
+  demo_stage?: string | null;
   exitCriteria?: Record<string, boolean>;
   sessionTokensUsed?: number;
   budgetDegraded?: boolean;

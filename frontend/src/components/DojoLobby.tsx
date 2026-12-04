@@ -20,6 +20,7 @@ interface DojoLobbyProps {
   onSelectProblem: (problemId: string) => void;
   onSelectBelt: (belt: string) => void;
   onEnterDojo: (problemId: string, belt: string) => void;
+  onStartDemo: (stage: string) => void;
   isStarting: boolean;
   isConversationsOpen?: boolean;
   conversationCount: number;
@@ -38,6 +39,7 @@ export function DojoLobby({
   onSelectProblem,
   onSelectBelt,
   onEnterDojo,
+  onStartDemo,
   isStarting,
   isConversationsOpen = false,
   conversationCount,
@@ -215,6 +217,44 @@ export function DojoLobby({
             <span>{isStarting ? "Starting Session..." : "Enter Dojo"}</span>
             <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5" />
           </button>
+        </div>
+
+        {/* Demo-Only Seeded Sessions (clearly not a real candidate run) */}
+        <div
+          className="mt-8 p-4 rounded-2xl border border-dashed border-amber-500/30 bg-amber-500/[0.04] animate-dojo-fade-up"
+          style={{ animationDelay: "260ms" }}
+        >
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 mb-3">
+            <span className="text-[10px] font-mono tracking-[0.16em] uppercase text-amber-400/90">
+              Demo
+            </span>
+            <span className="text-xs text-slate-400">
+              Seeded sessions, not a real candidate run.
+            </span>
+          </div>
+          <p className="text-[11px] text-slate-500 mb-3 leading-relaxed">
+            Jump straight to a stage to show the panel or the scorecard. These sessions are
+            excluded from quota and statistics.
+          </p>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {[
+              { stage: "mid_clarifying", label: "Mid-clarification" },
+              { stage: "requirements_complete", label: "Requirements complete" },
+              { stage: "deep_dive", label: "Deep dive" },
+              { stage: "wrap_ready", label: "Wrap-ready" },
+            ].map((demo) => (
+              <button
+                key={demo.stage}
+                type="button"
+                disabled={isStarting || !activeProblem}
+                onClick={() => activeProblem && onStartDemo(demo.stage)}
+                className="h-9 px-2.5 rounded-lg border border-amber-500/25 bg-amber-500/[0.06] hover:bg-amber-500/[0.12] disabled:opacity-50 text-[11px] font-medium text-amber-200/90 transition-colors"
+                title={`Start a seeded demo at the ${demo.stage} fixture`}
+              >
+                {demo.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* Quiet Optional Panel Explorer (Collapsed until user clicks) */}
