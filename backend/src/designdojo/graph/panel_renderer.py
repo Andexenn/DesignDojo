@@ -174,6 +174,7 @@ class PanelRenderer:
         llm_tokens_per_sec = 0.0
         retries_used = 0
         initial_violations: list[str] = []
+        llm_error: dict[str, str] | None = None
         max_retries = max(0, int(settings.output_guard_max_retries))
 
         if client.provider != "mock" and not state.budgetDegraded:
@@ -254,6 +255,12 @@ class PanelRenderer:
                     # Honest telemetry: thinking-budget exhaustion / empty LLM reply must flow
                     # through OutputGuard as `empty_output` instead of silently hiding fallback.
                     initial_violations.append("empty_output")
+                    llm_error = {
+                        "kind": "empty_output",
+                        "provider": str(client.provider),
+                        "model": str(client.model),
+                        "message": "The model returned an empty response.",
+                    }
             except Exception as exc:
                 logger.warning(
                     "PanelRenderer LLM fallback for speaker=%s (%s); using code intent.",
@@ -262,6 +269,12 @@ class PanelRenderer:
                 )
                 model_name = getattr(client, "model", model_name)
                 provider_name = getattr(client, "provider", "error")
+                llm_error = {
+                    "kind": "llm_unavailable",
+                    "provider": str(provider_name),
+                    "model": str(model_name),
+                    "message": str(exc)[:300],
+                }
                 rendered = ""
                 initial_violations.append("llm_call_error")
 
@@ -285,10 +298,18 @@ class PanelRenderer:
             "system_prompt": system_prompt,
             "turn_context": turn_user_message,
             "active_skill": active_skill,
+            "llm_error": llm_error,
             "output_guard": {
                 "passed": guard_res.passed,
                 "repaired": guard_res.repaired,
-                "violations": guard_res.violations,
+                "violations": [
+                    v
+                    for v in guard_res.violations
+                    if not (
+                        llm_error
+                        and v in ("empty_output", "c2_missing_floor_return")
+                    )
+                ],
                 "initial_violations": initial_violations,
                 "question_count": guard_res.question_count,
                 "word_count": guard_res.word_count,

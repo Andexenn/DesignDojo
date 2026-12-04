@@ -135,6 +135,10 @@ def process_turn(
             if isinstance(guard_meta, dict):
                 final_state.route = {**(final_state.route or {}), "output_guard": guard_meta}
 
+            llm_error = meta.get("llm_error")
+            if isinstance(llm_error, dict):
+                final_state.route = {**(final_state.route or {}), "llm_error": llm_error}
+
             # Scrub hostile prompt-injection text from persisted whiteboard state (MQ-001)
             if meta.get("turn_analysis_intent") == "prompt_injection" and whiteboard is not None:
                 final_state.whiteboard = state.whiteboard
@@ -165,6 +169,7 @@ def process_turn(
                 output_guard_initial_violations=list(
                     (guard_meta or {}).get("initial_violations", [])
                 ),
+                llm_error=llm_error,
             )
 
         # 2. Specialist execution span
