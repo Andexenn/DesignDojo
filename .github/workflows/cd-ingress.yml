@@ -1,13 +1,16 @@
 name: CD Ingress
 
-# Ingress-only rollout: updates the shared Caddyfile / compose stack on the VM
-# without rebuilding the ARM64 application image.
+# Ingress rollout for the shared Caddy gateway.
 #
-# - Caddyfile only  -> validate + hot reload (zero downtime)
-# - compose changed -> recreate `vm-caddy` (needed for mount/volume changes)
+# Default (push to main): validate + hot reload, zero downtime. It NEVER recreates
+# the container automatically, because vm-caddy is shared with NextTurn/Keycloak
+# and a bad recreate takes all of them down.
 #
-# App changes are handled by `cd.yml`; both share the `cd-main` concurrency group
-# so they never `git reset --hard` the VM at the same time.
+# `workflow_dispatch` with recreate=true performs an ordered teardown + up. Use it
+# only when the compose file / mounts / ports / env change. No SSH editing needed.
+#
+# App changes are handled by `cd.yml`; both workflows share the `cd-main`
+# concurrency group so they never `git reset --hard` the VM at the same time.
 
 on:
   push:
@@ -15,6 +18,11 @@ on:
     paths:
       - "infrastructure/ingress/**"
   workflow_dispatch:
+    inputs:
+      recreate:
+        description: "Destructively recreate vm-caddy (required after compose/mount changes)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -39,6 +47,7 @@ jobs:
           DEPLOY_HOST: ${{ vars.DEPLOY_HOST || '100.94.57.125' }}
           DEPLOY_USER: ${{ vars.DEPLOY_USER || 'ryan' }}
           DEPLOY_PATH: ${{ vars.DEPLOY_PATH || '/mnt/data/DesignDojo' }}
+          RECREATE: ${{ github.event_name == 'workflow_dispatch' && inputs.recreate || false }}
         run: |
           if [ -z "$SSH_PRIVATE_KEY" ]; then
             echo "::error::Neither SSH_KEY nor SSH_PRIVATE_KEY is configured in GitHub Repository Secrets!"
@@ -63,9 +72,10 @@ jobs:
             -o StrictHostKeyChecking=no \
             -o ConnectTimeout=20 \
             "${DEPLOY_USER}@${DEPLOY_HOST}" \
-            bash -s -- "${DEPLOY_PATH}" <<'REMOTE_EOF'
+            bash -s -- "${DEPLOY_PATH}" "${RECREATE:-false}" <<'REMOTE_EOF'
           set -euo pipefail
           DEPLOY_PATH="$1"
+          RECREATE="${2:-false}"
           cd "${DEPLOY_PATH}"
 
           BEFORE="$(git rev-parse HEAD)"
@@ -87,16 +97,6 @@ jobs:
             COMPOSE=(podman-compose)
           fi
 
-          # Detect the actual `/etc/caddy` mount source. This is authoritative even if
-          # another workflow already reset the repo, and it catches the one-time
-          # file-mount -> directory-mount migration.
-          CADDY_MOUNT_SRC="$(podman inspect vm-caddy --format '{{range .Mounts}}{{if eq .Destination "/etc/caddy"}}{{.Source}}{{end}}{{end}}' 2>/dev/null || true)"
-          EXPECTED_MOUNT="${INGRESS_DIR}/caddy"
-
-          # podman-compose runs the stack inside a pod; the pod's infra container owns
-          # the published ports. `--force-recreate` cannot remove it in dependency order
-          # ("container has dependent containers"/"address already in use"), so tear the
-          # whole project down first, then start clean.
           PROFILE_ARGS=()
           if podman ps -a --format '{{.Names}}' | grep -qx 'vm-cloudflared' \
             || grep -Eq '^[[:space:]]*COMPOSE_PROFILES=.*tunnel' "${INGRESS_DIR}/.env" \
@@ -104,13 +104,30 @@ jobs:
             PROFILE_ARGS=(--profile tunnel)
           fi
 
+          CADDY_RUNNING="$(podman ps --format '{{.Names}}' | grep -x 'vm-caddy' || true)"
+          CADDY_MOUNT_SRC="$(podman inspect vm-caddy --format '{{range .Mounts}}{{if eq .Destination "/etc/caddy"}}{{.Source}}{{end}}{{end}}' 2>/dev/null || true)"
+          EXPECTED_MOUNT="${INGRESS_DIR}/caddy"
+
+          start_caddy() {
+            if ! "${COMPOSE[@]}" -f "${INGRESS_DIR}/docker-compose.yml" --env-file "${INGRESS_DIR}/.env" "${PROFILE_ARGS[@]}" up -d; then
+              echo "Error: podman compose could not start the Caddy stack." >&2
+              echo "Current :443 owners (a Tailscale serve/funnel listener also blocks rootless podman):" >&2
+              ss -ltnp 2>/dev/null | grep ':443' >&2 || true
+              exit 1
+            fi
+            for _ in $(seq 1 20); do
+              if podman exec vm-caddy caddy version >/dev/null 2>&1; then break; fi
+              sleep 1
+            done
+          }
+
           recreate_caddy() {
-            echo "--> Tearing down the Caddy stack ..."
+            echo "--> Recreate requested; tearing down the Caddy stack ..."
             "${COMPOSE[@]}" -f "${INGRESS_DIR}/docker-compose.yml" --env-file "${INGRESS_DIR}/.env" "${PROFILE_ARGS[@]}" down -t 10 || true
 
             # Capture the pods that own our containers BEFORE removing them: the pod's
-            # infra container is what holds the published :443, so `podman rm` alone
-            # leaves the port bound.
+            # infra container owns the published ports, so `podman rm` alone leaves
+            # :443 bound.
             LEFTOVER_PODS="$( { podman ps -a --filter name=vm-caddy --format '{{.Pod}}'; podman ps -a --filter name=vm-cloudflared --format '{{.Pod}}'; } | sort -u || true )"
             podman rm -f vm-caddy vm-cloudflared 2>/dev/null || true
             for pod in ${LEFTOVER_PODS}; do
@@ -119,39 +136,31 @@ jobs:
                 podman pod rm -f "${pod}" || true
               fi
             done
-            # Name-based fallback for pods whose containers were already gone.
             for pod in $(podman pod ps --format '{{.Name}}' | grep -Ei 'vm-ingress|pod_vm' || true); do
               echo "--> Removing leftover pod ${pod} ..."
               podman pod rm -f "${pod}" || true
             done
 
-            # A stale rootless port forwarder can keep :443 bound after the containers
-            # are gone (podman rm does not always reap it). Clear it before starting.
-            if ss -ltn 2>/dev/null | grep -qE ':443[[:space:]]'; then
-              echo "--> :443 is still bound; stopping stale port forwarders ..."
-              for pid in $(ss -ltnp 2>/dev/null | grep -E ':443[[:space:]]' | grep -oE 'pid=[0-9]+' | cut -d= -f2 | sort -u); do
-                echo "    killing pid ${pid}"
-                kill "${pid}" 2>/dev/null || true
-              done
-              sleep 2
-            fi
-
             echo "--> Starting the Caddy stack ..."
-            "${COMPOSE[@]}" -f "${INGRESS_DIR}/docker-compose.yml" --env-file "${INGRESS_DIR}/.env" "${PROFILE_ARGS[@]}" up -d
-            for _ in $(seq 1 20); do
-              if podman exec vm-caddy caddy version >/dev/null 2>&1; then break; fi
-              sleep 1
-            done
+            start_caddy
             podman exec vm-caddy caddy validate --config /etc/caddy/Caddyfile
           }
 
-          CADDY_RUNNING="$(podman ps --format '{{.Names}}' | grep -x 'vm-caddy' || true)"
-          if [[ "${CADDY_MOUNT_SRC}" != "${EXPECTED_MOUNT}" || -z "${CADDY_RUNNING}" ]]; then
-            echo "--> Caddy needs a recreate (mount='${CADDY_MOUNT_SRC:-<none>}', running='${CADDY_RUNNING:-no}')."
+          compose_changed=false
+          if git diff --name-only "${BEFORE}" "${AFTER}" -- infrastructure/ingress/docker-compose.yml | grep -q .; then
+            compose_changed=true
+          fi
+
+          if [[ "${RECREATE}" == "true" ]]; then
             recreate_caddy
-          elif git diff --name-only "${BEFORE}" "${AFTER}" -- infrastructure/ingress/docker-compose.yml | grep -q .; then
-            echo "--> Ingress compose changed."
-            recreate_caddy
+          elif [[ -z "${CADDY_RUNNING}" ]]; then
+            echo "--> vm-caddy is not running; starting it without recreating ..."
+            start_caddy
+            podman exec vm-caddy caddy validate --config /etc/caddy/Caddyfile
+          elif [[ "${CADDY_MOUNT_SRC}" != "${EXPECTED_MOUNT}" || "${compose_changed}" == "true" ]]; then
+            echo "Error: the ingress container needs a recreate (mount='${CADDY_MOUNT_SRC:-<none>}', expected='${EXPECTED_MOUNT}', compose_changed=${compose_changed})." >&2
+            echo "Re-run this workflow with recreate=true, or run 'make ingress-redeploy' on the VM." >&2
+            exit 1
           else
             echo "--> Validating and hot-reloading the shared Caddyfile ..."
             podman exec vm-caddy caddy validate --config /etc/caddy/Caddyfile
