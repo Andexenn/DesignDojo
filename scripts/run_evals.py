@@ -37,6 +37,7 @@ backend_src = scripts_dir.parent / "backend" / "src"
 if str(backend_src) not in sys.path:
     sys.path.insert(0, str(backend_src))
 
+from designdojo.core.console import configure_console_encoding  # noqa: E402
 from designdojo.graph.checkpointer import checkpointer  # noqa: E402
 from designdojo.loaders.problem_loader import ProblemLoader  # noqa: E402
 from designdojo.main import app  # noqa: E402
@@ -3307,6 +3308,10 @@ def run_single_eval_case(
 
 
 def main() -> int:
+    # A stock Windows console uses cp1252; the tables below are UTF-8 box art.
+    # Reconfigure before argparse so even help and error output is safe.
+    configure_console_encoding(sys.stdout, sys.stderr)
+
     parser = argparse.ArgumentParser(description="DesignDojo Eval Suite Runner")
     parser.add_argument(
         "--suite",
