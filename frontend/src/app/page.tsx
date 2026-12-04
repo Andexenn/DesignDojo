@@ -13,6 +13,8 @@ import {
   Settings,
   ShieldAlert,
 } from "lucide-react";
+import { AccountMenu } from "@/components/AccountMenu";
+import { AuthModal } from "@/components/AuthModal";
 import { ChatComposer } from "@/components/ChatComposer";
 import { ConfigModal } from "@/components/ConfigModal";
 import { ConversationSidebar } from "@/components/ConversationSidebar";
@@ -22,6 +24,16 @@ import { ScorecardModal } from "@/components/ScorecardModal";
 import { TraceDrawer } from "@/components/TraceDrawer";
 import { WaitingAnswerCard } from "@/components/WaitingAnswerCard";
 import { WorkspaceDrawer } from "@/components/WorkspaceDrawer";
+import {
+  AUTH_CHANGED_EVENT,
+  clearAuthSession,
+  claimGuestSessions,
+  loadAuthSession,
+  revokeAuthSession,
+  saveAuthSession,
+  type AuthMode,
+  type AuthSession,
+} from "@/lib/auth-session";
 import {
   buildRequestAuthHeaders,
   clearByokSession,
@@ -95,6 +107,7 @@ function estimateTokensFromText(text: string): number {
 
 const DEFAULT_CAPABILITIES: DeploymentCapabilities = {
   mode: "local",
+  auth_enabled: false,
   config_persistence_allowed: true,
   ollama_supported: true,
   ssh_tunnel_supported: true,
@@ -188,6 +201,12 @@ export default function DesignDojoApp() {
   const [pkceNotice, setPkceNotice] = useState<string | null>(null);
   const [sshStatus, setSshStatus] = useState<SshTunnelStatus | null>(null);
 
+  // Account state (cloud / AUTH_ENABLED deployments only)
+  const [authSession, setAuthSession] = useState<AuthSession | null>(null);
+  const [isAuthOpen, setIsAuthOpen] = useState<boolean>(false);
+  const [authMode, setAuthMode] = useState<AuthMode>("login");
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const lastTurnPayloadRef = useRef<{
     text: string;
@@ -204,6 +223,27 @@ export default function DesignDojoApp() {
       activeAbortRef.current?.abort();
     };
   }, []);
+
+  // Hydrate the stored account and stay in sync if a background token refresh fails.
+  useEffect(() => {
+    setAuthSession(loadAuthSession());
+    const syncAuth = () => setAuthSession(loadAuthSession());
+    window.addEventListener(AUTH_CHANGED_EVENT, syncAuth);
+    return () => window.removeEventListener(AUTH_CHANGED_EVENT, syncAuth);
+  }, []);
+
+  useEffect(() => {
+    if (!authNotice) return;
+    const timer = window.setTimeout(() => setAuthNotice(null), 4500);
+    return () => window.clearTimeout(timer);
+  }, [authNotice]);
+
+  // Every view change starts at the top (the arena keeps its own internal scroll).
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const frame = window.requestAnimationFrame(() => window.scrollTo(0, 0));
+    return () => window.cancelAnimationFrame(frame);
+  }, [view]);
 
   // Smooth elapsed-time ticker while awaiting LLM / selective OpenJev response
   useEffect(() => {
@@ -228,9 +268,8 @@ export default function DesignDojoApp() {
     setSelectedTraceId(traceId);
     setIsTraceLoading(true);
     try {
-      const res = await fetch(apiUrl(`/api/traces/${traceId}`), {
-        headers: buildSessionAuthHeaders(),
-      });
+      const headers = await buildSessionAuthHeaders();
+      const res = await fetch(apiUrl(`/api/traces/${traceId}`), { headers });
       if (res.ok) {
         setSelectedTraceDetail(await res.json());
       }
@@ -244,13 +283,10 @@ export default function DesignDojoApp() {
   const fetchTraces = useCallback(
     async (loadFirstDetail: boolean = false) => {
       try {
+        const headers = await buildSessionAuthHeaders();
         const [res, statsRes] = await Promise.all([
-          fetch(apiUrl("/api/traces?limit=30"), {
-            headers: buildSessionAuthHeaders(),
-          }),
-          fetch(apiUrl("/api/traces/stats"), {
-            headers: buildSessionAuthHeaders(),
-          }),
+          fetch(apiUrl("/api/traces?limit=30"), { headers }),
+          fetch(apiUrl("/api/traces/stats"), { headers }),
         ]);
         if (res.ok) {
           const data = await res.json();
@@ -271,34 +307,49 @@ export default function DesignDojoApp() {
   );
 
   const fetchConversations = useCallback(
-    async (modeOverride?: "local" | "cloud") => {
+    async (modeOverride?: "local" | "cloud", authEnabledOverride?: boolean) => {
       const mode = modeOverride ?? capabilities.mode;
+      const authEnabled = authEnabledOverride ?? capabilities.auth_enabled;
       setIsConversationsRefreshing(true);
       try {
+        const authHeaders = await buildSessionAuthHeaders();
+        const hasIdentity = Boolean(loadAuthSession() || loadGuestToken());
+        if (authEnabled && !hasIdentity) {
+          setConversations([]);
+          return;
+        }
         if (mode === "cloud") {
+          const signedIn = Boolean(loadAuthSession());
           const ids = loadKnownSessionIds();
-          if (ids.length === 0) {
+          if (!signedIn && ids.length === 0) {
             setConversations([]);
             return;
           }
-          const res = await fetch(apiUrl("/interview/sessions/lookup"), {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              ...buildSessionAuthHeaders(),
-            },
-            body: JSON.stringify({ session_ids: ids }),
-          });
+          // Signed-in users get the server-side owner list (works across devices);
+          // guests can only ask about session ids this browser already knows.
+          const res = signedIn
+            ? await fetch(apiUrl("/interview/sessions?limit=50"), { headers: authHeaders })
+            : await fetch(apiUrl("/interview/sessions/lookup"), {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  ...authHeaders,
+                },
+                body: JSON.stringify({ session_ids: ids }),
+              });
           if (res.ok) {
             const data = await res.json();
             const list: SessionSummaryItem[] = data.sessions || [];
             setConversations(list);
+            if (signedIn) {
+              list.forEach((item) => rememberSessionId(item.session_id));
+            }
           } else if (res.status === 403 || res.status === 401) {
             setConversations([]);
           }
         } else {
           const res = await fetch(apiUrl("/interview/sessions?limit=50"), {
-            headers: buildSessionAuthHeaders(),
+            headers: authHeaders,
           });
           if (res.ok) {
             const data = await res.json();
@@ -312,8 +363,48 @@ export default function DesignDojoApp() {
         setIsConversationsRefreshing(false);
       }
     },
-    [capabilities.mode]
+    [capabilities.mode, capabilities.auth_enabled]
   );
+
+  const openAuth = useCallback((mode: AuthMode = "login") => {
+    setAuthMode(mode);
+    setIsAuthOpen(true);
+  }, []);
+
+  const handleAuthenticated = useCallback(
+    async (session: AuthSession) => {
+      const guestToken = loadGuestToken();
+      let claimed = 0;
+      if (guestToken) {
+        // Throwing here keeps the modal open instead of half-saving the account.
+        claimed = await claimGuestSessions(session.access_token, guestToken);
+      }
+      saveAuthSession(session);
+      setAuthSession(session);
+      if (guestToken) rememberGuestToken(null);
+      setIsAuthOpen(false);
+      setAuthNotice(claimed > 0 ? "Progress saved to your account." : "Signed in.");
+      void fetchConversations();
+    },
+    [fetchConversations]
+  );
+
+  const handleSignOut = useCallback(async () => {
+    const session = loadAuthSession();
+    if (session?.refresh_token) {
+      await revokeAuthSession(session.refresh_token);
+    }
+    clearAuthSession();
+    setAuthSession(null);
+    activeAbortRef.current?.abort();
+    setIsLoading(false);
+    setSessionId(null);
+    setMessages([]);
+    setFinalScorecard(null);
+    setView("lobby");
+    setAuthNotice("Signed out.");
+    void fetchConversations();
+  }, [fetchConversations]);
 
   const fetchProblems = useCallback(async () => {
     try {
@@ -341,7 +432,12 @@ export default function DesignDojoApp() {
         nextCaps = (await capRes.json()) as DeploymentCapabilities;
         setCapabilities(nextCaps);
       }
-      void fetchConversations(nextCaps.mode);
+      void fetchConversations(nextCaps.mode, nextCaps.auth_enabled);
+      // Traces are session-scoped once auth is enabled; without an identity the call
+      // would only produce a 403, so wait until a guest or account token exists.
+      if (!nextCaps.auth_enabled || loadAuthSession() || loadGuestToken()) {
+        void fetchTraces(false);
+      }
 
       if (cfgRes.ok) {
         const data = await cfgRes.json();
@@ -421,7 +517,6 @@ export default function DesignDojoApp() {
   useEffect(() => {
     void fetchProblems();
     void fetchConfig();
-    void fetchTraces(false);
 
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
@@ -544,13 +639,14 @@ export default function DesignDojoApp() {
 
     try {
       const timeout = window.setTimeout(() => controller.abort(), 90_000);
-      const startRequest = () =>
-        fetch(apiUrl("/interview/start"), {
+      const startRequest = async () => {
+        const sessionHeaders = await buildSessionAuthHeaders();
+        return fetch(apiUrl("/interview/start"), {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
             ...buildRequestAuthHeaders(configData, capabilities),
-            ...buildSessionAuthHeaders(),
+            ...sessionHeaders,
           },
           signal: controller.signal,
           body: JSON.stringify({
@@ -559,6 +655,7 @@ export default function DesignDojoApp() {
             ...(demoStageArg ? { demo_stage: demoStageArg } : {}),
           }),
         });
+      };
       let res = await startRequest();
       if (res.status === 401 && loadGuestToken()) {
         // The stored guest token expired or the signing secret rotated; start fresh.
@@ -679,13 +776,14 @@ export default function DesignDojoApp() {
     try {
       // 90s ceiling accommodates selective OpenJev verification on ARM CPU
       turnTimeout = window.setTimeout(() => controller.abort(), 90_000);
+      const sessionHeaders = await buildSessionAuthHeaders();
       const res = await fetch(apiUrl(`/interview/${sessionId}/turns/stream`), {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Accept: "text/event-stream",
           ...buildRequestAuthHeaders(configData, capabilities),
-          ...buildSessionAuthHeaders(),
+          ...sessionHeaders,
         },
         signal: controller.signal,
         body: JSON.stringify({
@@ -1186,9 +1284,10 @@ export default function DesignDojoApp() {
 
   const clearAllTraces = async () => {
     try {
+      const headers = await buildSessionAuthHeaders();
       await fetch(apiUrl("/api/traces"), {
         method: "DELETE",
-        headers: buildSessionAuthHeaders(),
+        headers,
       });
       setTraces([]);
       setSelectedTraceId(null);
@@ -1206,8 +1305,9 @@ export default function DesignDojoApp() {
     setResumingSessionId(targetSessionId);
 
     try {
+      const headers = await buildSessionAuthHeaders();
       const res = await fetch(apiUrl(`/interview/${targetSessionId}`), {
-        headers: buildSessionAuthHeaders(),
+        headers,
       });
       if (res.status === 404 || res.status === 403) {
         forgetSessionId(targetSessionId);
@@ -1277,9 +1377,10 @@ export default function DesignDojoApp() {
 
   const deleteConversation = async (targetSessionId: string) => {
     try {
+      const headers = await buildSessionAuthHeaders();
       const res = await fetch(apiUrl(`/interview/${targetSessionId}`), {
         method: "DELETE",
-        headers: buildSessionAuthHeaders(),
+        headers,
       });
       if (!res.ok && res.status !== 404 && res.status !== 403) {
         return;
@@ -1360,6 +1461,16 @@ export default function DesignDojoApp() {
                 setIsTraceOpen(true);
                 void fetchTraces(true);
               }}
+              accountMenu={
+                capabilities.auth_enabled ? (
+                  <AccountMenu
+                    user={authSession?.user ?? null}
+                    size="md"
+                    onOpenAuth={openAuth}
+                    onSignOut={() => void handleSignOut()}
+                  />
+                ) : null
+              }
             />
           </div>
         </div>
@@ -1515,11 +1626,20 @@ export default function DesignDojoApp() {
               <button
                 type="button"
                 onClick={() => startInterview(selectedProblem, selectedBelt)}
-                className="w-8 h-8 rounded-lg border border-white/[0.07] hover:bg-white/[0.05] text-slate-400 hover:text-slate-200 flex items-center justify-center transition-colors"
+                className="hidden sm:flex w-8 h-8 rounded-lg border border-white/[0.07] hover:bg-white/[0.05] text-slate-400 hover:text-slate-200 items-center justify-center transition-colors"
                 title="Restart Session"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
               </button>
+
+              {capabilities.auth_enabled && (
+                <AccountMenu
+                  user={authSession?.user ?? null}
+                  saveProgress={!authSession && Boolean(sessionId)}
+                  onOpenAuth={openAuth}
+                  onSignOut={() => void handleSignOut()}
+                />
+              )}
             </div>
           </header>
 
@@ -1937,6 +2057,22 @@ export default function DesignDojoApp() {
           setView("lobby");
         }}
       />
+
+      {capabilities.auth_enabled && (
+        <AuthModal
+          isOpen={isAuthOpen}
+          initialMode={authMode}
+          onClose={() => setIsAuthOpen(false)}
+          onAuthenticated={handleAuthenticated}
+        />
+      )}
+
+      {authNotice && (
+        <div className="fixed bottom-28 left-1/2 -translate-x-1/2 z-[90] max-w-[calc(100vw-2rem)] px-4 py-2.5 rounded-xl bg-[#0d111a] border border-white/[0.12] text-xs text-slate-200 shadow-[0_18px_50px_rgba(0,0,0,0.55)] flex items-center gap-2 animate-dojo-fade-up">
+          <Check className="w-3.5 h-3.5 text-bamboo shrink-0" />
+          <span>{authNotice}</span>
+        </div>
+      )}
     </>
   );
 }

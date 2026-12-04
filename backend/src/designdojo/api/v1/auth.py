@@ -7,10 +7,19 @@ import asyncio
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from designdojo.config import settings
-from designdojo.core.dependencies import get_auth_service
+from designdojo.config import Settings, settings
+from designdojo.core.auth import AuthTokenError
+from designdojo.core.dependencies import (
+    get_auth_service,
+    get_checkpointer,
+    get_settings,
+)
 from designdojo.core.rate_limiter import extract_client_ip, free_tier_rate_limiter
+from designdojo.core.session_access import identity_from_token
+from designdojo.graph.checkpointer import InterviewCheckpointer
 from designdojo.schemas.auth import (
+    ClaimGuestRequest,
+    ClaimGuestResponse,
     LoginRequest,
     RefreshRequest,
     SignupRequest,
@@ -125,6 +134,48 @@ async def logout(
 ) -> Response:
     await asyncio.to_thread(service.logout, payload.refresh_token)
     return Response(status_code=204)
+
+
+@router.post(
+    "/claim-guest",
+    response_model=ClaimGuestResponse,
+    dependencies=[Depends(_require_auth_enabled)],
+)
+async def claim_guest(
+    payload: ClaimGuestRequest,
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
+    service: AuthService = Depends(get_auth_service),
+    chk: InterviewCheckpointer = Depends(get_checkpointer),
+    cfg_settings: Settings = Depends(get_settings),
+) -> ClaimGuestResponse:
+    """Adopts the guest sessions behind ``guest_token`` onto the signed-in account.
+
+    The caller must present a valid user access token and the guest token that created
+    the sessions. An access token is rejected as a guest token, so a session can only be
+    adopted by the guest identity that owns it. Repeating the call is a no-op.
+    """
+    if credentials is None or not credentials.credentials:
+        raise HTTPException(status_code=401, detail="Missing bearer token.")
+    try:
+        guest = identity_from_token(payload.guest_token, cfg_settings)
+    except (AuthTokenError, ValueError) as exc:
+        raise HTTPException(
+            status_code=401, detail="Invalid or expired guest token."
+        ) from exc
+    if guest.kind != "guest":
+        raise HTTPException(status_code=401, detail="Invalid guest token.")
+
+    try:
+        user = await asyncio.to_thread(service.me, credentials.credentials)
+    except AuthError as exc:
+        raise _http_error(exc) from exc
+
+    claimed = await asyncio.to_thread(
+        chk.claim_guest_sessions,
+        user_id=str(user["user_id"]),
+        guest_id=guest.id,
+    )
+    return ClaimGuestResponse(claimed=claimed)
 
 
 @router.get(

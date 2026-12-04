@@ -28,6 +28,8 @@ interface DojoLobbyProps {
   onOpenConversations: () => void;
   onOpenConfig: () => void;
   onOpenTraces: () => void;
+  /** Account / sign-in control rendered in the header when auth is enabled. */
+  accountMenu?: React.ReactNode;
 }
 
 const BELT_OPTIONS = ["", "white", "yellow", "green", "blue", "black"];
@@ -63,6 +65,7 @@ export function DojoLobby({
   onOpenConversations,
   onOpenConfig,
   onOpenTraces,
+  accountMenu,
 }: DojoLobbyProps) {
   const [inspectedAgent, setInspectedAgent] = useState<AgentId | null>(null);
   const [showBeltPicker, setShowBeltPicker] = useState<boolean>(false);
@@ -116,6 +119,8 @@ export function DojoLobby({
             <Settings className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Settings</span>
           </button>
+
+          {accountMenu}
         </div>
       </header>
 

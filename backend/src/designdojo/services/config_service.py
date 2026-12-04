@@ -190,6 +190,7 @@ class ConfigService:
         free_tier_available = bool(has_key or self.settings.resolve_provider() == "mock")
         return CapabilitiesResponse(
             mode=self.settings.deployment_mode,
+            auth_enabled=self.settings.resolved_auth_enabled,
             config_persistence_allowed=not is_cloud,
             ollama_supported=not is_cloud,
             ssh_tunnel_supported=not is_cloud,

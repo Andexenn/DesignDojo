@@ -56,3 +56,16 @@ Superseded planning milestones and exported review bundles kept for reference:
 - [`DesignDojo-Build-Plan.md`](./archive/DesignDojo-Build-Plan.md)
 - [`DesignDojo-Requirements-Master-Plan.md`](./archive/DesignDojo-Requirements-Master-Plan.md)
 - [`FOR_CLAUDE_REVIEW.md`](./archive/FOR_CLAUDE_REVIEW.md)
+
+---
+
+## 7. Auth UI Screenshots ([`assets/screenshots/auth/`](./assets/screenshots/auth/))
+Captured from the #19 flow — guest → Save progress → sign-up → account menu → sign-out — at
+1440×900 desktop and 390×844 mobile.
+
+- Guest lobby: [desktop](./assets/screenshots/auth/01-guest-lobby-desktop.png) · [mobile](./assets/screenshots/auth/08-guest-lobby-mobile.png)
+- Guest arena with the single **Save progress** entry: [desktop](./assets/screenshots/auth/02-guest-arena-save-progress-desktop.png) · [mobile](./assets/screenshots/auth/09-guest-arena-save-progress-mobile.png)
+- Sign-up / sign-in modal: [desktop](./assets/screenshots/auth/03-auth-modal-signup-desktop.png) · [mobile](./assets/screenshots/auth/10-auth-modal-signup-mobile.png)
+- Signed in, progress adopted: [desktop arena](./assets/screenshots/auth/04-signed-in-arena-desktop.png) · [after a claimed turn](./assets/screenshots/auth/06-signed-in-after-turn-desktop.png)
+- Account menu: [desktop](./assets/screenshots/auth/05-signed-in-account-menu-desktop.png) · [mobile](./assets/screenshots/auth/11-signed-in-account-menu-mobile.png)
+- Signed out: [desktop lobby](./assets/screenshots/auth/07-signed-out-lobby-desktop.png)

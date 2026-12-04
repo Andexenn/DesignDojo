@@ -233,6 +233,7 @@ export interface TraceStats {
 
 export interface DeploymentCapabilities {
   mode: "local" | "cloud";
+  auth_enabled: boolean;
   config_persistence_allowed: boolean;
   ollama_supported: boolean;
   ssh_tunnel_supported: boolean;

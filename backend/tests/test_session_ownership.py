@@ -17,6 +17,7 @@ from designdojo.core.auth import (
     decode_access_token,
 )
 from designdojo.core.dependencies import (
+    get_auth_service,
     get_checkpointer,
     get_interview_service,
     get_settings,
@@ -29,6 +30,9 @@ from designdojo.main import create_app
 from designdojo.models.state import InterviewState
 from designdojo.observability.models import Trace
 from designdojo.observability.store import LocalTraceStore
+from designdojo.services.auth_service import AuthService
+from designdojo.services.auth_store import AuthStore
+from designdojo.services.config_service import ConfigService
 from designdojo.services.interview_service import InterviewService
 from fastapi.testclient import TestClient
 
@@ -73,6 +77,7 @@ def _cloud_config(**overrides: object) -> Settings:
 def cloud(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Env:
     free_tier_rate_limiter.reset()
     monkeypatch.setattr(settings, "auth_jwt_secret", JWT_SECRET)
+    monkeypatch.setattr(settings, "auth_enabled", True)
     env = _build_env(tmp_path, _cloud_config())
     yield env
     env.client.close()
@@ -400,3 +405,151 @@ def test_cloud_mode_requires_a_jwt_secret() -> None:
     cfg = Settings(_env_file=None, deployment_mode="cloud", auth_jwt_secret="")
     with pytest.raises(RuntimeError, match="AUTH_JWT_SECRET"):
         _ = cfg.resolved_auth_jwt_secret
+
+
+# ---------------------------------------------------------------------------
+# #17 primitive: adopt guest sessions on sign-in (#19 needs this to keep the
+# active interview after login).
+# ---------------------------------------------------------------------------
+
+
+def _auth_service(tmp_path: Path) -> AuthService:
+    return AuthService(AuthStore(db_path=tmp_path / "auth.db"))
+
+
+def test_guest_sessions_are_adopted_by_the_signing_in_user(
+    cloud: _Env, tmp_path: Path
+) -> None:
+    auth = _auth_service(tmp_path)
+    cloud.client.app.dependency_overrides[get_auth_service] = lambda: auth
+
+    first = _start(cloud)
+    guest_headers = {"Authorization": f"Bearer {first['guest_token']}"}
+    second = _start(cloud, guest_headers)
+    guest_token = first["guest_token"]
+
+    tokens = auth.signup("claim@example.com", "password123", "Claimer")
+    user = auth.me(tokens.access_token)
+    user_headers = {"Authorization": f"Bearer {tokens.access_token}"}
+
+    claim = cloud.client.post(
+        "/auth/claim-guest",
+        json={"guest_token": guest_token},
+        headers=user_headers,
+    )
+    assert claim.status_code == 200, claim.text
+    assert claim.json()["claimed"] == 2
+
+    for session_id in (first["session_id"], second["session_id"]):
+        ownership = cloud.chk.get_session_ownership(session_id)
+        assert ownership is not None
+        assert ownership["owner_user_id"] == user["user_id"]
+        assert ownership["guest_id"] is None
+        assert (
+            cloud.client.get(f"/interview/{session_id}", headers=user_headers).status_code
+            == 200
+        )
+        assert (
+            cloud.client.get(f"/interview/{session_id}", headers=guest_headers).status_code
+            == 403
+        )
+
+    listed = cloud.client.get("/interview/sessions", headers=user_headers)
+    assert {item["session_id"] for item in listed.json()["sessions"]} == {
+        first["session_id"],
+        second["session_id"],
+    }
+
+    # Idempotent: retrying adopts nothing new and keeps the same owner.
+    retry = cloud.client.post(
+        "/auth/claim-guest",
+        json={"guest_token": guest_token},
+        headers=user_headers,
+    )
+    assert retry.status_code == 200
+    assert retry.json()["claimed"] == 0
+    assert cloud.chk.get_session_ownership(first["session_id"])["owner_user_id"] == user["user_id"]  # type: ignore[index]
+
+
+def test_claim_cannot_take_a_session_already_owned_by_someone_else(
+    cloud: _Env, tmp_path: Path
+) -> None:
+    auth = _auth_service(tmp_path)
+    cloud.client.app.dependency_overrides[get_auth_service] = lambda: auth
+
+    guest = _start(cloud)
+    owner_tokens = auth.signup("owner@example.com", "password123", "Owner")
+    owner_headers = {"Authorization": f"Bearer {owner_tokens.access_token}"}
+    assert (
+        cloud.client.post(
+            "/auth/claim-guest",
+            json={"guest_token": guest["guest_token"]},
+            headers=owner_headers,
+        ).json()["claimed"]
+        == 1
+    )
+
+    thief_tokens = auth.signup("thief@example.com", "password123", "Thief")
+    thief_headers = {"Authorization": f"Bearer {thief_tokens.access_token}"}
+    retry = cloud.client.post(
+        "/auth/claim-guest",
+        json={"guest_token": guest["guest_token"]},
+        headers=thief_headers,
+    )
+    assert retry.status_code == 200
+    assert retry.json()["claimed"] == 0
+    assert (
+        cloud.client.get(f"/interview/{guest['session_id']}", headers=thief_headers).status_code
+        == 403
+    )
+    assert (
+        cloud.client.get(f"/interview/{guest['session_id']}", headers=owner_headers).status_code
+        == 200
+    )
+
+
+def test_claim_rejects_missing_or_wrong_identity_tokens(
+    cloud: _Env, tmp_path: Path
+) -> None:
+    auth = _auth_service(tmp_path)
+    cloud.client.app.dependency_overrides[get_auth_service] = lambda: auth
+    guest = _start(cloud)
+    tokens = auth.signup("claim2@example.com", "password123")
+    user_headers = {"Authorization": f"Bearer {tokens.access_token}"}
+
+    assert (
+        cloud.client.post(
+            "/auth/claim-guest", json={"guest_token": guest["guest_token"]}
+        ).status_code
+        == 401
+    )
+    assert (
+        cloud.client.post(
+            "/auth/claim-guest",
+            json={"guest_token": "not-a-real-token-value"},
+            headers=user_headers,
+        ).status_code
+        == 401
+    )
+    # An access token is not a guest token, even with a valid user bearer.
+    assert (
+        cloud.client.post(
+            "/auth/claim-guest",
+            json={"guest_token": tokens.access_token},
+            headers=user_headers,
+        ).status_code
+        == 401
+    )
+
+
+def test_capabilities_advertise_whether_accounts_are_enabled(tmp_path: Path) -> None:
+    cloud_cfg = _cloud_config()
+    local_cfg = Settings(_env_file=None, deployment_mode="local", llm_provider="mock")
+    cloud_caps = ConfigService(
+        settings=cloud_cfg, config_path=tmp_path / "cloud.json"
+    ).get_capabilities()
+    local_caps = ConfigService(
+        settings=local_cfg, config_path=tmp_path / "local.json"
+    ).get_capabilities()
+    assert cloud_caps.auth_enabled is True
+    assert local_caps.auth_enabled is False
