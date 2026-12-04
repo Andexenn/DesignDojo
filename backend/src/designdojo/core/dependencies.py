@@ -6,6 +6,7 @@ from designdojo.config import Settings, settings
 from designdojo.core.credentials import RequestCredentials, extract_request_credentials
 from designdojo.graph.checkpointer import InterviewCheckpointer, checkpointer
 from designdojo.observability.store import LocalTraceStore, trace_store
+from designdojo.services.auth_service import AuthService, auth_service
 from designdojo.services.catalog_service import CatalogService
 from designdojo.services.config_service import ConfigService
 from designdojo.services.interview_service import InterviewService
@@ -60,6 +61,11 @@ def get_trace_service(
 ) -> TraceService:
     """Provides TraceService with injected trace store."""
     return TraceService(trace_store=store)
+
+
+def get_auth_service() -> AuthService:
+    """Returns the process-wide account service used by the cloud-only auth routes."""
+    return auth_service
 
 
 def get_request_credentials(

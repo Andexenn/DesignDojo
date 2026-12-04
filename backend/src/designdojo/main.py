@@ -25,6 +25,11 @@ from designdojo.services.interview_service import InterviewService
 
 logger = logging.getLogger("designdojo.main")
 
+# Fail closed: a cloud deployment with auth enabled must provide AUTH_JWT_SECRET.
+# Local mode may generate an ephemeral dev secret; cloud never falls back silently.
+if settings.resolved_auth_enabled:
+    _ = settings.resolved_auth_jwt_secret
+
 
 @asynccontextmanager
 async def lifespan(application: FastAPI):
