@@ -16,6 +16,7 @@ from typing import Any
 
 from fastapi import Request
 
+from designdojo.config import settings
 from designdojo.core.credentials import RequestCredentials
 from designdojo.models.state import TurnRequest, TurnResponse
 from designdojo.services.interview_service import InterviewService
@@ -43,9 +44,17 @@ def format_sse(event: str, data: dict[str, Any]) -> str:
     return f"event: {event}\ndata: {payload}\n\n"
 
 
-def chunk_reply(text: str) -> list[str]:
-    """Word-level deltas that preserve all whitespace when concatenated."""
-    return _CHUNK_RE.findall(text)
+def chunk_reply(text: str, *, words_per_chunk: int = 4) -> list[str]:
+    """Word-level deltas that preserve all whitespace when concatenated.
+
+    Chunks a few words at a time: one frame per word caused a re-render storm in the
+    browser and visible jitter. Concatenating the chunks still reproduces ``text``.
+    """
+    tokens = _CHUNK_RE.findall(text)
+    if not tokens:
+        return []
+    size = max(1, int(words_per_chunk))
+    return ["".join(tokens[i : i + size]) for i in range(0, len(tokens), size)]
 
 
 async def stream_turn_events(
@@ -79,8 +88,11 @@ async def stream_turn_events(
                     {"step": "speaking", "speaker": response.speaker},
                 )
             )
+            delay_s = max(0.0, float(settings.stream_chunk_delay_ms)) / 1000.0
             for delta in chunk_reply(response.response):
                 await queue.put(format_sse(SseEvent.TOKEN, {"delta": delta}))
+                if delay_s:
+                    await asyncio.sleep(delay_s)
 
             turn_metrics = response.state.route.get("turn_metrics")
             if isinstance(turn_metrics, dict):
