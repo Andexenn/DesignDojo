@@ -569,6 +569,7 @@ class RequirementsAnalystNode:
         llm_tokens_per_sec = 0.0
         retries_used = 0
         initial_violations: list[str] = []
+        llm_error: dict[str, str] | None = None
         max_retries = max(0, int(settings.output_guard_max_retries))
         unasked_bank_answers = (
             _collect_session_bank_answers(updated_state, problem_data)
@@ -660,6 +661,15 @@ class RequirementsAnalystNode:
                         )
             except Exception as exc:
                 logger.warning("Analyst LLM call failed (%s); applying safe fallback.", exc)
+                provider_name = getattr(self.llm, "provider", provider_name)
+                model_name = getattr(self.llm, "model", model_name)
+                llm_error = {
+                    "kind": "llm_unavailable",
+                    "provider": str(provider_name),
+                    "model": str(model_name),
+                    "message": str(exc)[:300],
+                }
+                initial_violations.append("llm_call_error")
                 raw_content = ""
 
         # 5. Enforce post-LLM Output Guard (C1, C2, C9, verbatim diff & provenance fence)
@@ -675,6 +685,17 @@ class RequirementsAnalystNode:
         )
         final_content = guard_res.text
 
+        reported_violations = list(guard_res.violations)
+        if llm_error:
+            # An empty reply caused by an unreachable model is an infrastructure
+            # failure, not a contract violation. Surface it via `llm_error` instead
+            # of the confusing `empty_output` / `c2_missing_floor_return` pair.
+            reported_violations = [
+                v
+                for v in reported_violations
+                if v not in ("empty_output", "c2_missing_floor_return")
+            ]
+
         meta = {
             "model": model_name,
             "provider": provider_name,
@@ -686,10 +707,11 @@ class RequirementsAnalystNode:
             "turn_context": turn_user_message,
             "active_skill": active_skill,
             "provenance": guard_res.provenance,
+            "llm_error": llm_error,
             "output_guard": {
                 "passed": guard_res.passed,
                 "repaired": guard_res.repaired,
-                "violations": guard_res.violations,
+                "violations": reported_violations,
                 "initial_violations": initial_violations,
                 "question_count": guard_res.question_count,
                 "word_count": guard_res.word_count,
@@ -710,8 +732,9 @@ class RequirementsAnalystNode:
                 output_guard_passed=guard_res.passed,
                 output_guard_repaired=guard_res.repaired,
                 output_guard_retries=retries_used,
-                output_guard_violations=guard_res.violations,
+                output_guard_violations=reported_violations,
                 output_guard_initial_violations=initial_violations,
+                llm_error=llm_error,
                 provenance=guard_res.provenance,
             )
 

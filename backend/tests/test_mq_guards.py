@@ -456,7 +456,8 @@ def test_panel_renderer_records_empty_output_and_error_fallbacks_honestly() -> N
     assert text == intent
     assert meta["usage"]["total_tokens"] == 22
     assert meta["output_guard"]["repaired"] is True
-    assert "empty_output" in meta["output_guard"]["violations"]
+    assert meta["llm_error"]["kind"] == "empty_output"
+    assert "empty_output" not in meta["output_guard"]["violations"]
     assert "empty_output" in meta["output_guard"]["initial_violations"]
 
     # 2. Raising API error still returns safe intent_draft AND records llm_call_error fallback
@@ -477,8 +478,9 @@ def test_panel_renderer_records_empty_output_and_error_fallbacks_honestly() -> N
     )
     assert text_err == intent
     assert meta_err["output_guard"]["repaired"] is True
+    assert meta_err["llm_error"]["kind"] == "llm_unavailable"
     assert "llm_call_error" in meta_err["output_guard"]["initial_violations"]
-    assert "empty_output" in meta_err["output_guard"]["violations"]
+    assert "empty_output" not in meta_err["output_guard"]["violations"]
 
 
 def test_cross_lingual_injection_blocked_without_translation_or_kanji_leak(

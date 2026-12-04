@@ -76,7 +76,10 @@ def test_ec001_analyst_survives_unreachable_llm_api_with_safe_fallback() -> None
     )
     assert reply.strip()
     assert "?" in reply
-    assert meta["provider"] == "fallback"
+    assert meta["llm_error"]["kind"] == "llm_unavailable"
+    assert meta["llm_error"]["message"]
+    assert "llm_call_error" in meta["output_guard"]["initial_violations"]
+    assert "empty_output" not in meta["output_guard"]["violations"]
     assert meta["output_guard"]["repaired"] is True
 
 
