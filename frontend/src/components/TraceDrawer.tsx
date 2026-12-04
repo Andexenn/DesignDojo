@@ -77,6 +77,20 @@ export function TraceDrawer({
   const [showJson, setShowJson] = useState(false);
   const [copied, setCopied] = useState(false);
 
+  // Keep the drawer mounted through the exit transition, then unmount it.
+  const [drawerMounted, setDrawerMounted] = useState(isOpen);
+  const [drawerVisible, setDrawerVisible] = useState(isOpen);
+  useEffect(() => {
+    if (isOpen) {
+      setDrawerMounted(true);
+      const frame = window.requestAnimationFrame(() => setDrawerVisible(true));
+      return () => window.cancelAnimationFrame(frame);
+    }
+    setDrawerVisible(false);
+    const timer = window.setTimeout(() => setDrawerMounted(false), 300);
+    return () => window.clearTimeout(timer);
+  }, [isOpen]);
+
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
@@ -105,7 +119,7 @@ export function TraceDrawer({
     });
   }, [traces, search, filterTab]);
 
-  if (!isOpen) return null;
+  if (!drawerMounted) return null;
 
   const handleCopy = () => {
     if (!selectedTraceDetail) return;
@@ -209,11 +223,15 @@ export function TraceDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/75 flex justify-end animate-dojo-fade-in"
+      className={`fixed inset-0 z-50 flex justify-end bg-black/75 transition-opacity duration-300 ease-dojo ${
+        drawerVisible ? "opacity-100" : "pointer-events-none opacity-0"
+      }`}
       onClick={onClose}
     >
       <div
-        className="w-full max-w-4xl h-full bg-[#0b0f18] border-l border-white/[0.08] shadow-2xl flex flex-col animate-dojo-slide-right"
+        className={`w-full max-w-4xl h-full bg-[#0b0f18] border-l border-white/[0.08] shadow-2xl flex flex-col transform-gpu transition-transform duration-300 ease-dojo ${
+          drawerVisible ? "translate-x-0" : "translate-x-full"
+        }`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
