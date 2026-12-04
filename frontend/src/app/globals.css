@@ -34,19 +34,34 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Subtle architectural tatami hairline background (very low contrast, zero noise) */
+/* Crisp subtle white architectural grid + dual-corner ambient glows (OG card palette) */
 .bg-tatami-grid {
+  background-color: var(--bg-obsidian);
   background-image:
-    linear-gradient(to right, rgba(255, 255, 255, 0.024) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.024) 1px, transparent 1px);
+    linear-gradient(to right, rgba(255, 255, 255, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.055) 1px, transparent 1px);
   background-size: 48px 48px;
+  background-repeat: repeat;
 }
 
 .bg-sumi-vignette {
-  background:
-    radial-gradient(60% 45% at 50% 0%, rgba(234, 88, 12, 0.055) 0%, transparent 70%),
-    radial-gradient(45% 40% at 85% 15%, rgba(56, 189, 248, 0.04) 0%, transparent 70%),
-    #080a0f;
+  background-color: var(--bg-obsidian);
+  background-image:
+    radial-gradient(54% 48% at 92% 4%, rgba(234, 88, 12, 0.24) 0%, rgba(234, 88, 12, 0.08) 42%, transparent 74%),
+    radial-gradient(52% 48% at 6% 96%, rgba(99, 102, 241, 0.22) 0%, rgba(56, 189, 248, 0.07) 44%, transparent 74%);
+  background-size: 100% 100%, 100% 100%;
+  background-repeat: no-repeat, no-repeat;
+}
+
+.bg-sumi-vignette.bg-tatami-grid {
+  background-color: var(--bg-obsidian);
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.055) 1px, transparent 1px),
+    radial-gradient(54% 48% at 92% 4%, rgba(234, 88, 12, 0.24) 0%, rgba(234, 88, 12, 0.08) 42%, transparent 74%),
+    radial-gradient(52% 48% at 6% 96%, rgba(99, 102, 241, 0.22) 0%, rgba(56, 189, 248, 0.07) 44%, transparent 74%);
+  background-size: 48px 48px, 48px 48px, 100% 100%, 100% 100%;
+  background-repeat: repeat, repeat, no-repeat, no-repeat;
 }
 
 /* Subtle refined dark scrollbars */
