@@ -7,7 +7,7 @@ import threading
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import cast
+from typing import Any, cast
 
 from fastapi import HTTPException
 
@@ -16,6 +16,7 @@ from designdojo.constants.interview import make_speaking_turns
 from designdojo.core.credentials import RequestCredentials, scoped_request_credentials
 from designdojo.graph.builder import process_turn
 from designdojo.graph.checkpointer import InterviewCheckpointer, SessionConcurrencyError
+from designdojo.loaders.demo_sessions import load_demo_state
 from designdojo.loaders.session_sampler import session_sampler
 from designdojo.models.state import (
     AgentId,
@@ -71,13 +72,17 @@ class InterviewService:
         self,
         problem_id: str | None = "url-shortener",
         target_belt: str | None = None,
+        demo_stage: str | None = None,
     ) -> StartInterviewResponse:
         """Initializes a parameterized interview session and checkpoints opening state."""
+        demo_template: dict[str, Any] | None = None
         try:
             sampled = session_sampler.sample_session(
                 problem_id=problem_id,
                 target_belt=target_belt,
             )
+            if demo_stage is not None:
+                demo_template = load_demo_state(demo_stage)
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e)) from e
 
@@ -96,34 +101,34 @@ class InterviewService:
 
         initial_context_est = max(1, round(len(opening_msg) / 4))
         active_provider = settings.resolve_provider()
-        initial_state = InterviewState(
-            problem=chosen_id,
-            stage="CLARIFYING",
-            turnCount=1,
-            lastSpeaker="analyst",
-            target_belt=sampled.target_belt,
-            session_belt_floor=sampled.floor_belt,
-            session_belt_ceiling=sampled.ceiling_belt,
-            difficulty_score=sampled.difficulty_report.score,
-            canonical_survives=sampled.difficulty_report.canonical_survives,
-            session_params=sampled.params,
-            difficulty_breakdown=sampled.difficulty_report.breakdown,
-            speakingTurns=make_speaking_turns("analyst"),
-            messages=[
-                ChatMessage(
-                    role="assistant",
-                    sender="analyst",
-                    content=opening_msg,
-                )
-            ],
-            route={
+
+        if demo_template is not None and demo_stage is not None:
+            demo_note = (
+                f"DEMO SESSION — seeded at the '{demo_stage}' fixture. "
+                f"Not a real candidate run."
+            )
+            demo_context_est = max(1, round(len(demo_note) / 4))
+            initial_state = InterviewState.model_validate(demo_template)
+            initial_state.problem = chosen_id
+            initial_state.target_belt = sampled.target_belt
+            initial_state.session_belt_floor = sampled.floor_belt
+            initial_state.session_belt_ceiling = sampled.ceiling_belt
+            initial_state.difficulty_score = sampled.difficulty_report.score
+            initial_state.canonical_survives = sampled.difficulty_report.canonical_survives
+            initial_state.session_params = sampled.params
+            initial_state.difficulty_breakdown = sampled.difficulty_report.breakdown
+            initial_state.demo_stage = demo_stage
+            initial_state.messages.append(
+                ChatMessage(role="system", sender="system", content=demo_note)
+            )
+            initial_state.route = {
                 "turn_metrics": {
                     "duration_ms": 0.0,
                     "llm_latency_ms": 0.0,
                     "prompt_tokens": 0,
                     "completion_tokens": 0,
                     "total_tokens": 0,
-                    "context_tokens": initial_context_est,
+                    "context_tokens": demo_context_est,
                     "context_estimated": True,
                     "tokens_per_sec": 0.0,
                     "session_tokens_used": 0,
@@ -135,16 +140,64 @@ class InterviewService:
                     "jev_invoked": False,
                     "jev_latency_ms": 0.0,
                 }
-            },
-        )
+            }
+            response_message = demo_note
+        else:
+            initial_state = InterviewState(
+                problem=chosen_id,
+                stage="CLARIFYING",
+                turnCount=1,
+                lastSpeaker="analyst",
+                target_belt=sampled.target_belt,
+                session_belt_floor=sampled.floor_belt,
+                session_belt_ceiling=sampled.ceiling_belt,
+                difficulty_score=sampled.difficulty_report.score,
+                canonical_survives=sampled.difficulty_report.canonical_survives,
+                session_params=sampled.params,
+                difficulty_breakdown=sampled.difficulty_report.breakdown,
+                speakingTurns=make_speaking_turns("analyst"),
+                messages=[
+                    ChatMessage(
+                        role="assistant",
+                        sender="analyst",
+                        content=opening_msg,
+                    )
+                ],
+                route={
+                    "turn_metrics": {
+                        "duration_ms": 0.0,
+                        "llm_latency_ms": 0.0,
+                        "prompt_tokens": 0,
+                        "completion_tokens": 0,
+                        "total_tokens": 0,
+                        "context_tokens": initial_context_est,
+                        "context_estimated": True,
+                        "tokens_per_sec": 0.0,
+                        "session_tokens_used": 0,
+                        "max_session_tokens": max(1000, int(settings.max_session_tokens)),
+                        "context_messages": 1,
+                        "total_messages": 1,
+                        "compaction_count": 0,
+                        "model": settings.get_provider_model(active_provider),
+                        "jev_invoked": False,
+                        "jev_latency_ms": 0.0,
+                    }
+                },
+            )
+            response_message = opening_msg
 
         self.checkpointer.save_state(session_id, initial_state)
 
         return StartInterviewResponse(
             session_id=session_id,
-            message=opening_msg,
+            message=response_message,
             state=initial_state,
         )
+
+    def is_demo_session(self, session_id: str) -> bool:
+        """True when the latest checkpoint was seeded from a demo fixture stage."""
+        state = self.checkpointer.get_latest_state(session_id)
+        return bool(state is not None and state.demo_stage is not None)
 
     def submit_turn(
         self,
@@ -324,9 +377,12 @@ class InterviewService:
         self,
         problem_id: str | None = "url-shortener",
         target_belt: str | None = None,
+        demo_stage: str | None = None,
     ) -> StartInterviewResponse:
         """Non-blocking async wrapper for session initialization."""
-        return await asyncio.to_thread(self.start_interview, problem_id, target_belt)
+        return await asyncio.to_thread(
+            self.start_interview, problem_id, target_belt, demo_stage
+        )
 
     async def asubmit_turn(
         self,

@@ -124,6 +124,7 @@ export interface InterviewStatePayload {
   target_belt?: string | null;
   session_belt_floor?: string;
   session_belt_ceiling?: string | null;
+  demo_stage?: string | null;
   exitCriteria?: Record<string, boolean>;
   sessionTokensUsed?: number;
   budgetDegraded?: boolean;
@@ -139,6 +140,13 @@ export interface InterviewStatePayload {
     compacted_up_to_index?: number;
     compaction_count?: number;
   };
+}
+
+export interface TurnResponsePayload {
+  session_id: string;
+  speaker: AgentId;
+  response: string;
+  state: InterviewStatePayload;
 }
 
 export interface SessionSummaryItem {

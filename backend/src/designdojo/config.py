@@ -3,7 +3,7 @@
 Precedence order (highest -> lowest):
 1. Explicit keyword arguments passed to `Settings(...)`
 2. Process environment variables (e.g. `LLM_PROVIDER=mock`, `PORT=8080`)
-3. Local `.env` files (root `.env`, overridden by `backend/.env` and CWD `.env`)
+3. The single app `.env` file: `DESIGNDOJO_ENV_FILE` if set, else `<repo>/.env`
 4. Persisted user config file (`~/.designdojo/config.json`)
 5. Built-in class defaults
 """
@@ -11,6 +11,7 @@ Precedence order (highest -> lowest):
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlparse
@@ -106,18 +107,21 @@ def save_user_config(
 
 
 def _resolve_env_files() -> tuple[Path, ...]:
-    """Resolves `.env` locations consistently regardless of current working directory."""
-    candidates: list[Path] = []
+    """Resolves the single app `.env` file for this process.
+
+    An explicit `DESIGNDOJO_ENV_FILE` wins (deployments, tests). Otherwise a source
+    checkout uses `<repo>/.env`. A packaged install resolves to nothing on purpose:
+    it relies on `~/.designdojo/config.json` and process env, so a `.env` sitting in
+    whatever directory the user launched from can never reconfigure the app.
+    """
+    override = os.environ.get("DESIGNDOJO_ENV_FILE", "").strip()
+    if override:
+        return (Path(override).expanduser(),)
+
     if (REPO_ROOT / "pyproject.toml").exists():
-        candidates.extend([REPO_ROOT / ".env", REPO_ROOT / "backend" / ".env"])
-    else:
-        candidates.extend([Path(".env"), Path("backend/.env")])
+        return (REPO_ROOT / ".env",)
 
-    cwd_env = Path.cwd() / ".env"
-    if cwd_env.resolve() not in {p.resolve() for p in candidates}:
-        candidates.append(cwd_env)
-
-    return tuple(candidates)
+    return ()
 
 
 class UserConfigJsonSource(PydanticBaseSettingsSource):
@@ -273,6 +277,10 @@ class Settings(BaseSettings):
     extractor_temperature: float = 0.0
     extractor_max_tokens: int = 220
     input_translation_enabled: bool = True
+    # Answer contentless greetings/acks ("hi", "ok", "thanks") in pure code instead of
+    # paying a full Slot-3 LLM round trip. Measured at ~10 s on the deployed instance and
+    # up to ~28 s on the self-hosted CPU model, where latency is mostly output decode.
+    analyzer_trivial_fast_path: bool = True
 
     # ------------------------------------------------------------------
     # Observability & Decision Layer (Optional)
@@ -336,6 +344,7 @@ class Settings(BaseSettings):
     database_url: str = ""
     problems_dir: str = ""
     prompts_dir: str = ""
+    demo_states_path: str = ""
     checkpoint_db_path: str = "data/checkpoints/interviews.db"
     checkpoint_keep_last_n: int = 5
 

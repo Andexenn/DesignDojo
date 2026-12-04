@@ -47,6 +47,7 @@ import {
   loadKnownSessionIds,
   rememberSessionId,
 } from "@/lib/session-storage";
+import { readSseFrames, SSE_EVENTS } from "@/lib/sse";
 import type {
   AgentId,
   ChatMessageItem,
@@ -70,6 +71,7 @@ import type {
   TraceSummary,
   TurnAction,
   TurnMetricsSummary,
+  TurnResponsePayload,
   WhiteboardGraph,
 } from "@/lib/types";
 
@@ -123,6 +125,7 @@ export default function DesignDojoApp() {
   const [requirements, setRequirements] = useState<RequirementsSnapshot>(EMPTY_REQUIREMENTS);
   const [coverage, setCoverage] = useState<Record<string, CoverageTopic>>({});
   const [activeScenario, setActiveScenario] = useState<string | null>(null);
+  const [demoStage, setDemoStage] = useState<string | null>(null);
   const [finalScorecard, setFinalScorecard] = useState<ScorecardResult | null>(null);
   const [needsProvisionalConfirm, setNeedsProvisionalConfirm] = useState<boolean>(false);
   const [latestMetrics, setLatestMetrics] = useState<TurnMetricsSummary | null>(null);
@@ -131,6 +134,7 @@ export default function DesignDojoApp() {
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
   const [turnError, setTurnError] = useState<string | null>(null);
+  const [agentStatusDetail, setAgentStatusDetail] = useState<string>("");
   const [isWorkspaceOpen, setIsWorkspaceOpen] = useState<boolean>(false);
   const [hasUnreadNotes, setHasUnreadNotes] = useState<boolean>(false);
   const [isScorecardOpen, setIsScorecardOpen] = useState<boolean>(false);
@@ -185,6 +189,7 @@ export default function DesignDojoApp() {
     clientTurnId: string;
   } | null>(null);
   const activeAbortRef = useRef<AbortController | null>(null);
+  const stopRequestedRef = useRef<boolean>(false);
   const selectedTraceIdRef = useRef<string | null>(null);
 
   // Abort any in-flight request cleanly on unmount
@@ -473,6 +478,7 @@ export default function DesignDojoApp() {
         setCoverage(st.coverage);
       }
       setActiveScenario(st.activeScenario ?? null);
+      setDemoStage(st.demo_stage ?? null);
 
       const metaIntent = st.route?.meta_intent;
       setNeedsProvisionalConfirm(metaIntent === "skip_to_scorecard");
@@ -493,7 +499,8 @@ export default function DesignDojoApp() {
 
   const startInterview = async (
     probId: string = selectedProblem,
-    targetBelt: string = selectedBelt
+    targetBelt: string = selectedBelt,
+    demoStageArg: string | null = null
   ) => {
     setIsLoading(true);
     setTurnError(null);
@@ -528,6 +535,7 @@ export default function DesignDojoApp() {
         body: JSON.stringify({
           problem: probId,
           target_belt: targetBelt || undefined,
+          ...(demoStageArg ? { demo_stage: demoStageArg } : {}),
         }),
       });
       window.clearTimeout(timeout);
@@ -545,6 +553,7 @@ export default function DesignDojoApp() {
       setStage(st.stage || "CLARIFYING");
       setTurnCount(st.turnCount || 1);
       setActiveSpeaker(st.lastSpeaker || "analyst");
+      setDemoStage(st.demo_stage ?? null);
       if (st.target_belt) setSelectedBelt(st.target_belt);
 
       const initialMetricsRaw = st.route?.turn_metrics;
@@ -597,6 +606,10 @@ export default function DesignDojoApp() {
     }
   };
 
+  const resetAgentStatus = useCallback(() => {
+    setAgentStatusDetail("");
+  }, []);
+
   const sendTurn = async (
     customMessage?: string,
     action: TurnAction = "chat",
@@ -624,18 +637,23 @@ export default function DesignDojoApp() {
     }
 
     activeAbortRef.current?.abort();
+    stopRequestedRef.current = false;
     const controller = new AbortController();
     activeAbortRef.current = controller;
 
     setIsLoading(true);
+    resetAgentStatus();
     const turnStartedAt = performance.now();
+    const streamMessageId = `agent-stream-${clientTurnId}`;
+    let turnTimeout: number | undefined;
     try {
       // 90s ceiling accommodates selective OpenJev verification on ARM CPU
-      const timeout = window.setTimeout(() => controller.abort(), 90_000);
-      const res = await fetch(apiUrl("/interview/turn"), {
+      turnTimeout = window.setTimeout(() => controller.abort(), 90_000);
+      const res = await fetch(apiUrl(`/interview/${sessionId}/turns/stream`), {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          Accept: "text/event-stream",
           ...buildRequestAuthHeaders(configData, capabilities),
         },
         signal: controller.signal,
@@ -647,15 +665,79 @@ export default function DesignDojoApp() {
           action,
         }),
       });
-      window.clearTimeout(timeout);
 
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
         const detail = typeof errData.detail === "string" ? errData.detail : null;
         throw new Error(detail || `Turn failed (HTTP ${res.status})`);
       }
+      if (!res.body) {
+        throw new Error("Streaming is not supported by this browser.");
+      }
 
-      const data = await res.json();
+      let data: TurnResponsePayload | null = null;
+      let streamSpeaker: AgentId = "analyst";
+
+      for await (const frame of readSseFrames(res.body)) {
+        let payload: Record<string, unknown>;
+        try {
+          payload = JSON.parse(frame.data);
+        } catch {
+          continue;
+        }
+
+        if (frame.event === SSE_EVENTS.AGENT_STATUS) {
+          if (typeof payload.detail === "string" && payload.detail) {
+            setAgentStatusDetail(payload.detail);
+          }
+          if (payload.step === "speaking" && typeof payload.speaker === "string") {
+            streamSpeaker = payload.speaker as AgentId;
+            setActiveSpeaker(streamSpeaker);
+          }
+        } else if (frame.event === SSE_EVENTS.TOKEN) {
+          const delta = typeof payload.delta === "string" ? payload.delta : "";
+          if (!delta) continue;
+          setMessages((prev) => {
+            const idx = prev.findIndex((m) => m.id === streamMessageId);
+            if (idx === -1) {
+              return [
+                ...prev,
+                {
+                  id: streamMessageId,
+                  sender: streamSpeaker,
+                  text: delta,
+                  timestamp: formatTimeNow(),
+                },
+              ];
+            }
+            const next = [...prev];
+            next[idx] = { ...next[idx], text: next[idx].text + delta };
+            return next;
+          });
+        } else if (frame.event === SSE_EVENTS.DONE) {
+          if (typeof payload.response !== "string" || typeof payload.speaker !== "string") {
+            throw new Error("Malformed done event.");
+          }
+          data = payload as unknown as TurnResponsePayload;
+        } else if (frame.event === SSE_EVENTS.ERROR) {
+          throw new Error(
+            typeof payload.message === "string" ? payload.message : "The turn stream failed."
+          );
+        }
+      }
+
+      if (!data) {
+        if (controller.signal.aborted) {
+          throw new DOMException("Aborted", "AbortError");
+        }
+        throw new Error("The response stream ended before the turn completed.");
+      }
+
+      // `done` is authoritative: drop the provisional token bubble, then let the
+      // existing renderer append the guarded final messages/state below.
+      setMessages((prev) => prev.filter((m) => m.id !== streamMessageId));
+      resetAgentStatus();
+
       const clientDurationMs = Math.max(1, Math.round(performance.now() - turnStartedAt));
       const speaker = (data.speaker as AgentId) || "analyst";
       setActiveSpeaker(speaker);
@@ -786,18 +868,36 @@ export default function DesignDojoApp() {
         return;
       }
       const isAbort = err instanceof DOMException && err.name === "AbortError";
-      setTurnError(
-        isAbort
-          ? "Request timed out after 90s. Check your LLM or OpenJev host and retry."
-          : err instanceof Error
-            ? err.message
-            : "Could not reach the DesignDojo server."
-      );
+      if (stopRequestedRef.current) {
+        // User pressed Stop: the server still completes the turn and persists its
+        // checkpoint, so drop the truncated provisional bubble and stay quiet. The
+        // authoritative reply appears on the next sync/reload.
+        setMessages((prev) => prev.filter((m) => m.id !== streamMessageId));
+        resetAgentStatus();
+        setTurnError(null);
+      } else {
+        setMessages((prev) => prev.filter((m) => m.id !== streamMessageId));
+        resetAgentStatus();
+        setTurnError(
+          isAbort
+            ? "Request timed out after 90s. Check your LLM or OpenJev host and retry."
+            : err instanceof Error
+              ? err.message
+              : "Could not reach the DesignDojo server."
+        );
+      }
     } finally {
+      if (turnTimeout !== undefined) window.clearTimeout(turnTimeout);
       if (activeAbortRef.current === controller) {
         setIsLoading(false);
+        stopRequestedRef.current = false;
       }
     }
+  };
+
+  const stopGenerating = () => {
+    stopRequestedRef.current = true;
+    activeAbortRef.current?.abort();
   };
 
   const saveConfig = async () => {
@@ -1062,6 +1162,7 @@ export default function DesignDojoApp() {
       setRequirements(st.requirements || EMPTY_REQUIREMENTS);
       setCoverage(st.coverage || {});
       setActiveScenario(st.activeScenario ?? null);
+      setDemoStage(st.demo_stage ?? null);
       setFinalScorecard(st.finalScorecard ?? null);
       setNeedsProvisionalConfirm(st.route?.meta_intent === "skip_to_scorecard");
       const metricsRaw = st.route?.turn_metrics;
@@ -1168,6 +1269,7 @@ export default function DesignDojoApp() {
               onSelectProblem={setSelectedProblem}
               onSelectBelt={setSelectedBelt}
               onEnterDojo={(probId, belt) => startInterview(probId, belt)}
+              onStartDemo={(stage) => startInterview(selectedProblem, selectedBelt, stage)}
               isStarting={isLoading}
               isConversationsOpen={isConversationsOpen}
               conversationCount={conversations.length}
@@ -1387,6 +1489,19 @@ export default function DesignDojoApp() {
                 })}
               </div>
 
+              {/* Persistent Demo Banner (seeded session, never a real candidate run) */}
+              {demoStage && (
+                <div className="px-4 sm:px-6 pt-3 shrink-0">
+                  <div className="max-w-3xl mx-auto px-4 py-2 rounded-xl bg-amber-500/[0.08] border border-amber-500/35 flex items-center gap-2.5 text-xs text-amber-200">
+                    <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+                    <span>
+                      DEMO — seeded at the &apos;{demoStage}&apos; fixture; not a real candidate
+                      run.
+                    </span>
+                  </div>
+                </div>
+              )}
+
               {/* Active Chaos / Outage Alert Banner (Only visible during Skeptic outage drills) */}
               {activeScenario && (
                 <div className="px-4 sm:px-6 pt-3 shrink-0 animate-dojo-fade-up">
@@ -1520,6 +1635,8 @@ export default function DesignDojoApp() {
                     <WaitingAnswerCard
                       agent={ActiveAgentMeta}
                       elapsedSeconds={elapsedSeconds}
+                      detail={agentStatusDetail}
+                      onStop={stopGenerating}
                     />
                   )}
 

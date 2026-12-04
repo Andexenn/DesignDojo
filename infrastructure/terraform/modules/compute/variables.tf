@@ -66,3 +66,27 @@ variable "skip_source_dest_check" {
   type        = bool
   default     = false
 }
+
+variable "data_volume_size_in_gbs" {
+  description = "Size in GB of the attached block data volume (0 disables volume management)"
+  type        = number
+  default     = 0
+}
+
+variable "data_volume_display_name" {
+  description = "Optional explicit display name for the block data volume"
+  type        = string
+  default     = ""
+}
+
+variable "data_volume_vpus_per_gb" {
+  description = "Performance units per GB for the block data volume (10 = Balanced, 120 = Higher Performance)"
+  type        = number
+  default     = 10
+}
+
+variable "data_volume_attachment_display_name" {
+  description = "Optional explicit display name for the volume attachment"
+  type        = string
+  default     = ""
+}

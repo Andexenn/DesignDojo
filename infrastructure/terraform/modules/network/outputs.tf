@@ -9,6 +9,6 @@ output "public_subnet_id" {
 }
 
 output "private_db_subnet_id" {
-  description = "OCID of the optional private DB subnet (null when disabled)"
-  value       = try(oci_core_subnet.private_db[0].id, null)
+  description = "OCID of the private DB subnet"
+  value       = oci_core_subnet.private_db.id
 }

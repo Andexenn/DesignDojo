@@ -14,7 +14,9 @@ module "network" {
   public_subnet_dns_label         = var.public_subnet_dns_label
   preserve_existing_mysql_ingress = var.preserve_existing_mysql_ingress
   ssh_allowed_cidr                = var.ssh_allowed_cidr
-  enable_private_db_subnet        = var.enable_mysql_heatwave
+  private_db_subnet_cidr          = var.private_db_subnet_cidr
+  private_db_subnet_display_name  = var.private_db_subnet_display_name
+  private_db_subnet_dns_label     = var.private_db_subnet_dns_label
 }
 
 module "compute" {
@@ -33,6 +35,11 @@ module "compute" {
   vnic_display_name       = var.vnic_display_name
   vnic_hostname_label     = var.vnic_hostname_label
   skip_source_dest_check  = var.skip_source_dest_check
+
+  data_volume_size_in_gbs             = var.data_volume_size_in_gbs
+  data_volume_display_name            = var.data_volume_display_name
+  data_volume_vpus_per_gb             = var.data_volume_vpus_per_gb
+  data_volume_attachment_display_name = var.data_volume_attachment_display_name
 }
 
 module "database" {
@@ -43,6 +50,7 @@ module "database" {
   availability_domain = module.compute.availability_domain
   subnet_id           = module.network.private_db_subnet_id
   name_prefix         = var.vm_display_name
+  db_display_name     = var.mysql_db_display_name
   admin_username      = var.mysql_admin_username
   admin_password      = var.mysql_admin_password
 }

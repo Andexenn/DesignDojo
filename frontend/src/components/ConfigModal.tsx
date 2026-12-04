@@ -1646,7 +1646,7 @@ export function ConfigModal({
                         setSshError(null);
                         setSshHost(e.target.value);
                       }}
-                      placeholder="counting-server or user@192.168.20.166"
+                      placeholder="counting-server or user@your-llm-host"
                       className="w-full bg-obsidian border border-white/[0.1] focus:border-katana/60 rounded-xl px-3.5 py-2 text-slate-100 placeholder-slate-500 font-mono focus:outline-none transition-colors"
                     />
                     {sshStatus && sshStatus.config_hosts.length > 0 && (

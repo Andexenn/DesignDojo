@@ -111,6 +111,7 @@ def trace_turn(
     stage: str,
     problem_id: str,
     user_message: str,
+    demo_session: bool = False,
 ) -> Generator[ActiveTrace, None, None]:
     """Context manager for tracing an entire interview turn execution."""
     raw_trace = Trace(
@@ -119,6 +120,7 @@ def trace_turn(
         stage=stage,
         problem_id=problem_id,
         user_message=user_message,
+        demo_session=demo_session,
     )
     active_trace = ActiveTrace(raw_trace)
     try:

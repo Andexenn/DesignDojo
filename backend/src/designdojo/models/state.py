@@ -132,11 +132,15 @@ class InterviewState(BaseModel):
     requirementAmendments: list[dict[str, Any]] = Field(default_factory=list)
     sessionTokensUsed: int = 0
     budgetDegraded: bool = False
+    # Demo-only: the fixture stage this session was seeded from (None = real session)
+    demo_stage: str | None = None
 
 
 class StartInterviewRequest(BaseModel):
     problem: str | None = "url-shortener"
     target_belt: str | None = None
+    demo_stage: str | None = None
+
 
 
 class StartInterviewResponse(BaseModel):

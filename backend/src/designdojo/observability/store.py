@@ -133,6 +133,14 @@ class LocalTraceStore:
                         )
                         """
                     )
+                    columns = {
+                        str(row[1])
+                        for row in conn.fetchall("PRAGMA table_info(traces)")
+                    }
+                    if "demo_session" not in columns:
+                        conn.execute_rowcount(
+                            "ALTER TABLE traces ADD COLUMN demo_session INTEGER NOT NULL DEFAULT 0"
+                        )
                     conn.execute_rowcount(
                         "CREATE INDEX IF NOT EXISTS idx_traces_session ON traces(session_id)"
                     )
@@ -166,6 +174,7 @@ class LocalTraceStore:
                             user_message TEXT NOT NULL,
                             response_preview TEXT NOT NULL,
                             trace_json LONGTEXT NOT NULL,
+                            demo_session TINYINT NOT NULL DEFAULT 0,
                             PRIMARY KEY (trace_id),
                             INDEX idx_traces_session (session_id),
                             INDEX idx_traces_created (created_at)
@@ -189,8 +198,9 @@ class LocalTraceStore:
                     trace_id, session_id, turn_number, problem_id, stage,
                     created_at, duration_ms, status, active_speaker,
                     model, provider, total_tokens, prompt_tokens,
-                    completion_tokens, user_message, response_preview, trace_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    completion_tokens, user_message, response_preview, trace_json,
+                    demo_session
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON DUPLICATE KEY UPDATE
                     session_id = VALUES(session_id),
                     turn_number = VALUES(turn_number),
@@ -207,7 +217,8 @@ class LocalTraceStore:
                     completion_tokens = VALUES(completion_tokens),
                     user_message = VALUES(user_message),
                     response_preview = VALUES(response_preview),
-                    trace_json = VALUES(trace_json)
+                    trace_json = VALUES(trace_json),
+                    demo_session = VALUES(demo_session)
             """
         else:
             sql = """
@@ -215,8 +226,9 @@ class LocalTraceStore:
                     trace_id, session_id, turn_number, problem_id, stage,
                     created_at, duration_ms, status, active_speaker,
                     model, provider, total_tokens, prompt_tokens,
-                    completion_tokens, user_message, response_preview, trace_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    completion_tokens, user_message, response_preview, trace_json,
+                    demo_session
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """
 
         with self._connect(db_path) as conn:
@@ -240,6 +252,7 @@ class LocalTraceStore:
                     redact_secrets(trace.user_message),
                     redact_secrets(preview),
                     redact_secrets(trace_json),
+                    1 if trace.demo_session else 0,
                 ),
             )
             conn.commit()
@@ -308,7 +321,7 @@ class LocalTraceStore:
             SELECT trace_id, session_id, turn_number, problem_id, stage,
                    created_at, duration_ms, status, active_speaker,
                    model, provider, total_tokens, prompt_tokens,
-                   completion_tokens, user_message, response_preview
+                   completion_tokens, user_message, response_preview, demo_session
             FROM traces
         """
         conditions: list[str] = []
@@ -343,6 +356,7 @@ class LocalTraceStore:
                        COALESCE(SUM(completion_tokens), 0),
                        COALESCE(SUM(CASE WHEN status != 'OK' THEN 1 ELSE 0 END), 0)
                 FROM traces
+                WHERE demo_session = 0
                 """
             ) or (0, 0.0, 0, 0, 0, 0)
             total_traces = int(row[0] or 0)
@@ -357,7 +371,7 @@ class LocalTraceStore:
                 """
                 SELECT active_speaker, COUNT(*)
                 FROM traces
-                WHERE active_speaker != ''
+                WHERE active_speaker != '' AND demo_session = 0
                 GROUP BY active_speaker
                 ORDER BY COUNT(*) DESC
                 """
@@ -369,7 +383,7 @@ class LocalTraceStore:
                 """
                 SELECT provider, COUNT(*)
                 FROM traces
-                WHERE provider != ''
+                WHERE provider != '' AND demo_session = 0
                 GROUP BY provider
                 ORDER BY COUNT(*) DESC
                 """
@@ -377,7 +391,9 @@ class LocalTraceStore:
             providers = {str(r[0]): int(r[1]) for r in provider_rows}
 
             # Aggregate OutputGuard telemetry across saved traces
-            trace_rows = conn.fetchall("SELECT trace_json FROM traces")
+            trace_rows = conn.fetchall(
+                "SELECT trace_json FROM traces WHERE demo_session = 0"
+            )
             guard_turns = 0
             guard_rescued_turns = 0
             guard_violations: dict[str, int] = {}

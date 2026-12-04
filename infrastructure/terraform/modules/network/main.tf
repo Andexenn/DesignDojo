@@ -129,40 +129,17 @@ resource "oci_core_subnet" "public" {
   security_list_ids          = [oci_core_security_list.public.id]
 }
 
-resource "oci_core_security_list" "private_db" {
-  count          = var.enable_private_db_subnet ? 1 : 0
-  compartment_id = var.compartment_ocid
-  vcn_id         = oci_core_vcn.dojo.id
-  display_name   = "${var.name_prefix}-db-sl"
-
-  # Classic MySQL port 3306 reachable ONLY from public compute subnet
-  ingress_security_rules {
-    protocol = "6"
-    source   = var.public_subnet_cidr
-    tcp_options {
-      min = 3306
-      max = 3306
-    }
-  }
-
-  # MySQL X-Protocol port 33060 reachable ONLY from public compute subnet
-  ingress_security_rules {
-    protocol = "6"
-    source   = var.public_subnet_cidr
-    tcp_options {
-      min = 33060
-      max = 33060
-    }
-  }
-}
-
 resource "oci_core_subnet" "private_db" {
-  count                      = var.enable_private_db_subnet ? 1 : 0
   compartment_id             = var.compartment_ocid
   vcn_id                     = oci_core_vcn.dojo.id
   cidr_block                 = var.private_db_subnet_cidr
-  display_name               = "${var.name_prefix}-private-db-subnet"
-  dns_label                  = "privatedb"
+  display_name               = var.private_db_subnet_display_name != "" ? var.private_db_subnet_display_name : "${var.name_prefix}-private-db-subnet"
+  dns_label                  = var.private_db_subnet_dns_label
   prohibit_public_ip_on_vnic = true
-  security_list_ids          = [oci_core_security_list.private_db[0].id]
+  route_table_id             = oci_core_route_table.public.id
+  security_list_ids          = [oci_core_security_list.public.id]
+
+  lifecycle {
+    prevent_destroy = true
+  }
 }

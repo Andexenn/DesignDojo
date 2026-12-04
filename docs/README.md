@@ -36,6 +36,7 @@ How DesignDojo defines, runs, and calibrates its 3-layer eval suites (`17` froze
 - **[OCI PAYG Always Free Deployment Plan](./plans/OCI_DEPLOYMENT_PLAN.md)** — Dual-backend persistence (`sqlite3` default for `uv` users + OCI MySQL HeatWave `MySQL.Free`), BYOK CLI, OCI Terraform, and split-tunnel OpenVPN.
 - **[Trusted Multi-User BYOK & Local-Model Architecture Plan](./plans/TRUSTED_BYOK_AND_AUTH_PLAN.md)** — Zero-persistence `sessionStorage` pass-through credentials, anti-SSRF URL guards, OpenRouter OAuth PKCE, hybrid Instant Demo mode, and local-model (`uvx`) strategy.
 - **[Edge-Case Execution Plan (EC-001–EC-020)](./plans/EDGE_CASE_EXECUTION_PLAN.md)** — Hardening tracker for stall escalation, concurrency, idempotency, non-English translation, and budget ceilings.
+- **[Multimodal OCR & Per-Task Model Routing Plan](./plans/MULTIMODAL_OCR_AND_TASK_MODEL_ROUTING_PLAN.md)** — Pluggable model attachment per **aspect** (`analyze`, `render`, `vision`, `translate`, `speech to text`), the local-vs-remote supply rule (hosted mode supplies models and meters them; self-hosted mode supplies none), and OCR/VLM diagram ingestion.
 - **[Regex Replacement Plan (Phases 0–4)](./plans/REGEX_REPLACEMENT_PLAN.md)** — Completed migration from brittle regex routing to structured Slot-3 `TurnAnalysis` + explicit protocol actions.
 
 ---

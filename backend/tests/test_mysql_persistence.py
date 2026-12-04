@@ -98,7 +98,8 @@ class _FakeMySQLCursor:
                         completion_tokens INTEGER NOT NULL,
                         user_message TEXT NOT NULL,
                         response_preview TEXT NOT NULL,
-                        trace_json TEXT NOT NULL
+                        trace_json TEXT NOT NULL,
+                        demo_session INTEGER NOT NULL DEFAULT 0
                     )
                 """
 

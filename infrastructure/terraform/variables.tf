@@ -86,9 +86,15 @@ variable "boot_volume_size_in_gbs" {
 }
 
 variable "enable_mysql_heatwave" {
-  description = "Provision optional OCI MySQL.Free HeatWave DB (keep false while v0.2.0 uses SQLite WAL)"
+  description = "Manage the production OCI MySQL.Free HeatWave DB (adopted via imports.tf; keep true, protected by prevent_destroy)"
   type        = bool
-  default     = false
+  default     = true
+}
+
+variable "mysql_db_display_name" {
+  description = "Optional explicit display name for the adopted MySQL DB system"
+  type        = string
+  default     = ""
 }
 
 variable "mysql_admin_username" {
@@ -200,6 +206,48 @@ variable "public_subnet_dns_label" {
   description = "DNS label for the public compute subnet"
   type        = string
   default     = "public"
+}
+
+variable "private_db_subnet_cidr" {
+  description = "CIDR block for the private database subnet"
+  type        = string
+  default     = "10.20.2.0/24"
+}
+
+variable "private_db_subnet_display_name" {
+  description = "Optional explicit display name for the private DB subnet"
+  type        = string
+  default     = ""
+}
+
+variable "private_db_subnet_dns_label" {
+  description = "DNS label for the private DB subnet (must match the imported subnet)"
+  type        = string
+  default     = "privatedb"
+}
+
+variable "data_volume_size_in_gbs" {
+  description = "Size in GB of the attached block data volume (0 disables volume management)"
+  type        = number
+  default     = 0
+}
+
+variable "data_volume_display_name" {
+  description = "Optional explicit display name for the block data volume"
+  type        = string
+  default     = ""
+}
+
+variable "data_volume_vpus_per_gb" {
+  description = "Performance units per GB for the block data volume"
+  type        = number
+  default     = 10
+}
+
+variable "data_volume_attachment_display_name" {
+  description = "Optional explicit display name for the volume attachment"
+  type        = string
+  default     = ""
 }
 
 variable "preserve_existing_mysql_ingress" {
