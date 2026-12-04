@@ -35,6 +35,36 @@ Introduce an explicit runtime mode in `backend/src/designdojo/config.py`:
 | **Outbound URL Guard** | Permits `127.0.0.1` / private LAN | **Strict HTTPS + DNS-resolved anti-SSRF blocklist** (no private/loopback/metadata IPs) |
 | **Included Free Tier Limits** | Off | Per-IP rate limiter (`20 turns/hr`, `5 sessions/hr`) + existing `max_session_tokens` / `max_session_turns` ceilings |
 
+### Auth enablement (prod vs local package)
+
+Accounts are a **cloud** capability. The packaged local app (`pip install designdojo`, `uvx tool run
+designdojo`, `designdojo`) must keep working with **no login screen and no auth requirement** — it is
+a single-user tool on the user's machine. Local development still needs to exercise the auth flow.
+
+Introduce a tri-state setting so auth is not welded to `DEPLOYMENT_MODE` (which also changes SSRF and
+config-API behaviour):
+
+```python
+deployment_mode: Literal["local", "cloud"] = "local"
+auth_enabled: bool | None = None  # None -> derive from deployment_mode
+
+@property
+def resolved_auth_enabled(self) -> bool:
+    if self.auth_enabled is not None:
+        return self.auth_enabled
+    return self.deployment_mode == "cloud"
+```
+
+| Environment | `DEPLOYMENT_MODE` | `AUTH_ENABLED` | Behaviour |
+| :--- | :--- | :--- | :--- |
+| Packaged local (`uvx designdojo`) | `local` | unset | Auth endpoints not mounted, no login UI, anonymous local sessions |
+| Local development | `local` | `true` | Auth endpoints + login UI enabled for testing, still local SQLite |
+| Cloud / prod | `cloud` | unset (or `true`) | Auth enabled; guest sessions allowed until claimed (#17), ownership enforced (#16) |
+
+`AUTH_ENABLED=false` on a cloud host is the explicit "no accounts" escape hatch; do not use it in
+production once ownership is enforced. The flag is wired in #14 and the UI in #19; #13 is schema-only
+with nullable owners so local data is untouched.
+
 ---
 
 ## 3. Stateless Ephemeral Pass-Through Architecture
