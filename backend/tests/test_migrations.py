@@ -92,6 +92,36 @@ def test_apply_migrations_idempotency_status_and_checksum_guard(tmp_path: Path) 
         apply_mysql_migrations(cfg, migrations_dir=mig_dir, conn_override=conn)
 
 
+def test_identity_migration_defines_users_oauth_and_hashed_refresh_tokens() -> None:
+    """Issue #13: identity tables plus nullable, indexed owner columns."""
+    identity = next(
+        m
+        for m in discover_migrations(DEFAULT_MIGRATIONS_DIR)
+        if m.script_name.endswith("__add_identity_tables.sql")
+    )
+    sql = identity.sql_text
+    create_sql = " ".join(
+        stmt for stmt in split_sql_statements(sql) if stmt.upper().startswith("CREATE TABLE")
+    )
+
+    for table in ("users", "oauth_accounts", "refresh_tokens"):
+        assert f"CREATE TABLE IF NOT EXISTS {table}" in create_sql
+    assert create_sql.count("PRIMARY KEY") == 3
+    assert "UNIQUE KEY uq_users_email (email)" in create_sql
+    assert "UNIQUE KEY uq_oauth_provider_account" in create_sql
+
+    # Refresh tokens are stored as a hash, never as a plaintext token.
+    assert "token_hash CHAR(64) NOT NULL" in create_sql
+    assert "UNIQUE KEY uq_refresh_token_hash" in create_sql
+    assert "refresh_token VARCHAR" not in create_sql
+
+    # Expand half: nullable owners survive existing rows, indexed for "my sessions".
+    for table in ("interview_active_sessions", "interview_checkpoints", "traces"):
+        assert f"ALTER TABLE {table} ADD COLUMN owner_user_id CHAR(36) NULL" in sql
+    assert "idx_sessions_owner_updated" in sql
+    assert "idx_traces_owner_created" in sql
+
+
 def test_create_migration_template_and_sqlite_cli_noop(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
