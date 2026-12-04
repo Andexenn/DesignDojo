@@ -147,6 +147,9 @@ class StartInterviewResponse(BaseModel):
     session_id: str
     message: str
     state: InterviewState
+    # Cloud guests get a signed identity token they must send as a Bearer token on
+    # later requests; signed-in users and local installs get None.
+    guest_token: str | None = None
 
 
 class TurnRequest(BaseModel):

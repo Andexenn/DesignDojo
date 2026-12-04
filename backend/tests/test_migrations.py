@@ -122,6 +122,28 @@ def test_identity_migration_defines_users_oauth_and_hashed_refresh_tokens() -> N
     assert "idx_traces_owner_created" in sql
 
 
+def test_session_guest_and_share_migration_is_nullable_and_hash_only() -> None:
+    """Issue #16: guest ownership plus hashed, expiring read-only share links."""
+    migration = next(
+        m
+        for m in discover_migrations(DEFAULT_MIGRATIONS_DIR)
+        if m.script_name.endswith("__add_session_guest_and_share.sql")
+    )
+    sql = migration.sql_text
+
+    for column in (
+        "guest_id CHAR(36) NULL",
+        "share_token_hash CHAR(64) NULL",
+        "share_expires_at VARCHAR(64) NULL",
+    ):
+        assert column in sql
+    assert "idx_sessions_guest" in sql
+    assert "UNIQUE INDEX uq_sessions_share_token" in sql
+    assert "information_schema.COLUMNS" in sql
+    # Only the hash is stored; a plaintext share token column would be a regression.
+    assert "share_token VARCHAR" not in sql
+
+
 def test_create_migration_template_and_sqlite_cli_noop(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

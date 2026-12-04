@@ -25,9 +25,10 @@ from designdojo.services.interview_service import InterviewService
 
 logger = logging.getLogger("designdojo.main")
 
-# Fail closed: a cloud deployment with auth enabled must provide AUTH_JWT_SECRET.
-# Local mode may generate an ephemeral dev secret; cloud never falls back silently.
-if settings.resolved_auth_enabled:
+# Fail closed: cloud deployments need AUTH_JWT_SECRET because it signs both account
+# access tokens and guest session tokens. Local mode may generate an ephemeral dev
+# secret; cloud never falls back silently.
+if settings.deployment_mode == "cloud":
     _ = settings.resolved_auth_jwt_secret
 
 

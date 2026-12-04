@@ -21,6 +21,8 @@ _SCRYPT_R = 8
 _SCRYPT_P = 1
 _SCRYPT_DKLEN = 32
 _JWT_ALG = "HS256"
+TOKEN_TYPE_ACCESS = "access"
+TOKEN_TYPE_GUEST = "guest"
 
 
 class AuthTokenError(ValueError):
@@ -78,22 +80,23 @@ def verify_password(password: str, stored: str) -> bool:
         return False
 
 
-def create_access_token(
+def create_signed_token(
     *,
-    user_id: str,
+    subject: str,
+    token_type: str,
     secret: str,
     ttl_seconds: int,
     now: int | None = None,
 ) -> str:
-    """Creates a compact HS256 JWT access token."""
+    """Creates a compact HS256 JWT carrying a single-purpose token type."""
     issued_at = int(time.time() if now is None else now)
     header = {"alg": _JWT_ALG, "typ": "JWT"}
     payload = {
-        "sub": user_id,
+        "sub": subject,
         "iat": issued_at,
         "exp": issued_at + max(1, int(ttl_seconds)),
         "jti": str(uuid.uuid4()),
-        "type": "access",
+        "type": token_type,
     }
     segments = [
         _b64url_encode(json.dumps(header, separators=(",", ":")).encode("utf-8")),
@@ -106,13 +109,48 @@ def create_access_token(
     return f"{signing_input}.{_b64url_encode(signature)}"
 
 
-def decode_access_token(
+def create_access_token(
+    *,
+    user_id: str,
+    secret: str,
+    ttl_seconds: int,
+    now: int | None = None,
+) -> str:
+    """Creates a compact HS256 JWT access token."""
+    return create_signed_token(
+        subject=user_id,
+        token_type=TOKEN_TYPE_ACCESS,
+        secret=secret,
+        ttl_seconds=ttl_seconds,
+        now=now,
+    )
+
+
+def create_guest_token(
+    *,
+    guest_id: str,
+    secret: str,
+    ttl_seconds: int,
+    now: int | None = None,
+) -> str:
+    """Creates a guest session token; it can own sessions but never authenticate an account."""
+    return create_signed_token(
+        subject=guest_id,
+        token_type=TOKEN_TYPE_GUEST,
+        secret=secret,
+        ttl_seconds=ttl_seconds,
+        now=now,
+    )
+
+
+def decode_signed_token(
     token: str,
     secret: str,
     *,
+    allowed_types: frozenset[str],
     now: int | None = None,
 ) -> dict[str, Any]:
-    """Verifies an HS256 access token and returns its claims."""
+    """Verifies an HS256 token and returns its claims when its type is allowed."""
     try:
         header_raw, payload_raw, signature_raw = token.split(".")
         signing_input = f"{header_raw}.{payload_raw}"
@@ -126,20 +164,35 @@ def decode_access_token(
         payload = json.loads(_b64url_decode(payload_raw))
         if not isinstance(header, dict) or header.get("alg") != _JWT_ALG:
             raise AuthTokenError("Unsupported token algorithm.")
-        if not isinstance(payload, dict) or payload.get("type") != "access":
-            raise AuthTokenError("Not an access token.")
+        if not isinstance(payload, dict) or payload.get("type") not in allowed_types:
+            raise AuthTokenError("Not an accepted token type.")
 
         expires_at = int(payload.get("exp", 0) or 0)
         current = int(time.time() if now is None else now)
         if current >= expires_at:
-            raise AuthTokenError("Access token expired.")
+            raise AuthTokenError("Token expired.")
         if not payload.get("sub"):
-            raise AuthTokenError("Access token is missing a subject.")
+            raise AuthTokenError("Token is missing a subject.")
         return payload
     except AuthTokenError:
         raise
     except (ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
-        raise AuthTokenError("Malformed access token.") from exc
+        raise AuthTokenError("Malformed token.") from exc
+
+
+def decode_access_token(
+    token: str,
+    secret: str,
+    *,
+    now: int | None = None,
+) -> dict[str, Any]:
+    """Verifies an HS256 access token and returns its claims."""
+    return decode_signed_token(
+        token,
+        secret,
+        allowed_types=frozenset({TOKEN_TYPE_ACCESS}),
+        now=now,
+    )
 
 
 def new_refresh_token() -> tuple[str, str]:

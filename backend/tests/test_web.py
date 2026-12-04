@@ -4,6 +4,7 @@ from pathlib import Path
 
 from designdojo import config as config_mod
 from designdojo.config import Settings
+from designdojo.core.auth import create_guest_token
 from designdojo.core.dependencies import (
     get_config_service,
     get_interview_service,
@@ -300,7 +301,15 @@ def test_list_and_lookup_interview_sessions_respects_cloud_privacy(tmp_path: Pat
     svc = InterviewService(checkpointer=cp)
 
     local_cfg = Settings(_env_file=None, deployment_mode="local")
-    cloud_cfg = Settings(_env_file=None, deployment_mode="cloud")
+    cloud_cfg = Settings(
+        _env_file=None, deployment_mode="cloud", auth_jwt_secret="test-secret"
+    )
+    guest_headers = {
+        "Authorization": "Bearer "
+        + create_guest_token(
+            guest_id="cloud-guest", secret="test-secret", ttl_seconds=900
+        )
+    }
 
     app.dependency_overrides[get_interview_service] = lambda: svc
     app.dependency_overrides[get_settings] = lambda: local_cfg
@@ -310,23 +319,22 @@ def test_list_and_lookup_interview_sessions_respects_cloud_privacy(tmp_path: Pat
         local_ids = {s["session_id"] for s in local_list.json()["sessions"]}
         assert local_ids == {"sess-a", "sess-b"}
 
-        # Cloud mode must NOT expose global session list across users
+        # Cloud mode must NOT expose the global session list: no identity is a 403,
+        # and an identity only sees sessions it owns (these legacy rows have no owner).
         app.dependency_overrides[get_settings] = lambda: cloud_cfg
-        cloud_list = client.get("/interview/sessions")
+        assert client.get("/interview/sessions").status_code == 403
+
+        cloud_list = client.get("/interview/sessions", headers=guest_headers)
         assert cloud_list.status_code == 200
         assert cloud_list.json()["sessions"] == []
 
-        # Cloud lookup returns ONLY session IDs known to that browser
         cloud_lookup = client.post(
             "/interview/sessions/lookup",
+            headers=guest_headers,
             json={"session_ids": ["sess-b", "nonexistent"]},
         )
         assert cloud_lookup.status_code == 200
-        found = cloud_lookup.json()["sessions"]
-        assert len(found) == 1
-        assert found[0]["session_id"] == "sess-b"
-        assert found[0]["completed"] is True
-        assert found[0]["score"] == 88
+        assert cloud_lookup.json()["sessions"] == []
     finally:
         app.dependency_overrides.pop(get_interview_service, None)
         app.dependency_overrides.pop(get_settings, None)

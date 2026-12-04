@@ -61,9 +61,37 @@ def resolved_auth_enabled(self) -> bool:
 | Local development | `local` | `true` | Auth endpoints + login UI enabled for testing, still local SQLite |
 | Cloud / prod | `cloud` | unset (or `true`) | Auth enabled; guest sessions allowed until claimed (#17), ownership enforced (#16) |
 
-`AUTH_ENABLED=false` on a cloud host is the explicit "no accounts" escape hatch; do not use it in
-production once ownership is enforced. The flag is wired in #14 and the UI in #19; #13 is schema-only
-with nullable owners so local data is untouched.
+`AUTH_ENABLED=false` on a cloud host disables account login only; guest identity and session
+ownership stay enforced (#16). The flag is wired in #14 and the UI in #19; #13 is schema-only with
+nullable owners so local data is untouched.
+
+#### Session ownership (#16)
+
+Ownership lives on the session row (`interview_active_sessions`), so the #17 claim is one `UPDATE`
+rather than a rewrite of every checkpoint and trace:
+
+| Column | Meaning |
+| :--- | :--- |
+| `owner_user_id` | Signed-in owner (`users.user_id`) |
+| `guest_id` | Anonymous owner minted at `POST /interview/start` |
+| `share_token_hash` | SHA-256 of an opaque, expiring read-only share token |
+| `share_expires_at` | ISO-8601 expiry |
+
+- `session_ownership_enforced` is true in `cloud` **or** when `AUTH_ENABLED=true` — i.e. whenever
+  callers have identities. The packaged local app (`AUTH_ENABLED` unset) stays single-tenant and
+  anonymous, with the session id as the capability.
+- A cloud start without a bearer token mints a guest id and returns a signed `guest_token`
+  (`type=guest`, `AUTH_GUEST_TOKEN_DAYS`, default 30). The browser sends it as
+  `Authorization: Bearer` (`designdojo_guest_token_v1` in `localStorage` until #19); a user access
+  token and a guest token are never interchangeable.
+- Every session-scoped endpoint authorizes through `core/session_access.authorize_session`.
+  Missing, foreign and unowned (legacy) sessions all return the same `403` detail, so responses
+  cannot be used to probe which session ids exist.
+- `GET /interview/{id}?share_token=…` is the only share-token read path. Shares never authorize
+  turns, compaction, deletes, session listing or `/api/traces`.
+- Trace reads are scoped to the sessions the caller owns (`/api/traces`, `/stats`, `/{id}`,
+  `DELETE`) because traces expose prompts and internal reasoning.
+- `POST`/`DELETE /interview/{id}/share` rotate or revoke the link; only the owner may call them.
 
 ---
 

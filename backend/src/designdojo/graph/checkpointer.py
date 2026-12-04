@@ -8,7 +8,10 @@ from typing import Any
 
 from designdojo.config import settings
 from designdojo.core.db import open_db_connection, resolve_persistence_backend
+from designdojo.core.session_access import SessionOwner
 from designdojo.models.state import InterviewState
+
+_OWNERSHIP_COLUMNS = ("owner_user_id", "guest_id", "share_token_hash", "share_expires_at")
 
 
 class SessionConcurrencyError(RuntimeError):
@@ -60,7 +63,11 @@ class InterviewCheckpointer:
                     problem TEXT NOT NULL,
                     current_turn INTEGER NOT NULL,
                     current_stage TEXT NOT NULL,
-                    updated_at TEXT NOT NULL
+                    updated_at TEXT NOT NULL,
+                    owner_user_id TEXT,
+                    guest_id TEXT,
+                    share_token_hash TEXT,
+                    share_expires_at TEXT
                 )
                 """,
                 """
@@ -94,7 +101,14 @@ class InterviewCheckpointer:
                     current_turn INT NOT NULL,
                     current_stage VARCHAR(64) NOT NULL,
                     updated_at VARCHAR(64) NOT NULL,
-                    PRIMARY KEY (session_id)
+                    owner_user_id CHAR(36) NULL,
+                    guest_id CHAR(36) NULL,
+                    share_token_hash CHAR(64) NULL,
+                    share_expires_at VARCHAR(64) NULL,
+                    PRIMARY KEY (session_id),
+                    INDEX idx_sessions_guest (guest_id),
+                    INDEX idx_sessions_owner_updated (owner_user_id, updated_at),
+                    UNIQUE KEY uq_sessions_share_token (share_token_hash)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
                 """,
                 """
@@ -115,7 +129,34 @@ class InterviewCheckpointer:
                 conn.execute_rowcount("PRAGMA journal_mode = WAL")
             for stmt in ddl:
                 conn.execute_rowcount(stmt)
+            if self.backend == "sqlite":
+                self._ensure_sqlite_ownership_columns(conn)
             conn.commit()
+
+    @staticmethod
+    def _ensure_sqlite_ownership_columns(conn) -> None:
+        """Adds ownership columns to pre-#16 SQLite databases in place."""
+        existing = {
+            str(row[1])
+            for row in conn.fetchall("PRAGMA table_info(interview_active_sessions)")
+        }
+        for column in _OWNERSHIP_COLUMNS:
+            if column not in existing:
+                conn.execute_rowcount(
+                    f"ALTER TABLE interview_active_sessions ADD COLUMN {column} TEXT"
+                )
+        conn.execute_rowcount(
+            "CREATE INDEX IF NOT EXISTS idx_sessions_guest "
+            "ON interview_active_sessions(guest_id)"
+        )
+        conn.execute_rowcount(
+            "CREATE INDEX IF NOT EXISTS idx_sessions_owner_updated "
+            "ON interview_active_sessions(owner_user_id, updated_at)"
+        )
+        conn.execute_rowcount(
+            "CREATE UNIQUE INDEX IF NOT EXISTS uq_sessions_share_token "
+            "ON interview_active_sessions(share_token_hash)"
+        )
 
     def save_state(
         self,
@@ -123,10 +164,13 @@ class InterviewCheckpointer:
         state: InterviewState,
         *,
         expected_turn: int | None = None,
+        owner: SessionOwner | None = None,
     ) -> None:
         now = datetime.now(UTC).isoformat()
         state_dict = state.model_dump()
         state_json = json.dumps(state_dict)
+        owner_user_id = owner.id if owner is not None and owner.kind == "user" else None
+        guest_id = owner.id if owner is not None and owner.kind == "guest" else None
 
         with self._connect() as conn:
             if expected_turn is not None:
@@ -156,8 +200,9 @@ class InterviewCheckpointer:
                 """
                 active_sql = """
                     INSERT INTO interview_active_sessions
-                    (session_id, problem, current_turn, current_stage, updated_at)
-                    VALUES (?, ?, ?, ?, ?)
+                    (session_id, problem, current_turn, current_stage, updated_at,
+                     owner_user_id, guest_id)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
                     ON DUPLICATE KEY UPDATE
                         problem = VALUES(problem),
                         current_turn = VALUES(current_turn),
@@ -171,9 +216,15 @@ class InterviewCheckpointer:
                     VALUES (?, ?, ?, ?, ?)
                 """
                 active_sql = """
-                    INSERT OR REPLACE INTO interview_active_sessions
-                    (session_id, problem, current_turn, current_stage, updated_at)
-                    VALUES (?, ?, ?, ?, ?)
+                    INSERT INTO interview_active_sessions
+                    (session_id, problem, current_turn, current_stage, updated_at,
+                     owner_user_id, guest_id)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(session_id) DO UPDATE SET
+                        problem = excluded.problem,
+                        current_turn = excluded.current_turn,
+                        current_stage = excluded.current_stage,
+                        updated_at = excluded.updated_at
                 """
 
             conn.execute_rowcount(
@@ -182,7 +233,15 @@ class InterviewCheckpointer:
             )
             conn.execute_rowcount(
                 active_sql,
-                (session_id, state.problem, state.turnCount, state.stage, now),
+                (
+                    session_id,
+                    state.problem,
+                    state.turnCount,
+                    state.stage,
+                    now,
+                    owner_user_id,
+                    guest_id,
+                ),
             )
             conn.commit()
 
@@ -274,6 +333,79 @@ class InterviewCheckpointer:
                 for row in rows
             ]
 
+    # ------------------------------------------------------------------
+    # Session Ownership & Share Links (#16)
+    # ------------------------------------------------------------------
+    def get_session_ownership(self, session_id: str) -> dict[str, str | None] | None:
+        """Returns the stored owner/share columns for a session, or None if it is missing."""
+        columns = ", ".join(_OWNERSHIP_COLUMNS)
+        with self._connect() as conn:
+            row = conn.fetchone(
+                f"SELECT {columns} FROM interview_active_sessions WHERE session_id = ?",
+                (session_id,),
+            )
+        if row is None:
+            return None
+        return {
+            name: (str(value) if value is not None else None)
+            for name, value in zip(_OWNERSHIP_COLUMNS, row, strict=False)
+        }
+
+    def list_session_ids_for_owner(
+        self,
+        owner: SessionOwner,
+        *,
+        limit: int = 500,
+    ) -> list[str]:
+        """Lists session ids owned by a user or guest, most recently updated first."""
+        column = "owner_user_id" if owner.kind == "user" else "guest_id"
+        eff_limit = max(1, min(int(limit), 1000))
+        with self._connect() as conn:
+            rows = conn.fetchall(
+                f"""
+                SELECT session_id FROM interview_active_sessions
+                WHERE {column} = ?
+                ORDER BY updated_at DESC
+                LIMIT ?
+                """,
+                (owner.id, eff_limit),
+            )
+        return [str(row[0]) for row in rows]
+
+    def set_session_share(
+        self,
+        session_id: str,
+        *,
+        token_hash: str,
+        expires_at: str,
+    ) -> int:
+        """Stores (or replaces) the hashed share token for a session."""
+        with self._connect() as conn:
+            updated = conn.execute_rowcount(
+                """
+                UPDATE interview_active_sessions
+                SET share_token_hash = ?, share_expires_at = ?
+                WHERE session_id = ?
+                """,
+                (token_hash, expires_at, session_id),
+            )
+            conn.commit()
+        return updated
+
+    def clear_session_share(self, session_id: str) -> int:
+        """Revokes the share link for a session."""
+        with self._connect() as conn:
+            updated = conn.execute_rowcount(
+                """
+                UPDATE interview_active_sessions
+                SET share_token_hash = NULL, share_expires_at = NULL
+                WHERE session_id = ?
+                """,
+                (session_id,),
+            )
+            conn.commit()
+        return updated
+
     @staticmethod
     def _extract_session_preview(state_dict: dict[str, Any]) -> tuple[str, int]:
         raw_msgs = state_dict.get("messages")
@@ -303,12 +435,13 @@ class InterviewCheckpointer:
         self,
         *,
         session_ids: Sequence[str] | None = None,
+        owner: SessionOwner | None = None,
         limit: int = 50,
     ) -> list[dict[str, Any]]:
-        """Lists active sessions ordered by recency, optionally filtered to specific IDs."""
+        """Lists active sessions, optionally scoped to an owner and/or specific IDs."""
         eff_limit = max(1, min(int(limit), 100))
         params: list[Any] = []
-        where_clause = ""
+        conditions: list[str] = []
 
         if session_ids is not None:
             clean_ids = list(
@@ -321,8 +454,15 @@ class InterviewCheckpointer:
             if not clean_ids:
                 return []
             placeholders = ", ".join("?" for _ in clean_ids)
-            where_clause = f"WHERE a.session_id IN ({placeholders})"
+            conditions.append(f"a.session_id IN ({placeholders})")
             params.extend(clean_ids)
+
+        if owner is not None:
+            column = "owner_user_id" if owner.kind == "user" else "guest_id"
+            conditions.append(f"a.{column} = ?")
+            params.append(owner.id)
+
+        where_clause = f"WHERE {' AND '.join(conditions)}" if conditions else ""
 
         params.append(eff_limit)
         sql = f"""

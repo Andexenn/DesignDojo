@@ -197,6 +197,10 @@ class Settings(BaseSettings):
     auth_refresh_token_days: int = 30
     auth_password_min_length: int = 8
     auth_rate_limit_per_hour: int = 30
+    # Guests get an opaque session identity without signing up; its token lifetime
+    # also bounds how long an unclaimed guest session stays reachable from a browser.
+    auth_guest_token_days: int = 30
+    auth_share_token_days: int = 30
 
     # Optional managed SSH tunnel for local/VPN mode (connects to LLM/OpenJev on a remote VM)
     ssh_tunnel_enabled: bool = False
@@ -425,9 +429,19 @@ class Settings(BaseSettings):
                 )
             return _DEV_AUTH_SECRET
         raise RuntimeError(
-            "AUTH_JWT_SECRET is required when auth is enabled in cloud mode. "
-            "Store it in OCI Vault as designdojo-auth-jwt-secret."
+            "AUTH_JWT_SECRET is required in cloud mode: it signs access tokens and "
+            "guest session tokens. Store it in OCI Vault as designdojo-auth-jwt-secret."
         )
+
+    @property
+    def session_ownership_enforced(self) -> bool:
+        """True whenever callers have identities, so sessions must be owned.
+
+        Cloud is always multi-tenant (guests included). Local is single-user and stays
+        ownerless unless auth is explicitly enabled for development. The packaged app
+        leaves AUTH_ENABLED unset, so it keeps working without a login.
+        """
+        return self.deployment_mode == "cloud" or self.resolved_auth_enabled
 
     @property
     def trusted_private_hosts_set(self) -> frozenset[str]:
