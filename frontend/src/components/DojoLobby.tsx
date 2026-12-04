@@ -72,14 +72,14 @@ export function DojoLobby({
   return (
     <div className="min-h-screen bg-sumi-vignette bg-tatami-grid flex flex-col">
       {/* Minimalist Header */}
-      <header className="h-20 px-6 sm:px-10 flex items-center justify-between max-w-5xl w-full mx-auto">
+      <header className="h-16 sm:h-20 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3 max-w-6xl 2xl:max-w-7xl w-full mx-auto">
         <DesignDojoLogo />
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             onClick={onOpenConversations}
-            className={`h-9 px-3 rounded-lg border text-xs flex items-center gap-1.5 transition-colors duration-150 ${
+            className={`h-9 px-2.5 sm:px-3 rounded-lg border text-xs flex items-center gap-1.5 transition-colors duration-150 ${
               isConversationsOpen
                 ? "bg-white/[0.08] border-white/[0.16] text-white"
                 : "bg-white/[0.03] hover:bg-white/[0.07] border-white/[0.07] text-slate-400 hover:text-slate-200"
@@ -89,20 +89,20 @@ export function DojoLobby({
             <MessageSquare className="w-3.5 h-3.5 text-torii" />
             <span className="hidden sm:inline">Conversations</span>
             {conversationCount > 0 && (
-              <span className="font-mono text-[10px] text-slate-500">{conversationCount}</span>
+              <span className="hidden sm:inline font-mono text-[10px] text-slate-500">{conversationCount}</span>
             )}
           </button>
 
           <button
             type="button"
             onClick={onOpenTraces}
-            className="h-9 px-3 rounded-lg bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.07] text-xs text-slate-400 hover:text-slate-200 flex items-center gap-1.5 transition-colors duration-150"
+            className="h-9 px-2.5 sm:px-3 rounded-lg bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.07] text-xs text-slate-400 hover:text-slate-200 flex items-center gap-1.5 transition-colors duration-150"
             title="Inspect execution traces"
           >
             <Activity className="w-3.5 h-3.5 text-katana" />
             <span className="hidden sm:inline">Traces</span>
             {traceCount > 0 && (
-              <span className="font-mono text-[10px] text-slate-500">{traceCount}</span>
+              <span className="hidden sm:inline font-mono text-[10px] text-slate-500">{traceCount}</span>
             )}
           </button>
 
@@ -110,7 +110,7 @@ export function DojoLobby({
             type="button"
             onClick={onOpenConfig}
             aria-label="Settings"
-            className="h-9 px-3 rounded-lg bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.07] text-xs text-slate-400 hover:text-slate-200 flex items-center gap-1.5 transition-colors duration-150"
+            className="h-9 px-2.5 sm:px-3 rounded-lg bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.07] text-xs text-slate-400 hover:text-slate-200 flex items-center gap-1.5 transition-colors duration-150"
             title="Settings"
           >
             <Settings className="w-3.5 h-3.5" />
@@ -120,22 +120,22 @@ export function DojoLobby({
       </header>
 
       {/* Main Centered Content */}
-      <main className="flex-1 flex flex-col justify-center px-6 sm:px-10 py-10 max-w-4xl w-full mx-auto">
+      <main className="flex-1 flex flex-col justify-center px-4 sm:px-6 lg:px-8 py-8 sm:py-10 max-w-6xl 2xl:max-w-7xl w-full mx-auto">
         {/* Editorial Hero (Matches OG Card Visual Language) */}
         <div className="mb-9 animate-dojo-fade-up">
-          <h1 className="text-4xl sm:text-5xl font-extrabold tracking-tight text-white leading-[1.08]">
+          <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-white leading-[1.08]">
             The AI System Design Panel
             <br />
             that <span className="text-orange-400">Fights Back</span>.
           </h1>
-          <p className="text-sm sm:text-base text-slate-400 mt-4 max-w-2xl leading-relaxed">
+          <p className="text-sm sm:text-base text-slate-400 mt-4 max-w-3xl leading-relaxed">
             Practice system design against 5 opinionated specialists with stage-gated rigor, live
             interactive whiteboards, and evidence-backed belt rankings.
           </p>
         </div>
 
         {/* 2x2 Explorable Kata Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {problems.map((problem, idx) => {
             const isSelected = problem.id === selectedProblem;
             const belt = BELTS[problem.belt] || BELTS.white;
@@ -146,7 +146,7 @@ export function DojoLobby({
                 type="button"
                 onClick={() => onSelectProblem(problem.id)}
                 style={{ animationDelay: `${idx * 55}ms` }}
-                className={`group text-left p-5 rounded-2xl border backdrop-blur-sm transition-all duration-200 ease-dojo animate-dojo-fade-up focus:outline-none focus-visible:ring-2 focus-visible:ring-torii/60 ${
+                className={`group text-left p-4 sm:p-5 rounded-2xl border backdrop-blur-sm transition-all duration-200 ease-dojo animate-dojo-fade-up focus:outline-none focus-visible:ring-2 focus-visible:ring-torii/60 ${
                   isSelected
                     ? "bg-elevated/85 border-torii/50 shadow-[0_0_32px_rgba(234,88,12,0.12)] -translate-y-0.5"
                     : "bg-[#0d111a]/75 border-white/[0.08] hover:border-white/[0.18] hover:bg-tatami/85 hover:-translate-y-0.5"

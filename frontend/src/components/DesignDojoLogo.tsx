@@ -7,8 +7,9 @@ interface DesignDojoLogoProps {
 }
 
 export function DesignDojoLogo({ size = "md" }: DesignDojoLogoProps) {
-  const iconBoxClass = size === "lg" ? "w-12 h-12" : "w-11 h-11";
-  const titleClass = size === "lg" ? "text-[21px]" : "text-[19px] sm:text-[20px]";
+  const iconBoxClass = size === "lg" ? "w-12 h-12" : "w-10 h-10 sm:w-11 sm:h-11";
+  const titleClass =
+    size === "lg" ? "text-[21px]" : "text-[17px] sm:text-[19px] lg:text-[20px]";
 
   return (
     <div className="group inline-flex items-center gap-3.5 select-none">
@@ -21,7 +22,7 @@ export function DesignDojoLogo({ size = "md" }: DesignDojoLogoProps) {
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
           aria-hidden="true"
-          className="w-9 h-9"
+          className="w-8 h-8 sm:w-9 sm:h-9"
         >
           {/* Gi Jacket Silhouette */}
           <path
@@ -57,7 +58,7 @@ export function DesignDojoLogo({ size = "md" }: DesignDojoLogoProps) {
         <div className={`${titleClass} font-bold tracking-tight leading-tight text-slate-100`}>
           Design<span className="text-orange-400">Dojo</span>
         </div>
-        <span className="text-[10px] font-mono tracking-[0.16em] uppercase text-slate-500 leading-none">
+        <span className="hidden sm:block text-[10px] font-mono tracking-[0.16em] uppercase text-slate-500 leading-none">
           Architecture Sparring
         </span>
       </div>
