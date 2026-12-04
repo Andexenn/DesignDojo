@@ -8,7 +8,7 @@ Run these from the repo root. They are the gates CI runs, and all pass offline.
 
 ```
 $env:LLM_PROVIDER = "mock"
-.venv\Scripts\python.exe -m pytest backend/tests -q            # 284 tests, ~12s
+.venv\Scripts\python.exe -m pytest backend/tests -q            # 289 tests, ~12s
 .venv\Scripts\python.exe -m ruff check --config backend/pyproject.toml backend scripts
 .venv\Scripts\python.exe scripts\validate_data.py
 .venv\Scripts\python.exe scripts\check_docs_claims.py
