@@ -110,15 +110,32 @@ def test_process_turn_generates_observability_trace():
     detail_res = client.get(f"/api/traces/{trace_id}")
     assert detail_res.status_code == 200
     detail = detail_res.json()
-    assert len(detail["spans"]) >= 2
+    assert len(detail["spans"]) >= 5
     span_names = [s["name"] for s in detail["spans"]]
-    assert "moderator.decide" in span_names
-    assert "analyst.process" in span_names
-    mod_span = next(s for s in detail["spans"] if s["name"] == "moderator.decide")
-    timings = mod_span["attributes"].get("timings_ms") or {}
+    assert "turn" in span_names
+    assert "turn_analyzer" in span_names
+    assert "moderator.route" in span_names
+    assert "analyst.render" in span_names
+    assert "moderator.decide" not in span_names
+
+    turn_span = next(s for s in detail["spans"] if s["name"] == "turn")
+    timings = turn_span["attributes"].get("timings_ms") or {}
     assert "turn_analyzer_ms" in timings
     assert "moderator_ms" in timings
     assert "speaker_ms" in timings
+
+    # Stage spans are nested under the turn and carry real durations, not 0.0.
+    stage_spans = [s for s in detail["spans"] if s["parent_span_id"] == turn_span["span_id"]]
+    assert {s["name"] for s in stage_spans} >= {
+        "turn_analyzer",
+        "moderator.route",
+        "analyst.render",
+    }
+    assert any(s["duration_ms"] > 0 for s in stage_spans)
+    stage_total = sum(s["duration_ms"] for s in stage_spans)
+    assert abs(turn_span["duration_ms"] - stage_total) <= max(
+        5.0, turn_span["duration_ms"] * 0.1
+    )
 
     # Verify stats endpoint
     stats_res = client.get("/api/traces/stats")

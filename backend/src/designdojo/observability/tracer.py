@@ -3,7 +3,7 @@ from __future__ import annotations
 import time
 from collections.abc import Generator
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from designdojo.core.sanitizer import redact_secrets, redact_secrets_in_obj
@@ -97,9 +97,47 @@ class ActiveTrace:
         if response_preview is not None:
             self.trace.response_preview = response_preview[:200]
 
+    def elapsed_ms(self) -> float:
+        """Milliseconds since this trace opened (used to size the tail span)."""
+        return round((time.perf_counter() - self._start_perf) * 1000, 2)
+
+    def record_span(
+        self,
+        name: str,
+        *,
+        parent_span_id: str | None = None,
+        start_offset_ms: float = 0.0,
+        duration_ms: float = 0.0,
+        attributes: dict[str, Any] | None = None,
+        base_iso: str | None = None,
+    ) -> Span:
+        """Records a span whose timing was measured outside the live span context.
+
+        The turn pipeline measures each stage in ``meta['timings_ms']``; this turns
+        those measurements into real waterfall entries without re-running the work.
+        """
+        base = datetime.fromisoformat(base_iso or self.trace.created_at)
+        start = base + timedelta(milliseconds=max(0.0, start_offset_ms))
+        end = start + timedelta(milliseconds=max(0.0, duration_ms))
+        raw_span = Span(
+            trace_id=self.trace.trace_id,
+            parent_span_id=parent_span_id,
+            name=name,
+            start_time=start.isoformat(),
+            end_time=end.isoformat(),
+            duration_ms=round(max(0.0, duration_ms), 2),
+        )
+        if attributes:
+            raw_span.attributes.update(redact_secrets_in_obj(attributes))
+        self.trace.spans.append(raw_span)
+        return raw_span
+
     def finish(self) -> Trace:
         elapsed_sec = time.perf_counter() - self._start_perf
         self.trace.duration_ms = round(elapsed_sec * 1000, 2)
+        # Live spans close after the synthetic stage spans were recorded; sort so the
+        # waterfall always starts with the parent `turn` span.
+        self.trace.spans.sort(key=lambda span: span.start_time)
         trace_store.save_trace(self.trace)
         return self.trace
 
