@@ -98,7 +98,9 @@ jobs:
           # ("container has dependent containers"/"address already in use"), so tear the
           # whole project down first, then start clean.
           PROFILE_ARGS=()
-          if podman ps -a --format '{{.Names}}' | grep -qx 'vm-cloudflared'; then
+          if podman ps -a --format '{{.Names}}' | grep -qx 'vm-cloudflared' \
+            || grep -Eq '^[[:space:]]*COMPOSE_PROFILES=.*tunnel' "${INGRESS_DIR}/.env" \
+            || grep -Eq '^[[:space:]]*CLOUDFLARE_TUNNEL_TOKEN=.+' "${INGRESS_DIR}/.env"; then
             PROFILE_ARGS=(--profile tunnel)
           fi
 
@@ -132,17 +134,40 @@ jobs:
             podman exec vm-caddy caddy validate --config /etc/caddy/Caddyfile
           }
 
-          if [[ "${CADDY_MOUNT_SRC}" != "${EXPECTED_MOUNT}" ]]; then
-            echo "--> Caddy config mount is '${CADDY_MOUNT_SRC:-<none>}', expected '${EXPECTED_MOUNT}'."
+          CADDY_RUNNING="$(podman ps --format '{{.Names}}' | grep -x 'vm-caddy' || true)"
+          if [[ "${CADDY_MOUNT_SRC}" != "${EXPECTED_MOUNT}" || -z "${CADDY_RUNNING}" ]]; then
+            echo "--> Caddy needs a recreate (mount='${CADDY_MOUNT_SRC:-<none>}', running='${CADDY_RUNNING:-no}')."
             recreate_caddy
           elif git diff --name-only "${BEFORE}" "${AFTER}" -- infrastructure/ingress/docker-compose.yml | grep -q .; then
             echo "--> Ingress compose changed."
             recreate_caddy
-          elif podman ps --format '{{.Names}}' | grep -qx 'vm-caddy'; then
+          else
             echo "--> Validating and hot-reloading the shared Caddyfile ..."
             podman exec vm-caddy caddy validate --config /etc/caddy/Caddyfile
             podman exec vm-caddy caddy reload --config /etc/caddy/Caddyfile
-          else
-            echo "--> vm-caddy is not running; nothing to reload."
+          fi
+
+          # End-to-end check through the public domain when one is configured.
+          DOMAIN="$(grep -E '^[[:space:]]*DESIGNDOJO_DOMAIN=' "${INGRESS_DIR}/.env" | tail -n 1 | cut -d= -f2- | sed -E 's/^["'\'']|["'\'']$//g' | tr -d '\r')"
+          DOMAIN="${DOMAIN#http://}"
+          DOMAIN="${DOMAIN#https://}"
+          DOMAIN="${DOMAIN%/}"
+          if [[ -n "${DOMAIN}" && "${DOMAIN}" != :* ]]; then
+            echo "--> Checking https://${DOMAIN}/health ..."
+            HEALTH_OK=0
+            for _ in $(seq 1 30); do
+              if curl -fsS --max-time 5 "https://${DOMAIN}/health" >/dev/null 2>&1; then
+                HEALTH_OK=1
+                break
+              fi
+              sleep 2
+            done
+            if [[ "${HEALTH_OK}" != "1" ]]; then
+              echo "Error: https://${DOMAIN}/health is not reachable after 60s." >&2
+              podman ps -a --format '{{.Names}} {{.Status}}' >&2 || true
+              podman logs --tail 60 vm-caddy >&2 || true
+              exit 1
+            fi
+            echo "--> Ingress healthy."
           fi
           REMOTE_EOF
