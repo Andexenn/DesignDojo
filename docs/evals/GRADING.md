@@ -78,7 +78,7 @@ The suite grows from failures, not from ambition:
 
 - Every time manual playtesting reveals a misbehavior (wrong routing, agent solving instead of probing, rude pushback), **freeze the exchange into a new case** and add it to the matrix as a new row.
 - Before adding any case, apply the failability test: run it against a lazy baseline prompt. If it passes trivially, don't add it — it's noise.
-- 17 cases at launch is a number that earns its way to 40 over a month of playtesting. The matrix in the Description (docs/DesignDojo-Description.md §9) gets a new row every time the suite gains a case, so coverage stays countable.
+- 17 cases at launch is a number that earns its way to 40 over a month of playtesting. The matrix in the Description (docs/architecture/DesignDojo-Description.md §9) gets a new row every time the suite gains a case, so coverage stays countable.
 
 ## 8. Wiring options
 

@@ -40,7 +40,7 @@ flowchart TD
 Commit and push the verified eval expansion, OpenJev integration, and benchmark report in 3 clean, separated commits:
 1. **Eval suite expansion & comparison tooling:** `data/fixtures/dev_states.json`, `evals/dev_evals.yaml`, `evals/held_out_evals.yaml`, `scripts/run_evals.py`, `scripts/compare_evals.py`
 2. **OpenJev selective NLI verifier integration:** `backend/src/designdojo/config.py`, `llm/openjev_client.py`, `prompts/openjev_decisions.yaml`, `graph/workers/jev_decider.py`, `graph/workers/__init__.py`, `graph/workflow.py`, `graph/builder.py`, `backend/tests/test_openjev_integration.py`
-3. **Competition benchmark suite & report:** `scripts/benchmark_openjev.py`, [`docs/OPENJEV_BENCHMARK_REPORT.md`](../benchmarks/OPENJEV_BENCHMARK_REPORT.md)
+3. **Competition benchmark suite & report:** `scripts/benchmark_openjev.py`, [`docs/benchmarks/OPENJEV_BENCHMARK_REPORT.md`](../benchmarks/OPENJEV_BENCHMARK_REPORT.md)
 
 ---
 

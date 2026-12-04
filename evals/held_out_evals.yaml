@@ -1,5 +1,5 @@
 # =====================================================================
-# DesignDojo Held-Out Blind Validation Suite — 5 unseen evaluation cases
+# DesignDojo Held-Out Blind Validation Suite — 10 unseen evaluation cases
 # Covers cross-problem consistency collisions, basis reconciliation,
 # dynamic session-param magnitude checks, timeboxing, and completeness
 # probing across url-shortener, notification-service, and news-feed.
