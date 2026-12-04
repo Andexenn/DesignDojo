@@ -24,6 +24,13 @@ export interface OutputGuardSummary {
   retries_used: number;
 }
 
+export interface LlmErrorSummary {
+  kind: string;
+  message: string;
+  provider?: string;
+  model?: string;
+}
+
 export interface TurnMetricsSummary {
   duration_ms: number;
   llm_latency_ms?: number;
@@ -50,6 +57,7 @@ export interface ChatMessageItem {
   timestamp: string;
   stage?: StageKey;
   outputGuard?: OutputGuardSummary;
+  llmError?: LlmErrorSummary;
   turnMetrics?: TurnMetricsSummary;
 }
 

@@ -57,6 +57,7 @@ import type {
   JevHealthResult,
   MessageSender,
   OutputGuardSummary,
+  LlmErrorSummary,
   ProblemMeta,
   ProviderConfigState,
   ProviderModelsResult,
@@ -763,6 +764,12 @@ export default function DesignDojoApp() {
           ? (outputGuardRaw as OutputGuardSummary)
           : undefined;
 
+      const llmErrorRaw = data.state?.route?.llm_error;
+      const llmError =
+        llmErrorRaw && typeof llmErrorRaw === "object"
+          ? (llmErrorRaw as LlmErrorSummary)
+          : undefined;
+
       const estimatedHistoryTokens =
         messages.reduce((acc, m) => acc + estimateTokensFromText(m.text), 0) +
         estimateTokensFromText(textToSend) +
@@ -845,6 +852,7 @@ export default function DesignDojoApp() {
             text: tm.content,
             timestamp: tsNow,
             outputGuard: isFinal ? outputGuard : undefined,
+            llmError: isFinal ? llmError : undefined,
             turnMetrics: isFinal ? turnMetrics : undefined,
           });
         });
@@ -855,6 +863,7 @@ export default function DesignDojoApp() {
           text: data.response,
           timestamp: tsNow,
           outputGuard,
+          llmError,
           turnMetrics,
         });
       }
@@ -1607,7 +1616,18 @@ export default function DesignDojoApp() {
                             <MessageText text={m.text} />
                           </div>
 
-                          {guard && guardIntervened && (
+                          {m.llmError ? (
+                            <div className="mt-2 ml-3.5 inline-flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded-lg bg-kumite/10 border border-kumite/35 text-[10px] font-mono text-rose-200">
+                              <AlertTriangle className="w-3 h-3 text-kumite shrink-0" />
+                              <span>Model unreachable — offline fallback used</span>
+                              <span className="px-1.5 py-0.2 rounded bg-obsidian/70 border border-white/[0.08] text-slate-300">
+                                {m.llmError.kind}
+                              </span>
+                              <span className="text-slate-400 normal-case">
+                                {m.llmError.message}
+                              </span>
+                            </div>
+                          ) : guard && guardIntervened ? (
                             <div className="mt-2 ml-3.5 inline-flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded-lg bg-torii/10 border border-torii/30 text-[10px] font-mono text-amber-200">
                               <ShieldAlert className="w-3 h-3 text-torii shrink-0" />
                               <span>
@@ -1624,7 +1644,7 @@ export default function DesignDojoApp() {
                                 </span>
                               ))}
                             </div>
-                          )}
+                          ) : null}
                         </div>
                       </article>
                     );
