@@ -93,6 +93,26 @@ rather than a rewrite of every checkpoint and trace:
   `DELETE`) because traces expose prompts and internal reasoning.
 - `POST`/`DELETE /interview/{id}/share` rotate or revoke the link; only the owner may call them.
 
+#### Account UI and guest adoption (#19, #17)
+
+`GET /api/config/capabilities` now reports `auth_enabled`, so the packaged local app (unset) renders
+no account UI while cloud or local-with-auth does.
+
+- A guest sees one quiet **Save progress** control in the arena header once a session exists (never a
+  blocking wall). It opens a sign-up/sign-in modal in one click; the lobby header carries a plain
+  **Sign in** entry.
+- Signing in calls `POST /auth/claim-guest` with the stored guest token before the account is saved
+  client-side. The endpoint moves every session still owned by that guest onto the user
+  (`owner_user_id` set, `guest_id` cleared), is idempotent, and never touches a session already
+  owned by someone else. If adoption fails the modal stays open and nothing is half-saved.
+- Signed-in requests prefer the 15-minute access token; a single-flight refresh rotates the 30-day
+  refresh token only when it is within 30 seconds of expiry, and a rejected refresh clears the
+  account locally. Guest tokens remain the fallback for anonymous sessions.
+- The account menu shows the display name/email and **Sign out**, which revokes the refresh token
+  server-side (`POST /auth/logout`), clears `designdojo_auth_v1` and returns to the lobby at the top.
+- A signed-in sidebar uses `GET /interview/sessions` (server-side owner list) instead of the local
+  browser id list, which is the #18 read path; guests keep the id-list lookup.
+
 ---
 
 ## 3. Stateless Ephemeral Pass-Through Architecture

@@ -11,6 +11,7 @@ class CapabilitiesResponse(BaseModel):
     """Runtime deployment capabilities advertised to the web frontend."""
 
     mode: Literal["local", "cloud"] = "local"
+    auth_enabled: bool = False
     config_persistence_allowed: bool = True
     ollama_supported: bool = True
     ssh_tunnel_supported: bool = True

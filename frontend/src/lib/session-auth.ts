@@ -1,3 +1,7 @@
+"use client";
+
+import { getValidAccessToken } from "@/lib/auth-session";
+
 const GUEST_TOKEN_KEY = "designdojo_guest_token_v1";
 
 /**
@@ -29,8 +33,15 @@ export function rememberGuestToken(token: string | null | undefined): void {
   }
 }
 
-/** Adds the guest bearer token to session-scoped requests when one is stored. */
-export function buildSessionAuthHeaders(): Record<string, string> {
-  const token = loadGuestToken();
-  return token ? { Authorization: `Bearer ${token}` } : {};
+/**
+ * Adds the caller identity to session-scoped requests.
+ *
+ * A signed-in account always wins over the guest identity; without an account the
+ * browser's guest token proves ownership. Local apps have neither and stay anonymous.
+ */
+export async function buildSessionAuthHeaders(): Promise<Record<string, string>> {
+  const accessToken = await getValidAccessToken();
+  if (accessToken) return { Authorization: `Bearer ${accessToken}` };
+  const guestToken = loadGuestToken();
+  return guestToken ? { Authorization: `Bearer ${guestToken}` } : {};
 }

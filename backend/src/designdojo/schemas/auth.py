@@ -20,6 +20,17 @@ class RefreshRequest(BaseModel):
     refresh_token: str = Field(min_length=16, max_length=512)
 
 
+class ClaimGuestRequest(BaseModel):
+    """Adopts the sessions owned by an anonymous guest token onto the caller's account."""
+
+    guest_token: str = Field(min_length=16, max_length=512)
+
+
+class ClaimGuestResponse(BaseModel):
+    claimed: int
+    status: str = "ok"
+
+
 class UserOut(BaseModel):
     user_id: str
     email: str

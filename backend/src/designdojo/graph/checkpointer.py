@@ -406,6 +406,26 @@ class InterviewCheckpointer:
             conn.commit()
         return updated
 
+    def claim_guest_sessions(self, *, user_id: str, guest_id: str) -> int:
+        """Moves unowned guest sessions onto an account; idempotent and foreign-safe.
+
+        Only rows still owned by this guest and not already owned by a user are touched,
+        so a retry is a no-op and another user's session can never be adopted.
+        """
+        if not user_id or not guest_id:
+            return 0
+        with self._connect() as conn:
+            updated = conn.execute_rowcount(
+                """
+                UPDATE interview_active_sessions
+                SET owner_user_id = ?, guest_id = NULL
+                WHERE guest_id = ? AND owner_user_id IS NULL
+                """,
+                (user_id, guest_id),
+            )
+            conn.commit()
+        return updated
+
     @staticmethod
     def _extract_session_preview(state_dict: dict[str, Any]) -> tuple[str, int]:
         raw_msgs = state_dict.get("messages")
