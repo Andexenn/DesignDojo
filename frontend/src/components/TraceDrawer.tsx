@@ -60,6 +60,14 @@ function asStringList(val: unknown): string[] {
   return val.map((item) => String(item || "").trim()).filter(Boolean);
 }
 
+const SPAN_LABELS: Record<string, string> = {
+  turn: "Turn (total)",
+  turn_analyzer: "Turn Analyzer",
+  "openjev.decide": "OpenJev Verify",
+  "moderator.route": "Moderator Routing",
+  "turn.overhead": "Checkpoint & Overhead",
+};
+
 export function TraceDrawer({
   isOpen,
   onClose,
@@ -548,13 +556,21 @@ export function TraceDrawer({
                               Math.min(100, (span.duration_ms / total) * 100)
                             );
                             const label =
-                              span.name === "moderator.decide"
-                                ? "Pre-Turn Analysis, Routing & Execution"
+                              SPAN_LABELS[span.name] ??
+                              (span.name.endsWith(".render")
+                                ? `${selectedAgent.shortName} Render`
                                 : span.name.endsWith(".process")
                                   ? `${selectedAgent.shortName} Post-Processing`
-                                  : span.name;
+                                  : span.name);
                             return (
-                              <div key={span.span_id || idx} className="space-y-1">
+                              <div
+                                  key={span.span_id || idx}
+                                  className={`space-y-1 ${
+                                    span.parent_span_id
+                                      ? "ml-4 border-l border-white/[0.08] pl-3"
+                                      : ""
+                                  }`}
+                                >
                                 <div className="flex items-center justify-between text-xs font-mono">
                                   <span className="text-slate-200">{label}</span>
                                   <span className="text-slate-400">

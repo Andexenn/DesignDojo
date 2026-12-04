@@ -104,7 +104,7 @@ def process_turn(
         demo_session=updated_state.demo_stage is not None,
     ) as trace:
         # 1. Moderator supervisor decision & graph workflow
-        with trace.span("moderator.decide") as span:
+        with trace.span("turn") as span:
             graph_input = InterviewGraphState(
                 state=updated_state,
                 user_message=effective_message,
@@ -172,13 +172,86 @@ def process_turn(
                 llm_error=llm_error,
             )
 
-        # 2. Specialist execution span
-        with trace.span(f"{speaker}.process") as span:
-            span.set_attributes(
-                response_length=len(response_text),
-                tools_used=[t.tool for t in final_state.toolCalls],
-                components_count=len(final_state.componentsMentioned),
-            )
+            # Real per-stage spans from the pipeline's own measurements. `turn` is
+            # the only span that covers the whole turn; these children break it down
+            # so the analyzer/speaker time never hides inside routing.
+            timings = meta.get("timings_ms", {}) or {}
+            turn_span_id = span.span.span_id
+
+            def _stage_ms(key: str) -> float:
+                try:
+                    return max(0.0, float(timings.get(key, 0.0) or 0.0))
+                except (TypeError, ValueError):
+                    return 0.0
+
+            stage_spans = [
+                (
+                    "turn_analyzer",
+                    "turn_analyzer_ms",
+                    {
+                        "model": meta.get("analyzer_model", ""),
+                        "intent": meta.get("turn_analysis_intent", "normal"),
+                        "usage": meta.get("turn_analysis_usage", {}),
+                    },
+                ),
+                (
+                    "openjev.decide",
+                    "openjev_ms",
+                    {
+                        "mode": jev_meta.get("mode", "off"),
+                        "invoked": bool(jev_meta.get("invoked", False)),
+                        "latency_ms": jev_meta.get("latency_ms", 0.0),
+                        "applied": jev_meta.get("applied_changes", []),
+                    },
+                ),
+                (
+                    "moderator.route",
+                    "moderator_ms",
+                    {
+                        "speaker": speaker,
+                        "action": action,
+                        "stage": final_state.stage,
+                        "tool_calls_count": len(final_state.toolCalls),
+                        "coverage_count": len(final_state.coverage),
+                        "skill_arbitration": meta.get("skill_arbitration"),
+                    },
+                ),
+                (
+                    f"{speaker}.render",
+                    "speaker_ms",
+                    {
+                        "model": meta.get("model", ""),
+                        "provider": meta.get("provider", ""),
+                        "usage": meta.get("usage", {}),
+                        "response_length": len(response_text),
+                        "output_guard": guard_meta or {},
+                        "llm_error": llm_error,
+                    },
+                ),
+            ]
+            offset_ms = 0.0
+            for stage_name, timing_key, stage_attrs in stage_spans:
+                duration_ms = _stage_ms(timing_key)
+                trace.record_span(
+                    stage_name,
+                    parent_span_id=turn_span_id,
+                    start_offset_ms=offset_ms,
+                    duration_ms=duration_ms,
+                    attributes=stage_attrs,
+                    base_iso=span.span.start_time,
+                )
+                offset_ms += duration_ms
+
+            overhead_ms = max(0.0, trace.elapsed_ms() - offset_ms)
+            if overhead_ms > 1.0:
+                trace.record_span(
+                    "turn.overhead",
+                    parent_span_id=turn_span_id,
+                    start_offset_ms=offset_ms,
+                    duration_ms=overhead_ms,
+                    attributes={"stage": final_state.stage},
+                    base_iso=span.span.start_time,
+                )
 
         # Record summary metrics & accumulate session token budget (EC-019)
         usage = meta.get("usage", {})
