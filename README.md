@@ -46,17 +46,17 @@ The panel awards five belt rankings based on composite scores across four weight
 
 | Belt | Score Range | Seniority Benchmark | Brief Structural Ranges |
 |---|---|---|---|
-| **White Belt** ⚪ (白帯) | $< 60\%$ | Intern / Foundation | Baseline Diagnostic / [URL Shortener](file:///data/problems/url-shortener.json) floor (`white → green`) |
+| **White Belt** ⚪ (白帯) | $< 60\%$ | Intern / Foundation | Baseline Diagnostic / [URL Shortener](data/problems/url-shortener.json) floor (`white → green`) |
 | **Yellow Belt** 🟡 (黄帯) | $60\% - 74\%$ | Junior Engineer (L3) | Overlap tier across all 3 briefs |
-| **Green Belt** 🟢 (緑帯) | $75\% - 84\%$ | Mid-Level Engineer (L4) | [URL Shortener](file:///data/problems/url-shortener.json) ceiling (`white → green`) & [Notification Service](file:///data/problems/notification-service.json) (`yellow → blue`) |
-| **Blue Belt** 🔵 (青帯) | $85\% - 94\%$ | Senior / Staff (L5) | [Notification Service](file:///data/problems/notification-service.json) ceiling & [News Feed](file:///data/problems/news-feed.json) (`yellow → black`) |
-| **Black Belt** ⚫ (黒帯) | $\ge 95\%$ | Principal / Master (L6+) | [News Feed](file:///data/problems/news-feed.json) ceiling (`yellow → black` — canonical fan-out subverted) |
+| **Green Belt** 🟢 (緑帯) | $75\% - 84\%$ | Mid-Level Engineer (L4) | [URL Shortener](data/problems/url-shortener.json) ceiling (`white → green`) & [Notification Service](data/problems/notification-service.json) (`yellow → blue`) |
+| **Blue Belt** 🔵 (青帯) | $85\% - 94\%$ | Senior / Staff (L5) | [Notification Service](data/problems/notification-service.json) ceiling & [News Feed](data/problems/news-feed.json) (`yellow → black`) |
+| **Black Belt** ⚫ (黒帯) | $\ge 95\%$ | Principal / Master (L6+) | [News Feed](data/problems/news-feed.json) ceiling (`yellow → black` — canonical fan-out subverted) |
 
 ---
 
 ## 📊 Benchmark: Small 1B–4B Models Rival a 26B Model
 
-Because DesignDojo keeps **routing, stage gates, facts, and grading in deterministic Python** (the LLM only writes natural dialogue), even tiny **3B–4B models** match a **26B model** on core interviews (**`94.1%`**), beat it on multi-turn stress tests (**`83.3%`** vs. `72.2%`), and hold **`100%` safety** down to **1B**.
+Because DesignDojo keeps **routing policy, stage gates, evidence scoring, and eval grading in deterministic Python** — the Slot-3 analyzer LLM classifies intent and extracts facts, and the specialist LLM writes the dialogue — even tiny **3B–4B models** match a **26B model** on core interviews (**`94.1%`**), beat it on multi-turn stress tests (**`83.3%`** vs. `72.2%`), and hold **`100%` safety** down to **1B**.
 
 ### 9-Model Results (`26B` → `1B`)
 

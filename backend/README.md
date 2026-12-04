@@ -15,7 +15,7 @@ Most AI interview tools act as compliant chatbots that shower users with generic
 * **System One Decision Engine:** Integrates **Jev** (TypeSafe AI's sub-500ms, non-autoregressive decision model) to handle per-turn routing, gate exits, and guardrail enforcement, with Claude Haiku as a warmed fallback.
 * **Living Architecture Graph & Attack Flash:** Auto-generates a dynamic component diagram that visibly flashes when the Skeptic attacks failure modes.
 * **Voice Dictation & Text Input:** Browser-native Web Speech API allows hands-free speech-to-text dictation directly into the chat input, seamlessly integrated alongside `@mentions` and keyboard input.
-* **Countable Eval Discipline:** 17-case frozen behavioral regression suite evaluated with binary assertions by an LLM-as-a-judge, backed by an isolated dev layer and human calibration.
+* **Countable Eval Discipline:** 4 deterministic evaluation suites (`17` frozen, `22` dev, `10` regression held-out, `18` model-qualification cases — **100% Python checkers, zero LLM-as-a-judge**), backed by an isolated dev layer and human calibration.
 
 ---
 
@@ -47,9 +47,9 @@ The panel awards five belt rankings based on composite scores across four weight
 | Belt | Score Range | Seniority Benchmark | Benchmark Arena / Kata |
 |---|---|---|---|
 | **White Belt** ⚪ (白帯) | $< 60\%$ | Intern / Foundation | Baseline Diagnostic (Needs guided scope & fundamentals) |
-| **Yellow Belt** 🟡 (黄帯) | $60\% - 74\%$ | Junior Engineer (L3) | [Design a URL Shortener](file:///data/problems/url-shortener.json) (White Belt Kata) |
-| **Green Belt** 🟢 (緑帯) | $75\% - 84\%$ | Mid-Level Engineer (L4) | [Design a Notification Service](file:///data/problems/notification-service.json) (Green Belt Kata) |
-| **Blue Belt** 🔵 (青帯) | $85\% - 94\%$ | Senior / Staff (L5) | [Design a Twitter-Scale News Feed](file:///data/problems/news-feed.json) (Blue Belt Kata) |
+| **Yellow Belt** 🟡 (黄帯) | $60\% - 74\%$ | Junior Engineer (L3) | [Design a URL Shortener](../data/problems/url-shortener.json) (White Belt Kata) |
+| **Green Belt** 🟢 (緑帯) | $75\% - 84\%$ | Mid-Level Engineer (L4) | [Design a Notification Service](../data/problems/notification-service.json) (Green Belt Kata) |
+| **Blue Belt** 🔵 (青帯) | $85\% - 94\%$ | Senior / Staff (L5) | [Design a Twitter-Scale News Feed](../data/problems/news-feed.json) (Blue Belt Kata) |
 | **Black Belt** ⚫ (黒帯) | $\ge 95\%$ | Principal / Master (L6+) | Full Sparring Run (Survives multi-region failover & chaos drills) |
 
 ---
@@ -67,15 +67,18 @@ DesignDojo/
 │
 ├── data/
 │   ├── problems/                   # Problem configurations with question banks & scale facts
-│   │   ├── url-shortener.json      # White belt problem definition
-│   │   ├── notification-service.json # Green belt problem definition
-│   │   └── news-feed.json          # Blue belt problem definition
+│   │   ├── url-shortener.json      # White → green belt problem definition
+│   │   ├── notification-service.json # Yellow → blue belt problem definition
+│   │   ├── news-feed.json          # Yellow → black belt problem definition
+│   │   └── vietnam-toll-network.json # Yellow → black belt problem definition
 │   └── fixtures/                   # Pre-seeded InterviewState snapshots
 │       └── states.json             # Snapshots for testing mid-flight interview states
 │
 ├── evals/                          # Evaluation suites & playtest calibration
 │   ├── evals.yaml                  # Frozen 17-case behavioral regression suite (L2)
-│   ├── dev_evals.yaml              # Scratch dev test cases for prompt tuning (L1)
+│   ├── dev_evals.yaml              # 22-case scratch dev suite for prompt tuning (L1)
+│   ├── held_out_evals.yaml         # 10-case blind held-out validation suite (L3)
+│   ├── mq_evals.yaml               # 18-case model-qualification battery
 │   └── transcripts/                # Playtest transcript repository & protocol
 │       └── README.md               # JSONL schema, persona guidelines & 24h reading protocol
 │
@@ -168,21 +171,25 @@ Expected output:
 DesignDojo - Dataset & Eval Suite Validation
 ============================================================
 --> Checking problem configs in data/problems/...
-    Loaded 3 problem configs: ['news-feed', 'notification-service', 'url-shortener']
+    Loaded 4 problem configs: ['news-feed', 'notification-service', 'url-shortener', 'vietnam-toll-network']
 --> Checking state fixtures in data/fixtures/states.json...
-    Loaded 5 fixtures: ['state_fresh_start', 'state_mid_clarifying', 'state_requirements_complete', 'state_deep_dive', 'state_wrap_ready']
+    Loaded 17 fixtures: ['state_fresh_start', 'state_mid_clarifying', 'state_requirements_complete', 'state_deep_dive', 'state_wrap_ready', 'state_fresh_passive', 'state_playtest_a_turn2', 'state_scale_only', 'state_deep_dive_arch_heavy', 'state_whiteboard_only', 'state_deep_dive_dynamo', 'state_outage_in_progress', 'state_short_session', 'state_stuck_clarifying', 'state_high_level_empty', 'state_vietnam_toll_deep_dive', 'state_white_belt_parameterized']
 --> Checking Frozen Eval Suite in evals/evals.yaml...
     Loaded 17 cases in Frozen Eval Suite
 --> Checking Dev Scratch Suite in evals/dev_evals.yaml...
-    Loaded 6 cases in Dev Scratch Suite
+    Loaded 22 cases in Dev Scratch Suite
+--> Checking Held-Out Blind Suite in evals/held_out_evals.yaml...
+    Loaded 10 cases in Held-Out Blind Suite
+--> Checking Model-Qualification Suite in evals/mq_evals.yaml...
+    Loaded 18 cases in Model-Qualification Suite
 ------------------------------------------------------------
 SUCCESS: All datasets, fixtures, and eval suites are consistent and valid!
-Summary: 3 problems | 5 fixtures | 17 frozen cases | 6 dev cases
+Summary: 4 problems | 17 fixtures | 17 frozen cases | 22 dev cases | 10 held-out cases | 18 mq cases
 ============================================================
 ```
 
 ### 2. Inspect Problem Configs
-Problem files located in [`data/problems/`](file:///data/problems/) include comprehensive domain knowledge:
+Problem files located in [`data/problems/`](../data/problems/) include comprehensive domain knowledge:
 * `seed_requirements`: Initial scale, latency, durability, and functional requirements.
 * `scale_facts`: Real-world numerical anchors (e.g., Hello Interview 2026 numbers, Discord Cassandra lessons).
 * `expected_components` & `common_pitfalls`: Core architectural criteria for each challenge.
@@ -195,7 +202,7 @@ Problem files located in [`data/problems/`](file:///data/problems/) include comp
 To prevent overfitting prompts to the test suite, DesignDojo implements a 3-layer data partition:
 1. **L1 — Dev Layer (`evals/dev_evals.yaml` & `evals/transcripts/`):** Scratch cases and annotated playtest logs used to iterate prompts and guardrails.
 2. **L2 — Frozen Suite (`evals/evals.yaml`):** The 17-case regression suite locked for benchmark reporting.
-3. **L3 — Held-Out Set (`docs/evals/DEV-SET.md` Layer 3):** 5 blind cases written independently to verify true generalization before final submission.
+3. **L3 — Held-Out Set (`docs/evals/DEV-SET.md` Layer 3):** 10 blind cases written independently to verify true generalization before final submission.
 
 ---
 

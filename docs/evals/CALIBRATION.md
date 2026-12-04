@@ -2,7 +2,7 @@
 
 Two outputs in this system are produced by an LLM and cannot be honestly checked by another LLM: the **judge's** verdicts and the **scorecard**. This directory is where you hand-grade both, on the same transcripts, so the numbers you publish mean something.
 
-Two worksheets. First pass in Week 4 (~90 min), then ~20 min weekly (docs/GRADING.md §6 already requires it — this is where those grades compound).
+Two worksheets. First pass in Week 4 (~90 min), then ~20 min weekly (docs/evals/GRADING.md §6 already requires it — this is where those grades compound).
 
 ## Selecting the calibration set
 
@@ -16,7 +16,7 @@ Grade **before** looking at what the system produced. Blind means blind.
 
 ## Worksheet A — judge agreement (per-assertion)
 
-The judge grades binary assertions (docs/GRADING.md §3). You grade the same runs by hand. Target: **>= 90% per-assertion agreement.**
+The judge grades binary assertions (docs/evals/GRADING.md §3). You grade the same runs by hand. Target: **>= 90% per-assertion agreement.**
 
 | case | assertion | judge | you | agree? | if no: assertion ambiguous, or judge wrong? |
 |---|---|---|---|---|---|

@@ -113,7 +113,7 @@ The obvious alternative — 8 dev / 9 frozen — is worse on every axis:
 
 ---
 
-## 7. Timing (maps to `docs/DesignDojo-Build-Plan.md`)
+## 7. Timing (maps to `docs/archive/DesignDojo-Build-Plan.md`)
 
 | Week | Dev-layer work |
 |---|---|

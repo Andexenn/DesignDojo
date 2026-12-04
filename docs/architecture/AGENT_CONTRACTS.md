@@ -356,7 +356,7 @@ The original 17-case suite is expanded to 27 checkable cases to cover positive c
 
 ---
 
-## 6. Language Policy (Translate-to-English & English Response — EC-017)
+## 4. Language Policy (Translate-to-English & English Response — EC-017)
 
 - DesignDojo evaluates rubric signals (`C9`), deterministic stage gates (`C6`), bank routing (`C1`), and panel responses in **English**.
 - Candidates may reference proper nouns or domain loanwords (e.g., *Tết*, *Việt Nam*) in English sentences without triggering translation.

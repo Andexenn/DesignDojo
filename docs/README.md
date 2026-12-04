@@ -18,6 +18,7 @@ Core specifications and multi-agent invariants:
 - **[Agent Behavioral Contracts (C1–C9)](./architecture/AGENT_CONTRACTS.md)** — Formal invariants enforced by code, `OutputGuard`, and the Supervisor.
 - **[Zero-Key MCP Host Design](./architecture/ZERO_KEY_MCP_HOST_DESIGN.md)** — Model Context Protocol integration for IDE/agent clients.
 - **[Market Landscape & Positioning](./architecture/DesignDojo-Market-Landscape.md)** — Competitive analysis against existing interview prep platforms.
+- **[OCI Architecture Diagram (draw.io)](./architecture/designdojo-oci-architecture.drawio)** — Editable deployment topology for the OCI PAYG always-free stack.
 
 ---
 
@@ -38,10 +39,19 @@ How DesignDojo defines, runs, and calibrates its 3-layer eval suites (`17` froze
 - **[Edge-Case Execution Plan (EC-001–EC-020)](./plans/EDGE_CASE_EXECUTION_PLAN.md)** — Hardening tracker for stall escalation, concurrency, idempotency, non-English translation, and budget ceilings.
 - **[Multimodal OCR & Per-Task Model Routing Plan](./plans/MULTIMODAL_OCR_AND_TASK_MODEL_ROUTING_PLAN.md)** — Pluggable model attachment per **aspect** (`analyze`, `render`, `vision`, `translate`, `speech to text`), the local-vs-remote supply rule (hosted mode supplies models and meters them; self-hosted mode supplies none), and OCR/VLM diagram ingestion.
 - **[Regex Replacement Plan (Phases 0–4)](./plans/REGEX_REPLACEMENT_PLAN.md)** — Completed migration from brittle regex routing to structured Slot-3 `TurnAnalysis` + explicit protocol actions.
+- **[SEApp Productization & Claude-Grade UX Plan](./plans/SEAPP_PRODUCTIZATION_AND_CLAUDE_GRADE_UX_PLAN.md)** — Commercial-SaaS hardening for the SEApp competition: multi-user security, monetization and operations, and a Claude.ai/ChatGPT-grade conversation experience.
 
 ---
 
-## 5. Historical Archive ([`archive/`](./archive/))
+## 5. Agent Workflow ([`agents/`](./agents/))
+Operating instructions for coding agents working in this repository:
+- **[Domain Docs](./agents/domain.md)** — How agents should find and consume `GLOSSARY.md` and ADRs.
+- **[Issue Tracker](./agents/issue-tracker.md)** — GitHub issue conventions for `Andexenn/DesignDojo`.
+- **[Triage Labels](./agents/triage-labels.md)** — Mapping between skill triage roles and repository labels.
+
+---
+
+## 6. Historical Archive ([`archive/`](./archive/))
 Superseded planning milestones and exported review bundles kept for reference:
 - [`DesignDojo-Build-Plan.md`](./archive/DesignDojo-Build-Plan.md)
 - [`DesignDojo-Requirements-Master-Plan.md`](./archive/DesignDojo-Requirements-Master-Plan.md)

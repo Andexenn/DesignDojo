@@ -128,7 +128,7 @@ intact.
 
 ## 4. The Agent Panel 🤖 (Agent Contracts & Invariants)
 
-Five agents, each with a narrow job, each reading the shared state and the problem canon. Every agent operates under a formal behavioral contract rather than personality tropes alone (see `docs/AGENT_CONTRACTS.md` for full specifications).
+Five agents, each with a narrow job, each reading the shared state and the problem canon. Every agent operates under a formal behavioral contract rather than personality tropes alone (see `docs/architecture/AGENT_CONTRACTS.md` for full specifications).
 
 ### 4.1 The Moderator (Orchestrator)
 1. **Purpose:** The brain of the state machine. Evaluates stage gates, balances panel participation, handles meta-requests, and maintains velocity without expressing technical opinions.
@@ -559,7 +559,7 @@ jev.decide(
   instant.
 * Panel-balance bookkeeping stays arithmetic on `speakingTurns`; Jev flags
   the violation, code owns the counters.
-* Runtime guardrails stay tiered exactly as docs/GRADING.md §10 specifies:
+* Runtime guardrails stay tiered exactly as docs/evals/GRADING.md §10 specifies:
   deterministic rules first (word cap, one-question rule, leak regexes),
   Jev as the behavioral critic tier (tone, solves-for-user), regeneration
   on violation.
@@ -582,7 +582,7 @@ jev.decide(
    agreement with the Haiku path reaches ≥90%. Timed in the build plan:
    shadow in Week 2, diff + promotion in Week 3.
 4. **The judge is not Jev.** The eval judge's contract requires a one-line
-   evidence quote per assertion (docs/GRADING.md §3); Jev cannot quote. The
+   evidence quote per assertion (docs/evals/GRADING.md §3); Jev cannot quote. The
    frozen suite keeps its Haiku-class judge — revisit only post-submission.
 
 What Jev does **not** touch: the five agents' generation (it cannot write

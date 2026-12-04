@@ -29,6 +29,9 @@ jobs:
       - name: Run dataset & fixture validation
         run: python scripts/validate_data.py
 
+      - name: Check documentation links & eval claims
+        run: python scripts/check_docs_claims.py
+
   backend-check:
     name: Backend Lint, Tests & Evals
     runs-on: ubuntu-latest
@@ -60,10 +63,10 @@ jobs:
       - name: Run Frozen Eval Suite (17 cases)
         run: uv run python scripts/run_evals.py --suite frozen
 
-      - name: Run Dev Eval Suite (12 cases)
+      - name: Run Dev Eval Suite (22 cases)
         run: uv run python scripts/run_evals.py --suite dev
 
-      - name: Run Held-Out Blind Suite (5 cases)
+      - name: Run Held-Out Blind Suite (10 cases)
         run: uv run python scripts/run_evals.py --suite held_out
 
       - name: Verify package, app & prompt registry imports
