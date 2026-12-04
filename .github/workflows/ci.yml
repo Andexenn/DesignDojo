@@ -91,6 +91,10 @@ jobs:
         working-directory: frontend
         run: npm ci
 
+      - name: Run frontend tests
+        working-directory: frontend
+        run: npm test
+
       - name: Build Next.js static app
         working-directory: frontend
         run: npm run build

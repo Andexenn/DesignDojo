@@ -12,6 +12,8 @@ $env:LLM_PROVIDER = "mock"
 .venv\Scripts\python.exe -m ruff check --config backend/pyproject.toml backend scripts
 .venv\Scripts\python.exe scripts\validate_data.py
 .venv\Scripts\python.exe scripts\check_docs_claims.py
+cd frontend; npm test
+cd frontend; npm run build
 ```
 
 Behaviour changes to the panel also need the eval suites:
@@ -45,9 +47,9 @@ or evidence scoring.
   `find`-based `clean`). Run the `pytest`/`ruff` commands above directly instead.
 - **`backend/src/designdojo/static/` is build output** — produced from `frontend/out` by
   `infrastructure/deploy/Dockerfile`, gitignored and untracked. Edit `frontend/src`.
-- **There is no frontend test runner.** `frontend/package.json` has no test script and no
-  vitest/jest/testing-library dependency, so UI work has no red-green loop yet. `npm run build`
-  in `frontend/` is the only frontend gate.
+- **Frontend tests run under Vitest + Testing Library.** `cd frontend; npm test` runs
+  `src/**/*.test.tsx`; `npm run build` remains the type/build gate. Add tests next to the
+  component they cover.
 
 `docs/README.md` is the index for everything under `docs/`; check it before adding a new doc.
 
