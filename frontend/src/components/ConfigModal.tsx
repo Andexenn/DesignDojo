@@ -237,6 +237,21 @@ export function ConfigModal({
   const [sshBusy, setSshBusy] = useState(false);
   const [sshError, setSshError] = useState<string | null>(null);
 
+  // Keep the drawer mounted through the exit transition, then unmount it so the
+  // large settings tree does not re-render while closed.
+  const [drawerMounted, setDrawerMounted] = useState(isOpen);
+  const [drawerVisible, setDrawerVisible] = useState(isOpen);
+  useEffect(() => {
+    if (isOpen) {
+      setDrawerMounted(true);
+      const frame = window.requestAnimationFrame(() => setDrawerVisible(true));
+      return () => window.cancelAnimationFrame(frame);
+    }
+    setDrawerVisible(false);
+    const timer = window.setTimeout(() => setDrawerMounted(false), 300);
+    return () => window.clearTimeout(timer);
+  }, [isOpen]);
+
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const onRefreshSshRef = useRef(onRefreshSsh);
@@ -349,7 +364,7 @@ export function ConfigModal({
     else if (!sshHost && sshStatus.config_hosts.length > 0) setSshHost(sshStatus.config_hosts[0]);
   }, [sshStatus, sshHost]);
 
-  if (!isOpen) return null;
+  if (!drawerMounted) return null;
 
   const isCloud = capabilities.mode === "cloud";
   const isCloudByok = isCloud && configData.credentialMode === "byok";
@@ -574,11 +589,15 @@ export function ConfigModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="config-modal-title"
-      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-[2px] flex justify-end animate-dojo-fade-in"
+      className={`fixed inset-0 z-50 flex justify-end bg-black/75 transition-opacity duration-300 ease-dojo ${
+        drawerVisible ? "opacity-100" : "pointer-events-none opacity-0"
+      }`}
       onClick={onClose}
     >
       <div
-        className="w-full max-w-[520px] h-full bg-[#0b0f18] border-l border-white/[0.08] shadow-2xl flex flex-col animate-dojo-slide-right"
+        className={`w-full max-w-[520px] h-full bg-[#0b0f18] border-l border-white/[0.08] shadow-2xl flex flex-col transform-gpu transition-transform duration-300 ease-dojo ${
+          drawerVisible ? "translate-x-0" : "translate-x-full"
+        }`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Pinned Header */}
@@ -656,7 +675,7 @@ export function ConfigModal({
         </div>
 
         {/* Scrollable Body */}
-        <div className="flex-1 overflow-y-auto px-5 py-5 space-y-5">
+        <div className="flex-1 overflow-y-auto overscroll-contain [contain:layout_paint] px-5 py-5 space-y-5">
           {pkceNotice && (
             <div className="px-3.5 py-2.5 rounded-xl bg-bamboo/10 border border-bamboo/30 text-xs text-bamboo flex items-center gap-2 animate-dojo-fade-in">
               <Check className="w-3.5 h-3.5 shrink-0" />
