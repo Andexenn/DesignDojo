@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from decimal import Decimal
 from pathlib import Path
@@ -64,7 +65,11 @@ class _FakeMySQLCursor:
                         problem TEXT NOT NULL,
                         current_turn INTEGER NOT NULL,
                         current_stage TEXT NOT NULL,
-                        updated_at TEXT NOT NULL
+                        updated_at TEXT NOT NULL,
+                        owner_user_id TEXT,
+                        guest_id TEXT,
+                        share_token_hash TEXT,
+                        share_expires_at TEXT
                     )
                 """
             if "interview_idempotency" in norm:
@@ -107,8 +112,11 @@ class _FakeMySQLCursor:
             return sqlite_sql[: -len(" FOR UPDATE")]
 
         if "ON DUPLICATE KEY UPDATE" in sqlite_sql:
-            before_on_dup = sqlite_sql.split(" ON DUPLICATE KEY UPDATE ", 1)[0]
-            return before_on_dup.replace("INSERT INTO ", "INSERT OR REPLACE INTO ", 1)
+            head, tail = sqlite_sql.split(" ON DUPLICATE KEY UPDATE ", 1)
+            # A catch-all upsert updates only the listed columns, like MySQL; INSERT OR
+            # REPLACE would silently reset ownership columns that are not in the SET list.
+            assignments = re.sub(r"VALUES\((\w+)\)", r"excluded.\1", tail)
+            return f"{head} ON CONFLICT DO UPDATE SET {assignments}"
 
         if sqlite_sql.startswith("INSERT IGNORE INTO "):
             return sqlite_sql.replace("INSERT IGNORE INTO ", "INSERT OR IGNORE INTO ", 1)

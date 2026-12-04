@@ -43,6 +43,11 @@ import {
   STAGES,
 } from "@/lib/dojo-constants";
 import {
+  buildSessionAuthHeaders,
+  loadGuestToken,
+  rememberGuestToken,
+} from "@/lib/session-auth";
+import {
   forgetSessionId,
   loadKnownSessionIds,
   rememberSessionId,
@@ -223,7 +228,9 @@ export default function DesignDojoApp() {
     setSelectedTraceId(traceId);
     setIsTraceLoading(true);
     try {
-      const res = await fetch(apiUrl(`/api/traces/${traceId}`));
+      const res = await fetch(apiUrl(`/api/traces/${traceId}`), {
+        headers: buildSessionAuthHeaders(),
+      });
       if (res.ok) {
         setSelectedTraceDetail(await res.json());
       }
@@ -238,8 +245,12 @@ export default function DesignDojoApp() {
     async (loadFirstDetail: boolean = false) => {
       try {
         const [res, statsRes] = await Promise.all([
-          fetch(apiUrl("/api/traces?limit=30")),
-          fetch(apiUrl("/api/traces/stats")),
+          fetch(apiUrl("/api/traces?limit=30"), {
+            headers: buildSessionAuthHeaders(),
+          }),
+          fetch(apiUrl("/api/traces/stats"), {
+            headers: buildSessionAuthHeaders(),
+          }),
         ]);
         if (res.ok) {
           const data = await res.json();
@@ -272,16 +283,23 @@ export default function DesignDojoApp() {
           }
           const res = await fetch(apiUrl("/interview/sessions/lookup"), {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: {
+              "Content-Type": "application/json",
+              ...buildSessionAuthHeaders(),
+            },
             body: JSON.stringify({ session_ids: ids }),
           });
           if (res.ok) {
             const data = await res.json();
             const list: SessionSummaryItem[] = data.sessions || [];
             setConversations(list);
+          } else if (res.status === 403 || res.status === 401) {
+            setConversations([]);
           }
         } else {
-          const res = await fetch(apiUrl("/interview/sessions?limit=50"));
+          const res = await fetch(apiUrl("/interview/sessions?limit=50"), {
+            headers: buildSessionAuthHeaders(),
+          });
           if (res.ok) {
             const data = await res.json();
             const list: SessionSummaryItem[] = data.sessions || [];
@@ -526,19 +544,27 @@ export default function DesignDojoApp() {
 
     try {
       const timeout = window.setTimeout(() => controller.abort(), 90_000);
-      const res = await fetch(apiUrl("/interview/start"), {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...buildRequestAuthHeaders(configData, capabilities),
-        },
-        signal: controller.signal,
-        body: JSON.stringify({
-          problem: probId,
-          target_belt: targetBelt || undefined,
-          ...(demoStageArg ? { demo_stage: demoStageArg } : {}),
-        }),
-      });
+      const startRequest = () =>
+        fetch(apiUrl("/interview/start"), {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...buildRequestAuthHeaders(configData, capabilities),
+            ...buildSessionAuthHeaders(),
+          },
+          signal: controller.signal,
+          body: JSON.stringify({
+            problem: probId,
+            target_belt: targetBelt || undefined,
+            ...(demoStageArg ? { demo_stage: demoStageArg } : {}),
+          }),
+        });
+      let res = await startRequest();
+      if (res.status === 401 && loadGuestToken()) {
+        // The stored guest token expired or the signing secret rotated; start fresh.
+        rememberGuestToken(null);
+        res = await startRequest();
+      }
       window.clearTimeout(timeout);
 
       if (!res.ok) {
@@ -548,6 +574,9 @@ export default function DesignDojoApp() {
       }
 
       const data = await res.json();
+      if (typeof data.guest_token === "string" && data.guest_token) {
+        rememberGuestToken(data.guest_token);
+      }
       const st: InterviewStatePayload = data.state || {};
       setSessionId(data.session_id);
       rememberSessionId(data.session_id);
@@ -656,6 +685,7 @@ export default function DesignDojoApp() {
           "Content-Type": "application/json",
           Accept: "text/event-stream",
           ...buildRequestAuthHeaders(configData, capabilities),
+          ...buildSessionAuthHeaders(),
         },
         signal: controller.signal,
         body: JSON.stringify({
@@ -1156,7 +1186,10 @@ export default function DesignDojoApp() {
 
   const clearAllTraces = async () => {
     try {
-      await fetch(apiUrl("/api/traces"), { method: "DELETE" });
+      await fetch(apiUrl("/api/traces"), {
+        method: "DELETE",
+        headers: buildSessionAuthHeaders(),
+      });
       setTraces([]);
       setSelectedTraceId(null);
       setSelectedTraceDetail(null);
@@ -1173,8 +1206,10 @@ export default function DesignDojoApp() {
     setResumingSessionId(targetSessionId);
 
     try {
-      const res = await fetch(apiUrl(`/interview/${targetSessionId}`));
-      if (res.status === 404) {
+      const res = await fetch(apiUrl(`/interview/${targetSessionId}`), {
+        headers: buildSessionAuthHeaders(),
+      });
+      if (res.status === 404 || res.status === 403) {
         forgetSessionId(targetSessionId);
         setConversations((prev) => prev.filter((s) => s.session_id !== targetSessionId));
         return;
@@ -1244,8 +1279,9 @@ export default function DesignDojoApp() {
     try {
       const res = await fetch(apiUrl(`/interview/${targetSessionId}`), {
         method: "DELETE",
+        headers: buildSessionAuthHeaders(),
       });
-      if (!res.ok && res.status !== 404) {
+      if (!res.ok && res.status !== 404 && res.status !== 403) {
         return;
       }
       forgetSessionId(targetSessionId);

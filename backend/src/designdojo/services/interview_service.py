@@ -7,13 +7,14 @@ import threading
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from fastapi import HTTPException
 
 from designdojo.config import settings
 from designdojo.constants.interview import make_speaking_turns
 from designdojo.core.credentials import RequestCredentials, scoped_request_credentials
+from designdojo.core.session_access import SessionOwner
 from designdojo.graph.builder import process_turn
 from designdojo.graph.checkpointer import InterviewCheckpointer, SessionConcurrencyError
 from designdojo.loaders.demo_sessions import load_demo_state
@@ -32,12 +33,20 @@ from designdojo.schemas.observability import (
     SessionSummaryItem,
 )
 
+if TYPE_CHECKING:
+    from designdojo.observability.store import LocalTraceStore
+
 
 class InterviewService:
     """Orchestrates interview sessions, checkpointer persistence, and LangGraph execution."""
 
-    def __init__(self, checkpointer: InterviewCheckpointer) -> None:
+    def __init__(
+        self,
+        checkpointer: InterviewCheckpointer,
+        trace_store: LocalTraceStore | None = None,
+    ) -> None:
         self.checkpointer = checkpointer
+        self._trace_store = trace_store
         self._locks_guard = threading.Lock()
         self._session_locks: dict[str, threading.RLock] = {}
         # Reference-counted per-session asyncio.Locks keyed by (loop_id, session_id)
@@ -73,6 +82,7 @@ class InterviewService:
         problem_id: str | None = "url-shortener",
         target_belt: str | None = None,
         demo_stage: str | None = None,
+        owner: SessionOwner | None = None,
     ) -> StartInterviewResponse:
         """Initializes a parameterized interview session and checkpoints opening state."""
         demo_template: dict[str, Any] | None = None
@@ -186,7 +196,7 @@ class InterviewService:
             )
             response_message = opening_msg
 
-        self.checkpointer.save_state(session_id, initial_state)
+        self.checkpointer.save_state(session_id, initial_state, owner=owner)
 
         return StartInterviewResponse(
             session_id=session_id,
@@ -283,10 +293,15 @@ class InterviewService:
         self,
         *,
         session_ids: list[str] | None = None,
+        owner: SessionOwner | None = None,
         limit: int = 50,
     ) -> SessionListResponse:
-        """Returns lightweight summaries for recent or caller-owned interview sessions."""
-        rows = self.checkpointer.list_sessions(session_ids=session_ids, limit=limit)
+        """Returns lightweight summaries for recent, caller-owned interview sessions."""
+        rows = self.checkpointer.list_sessions(
+            session_ids=session_ids,
+            owner=owner,
+            limit=limit,
+        )
         return SessionListResponse(
             sessions=[SessionSummaryItem.model_validate(item) for item in rows]
         )
@@ -340,13 +355,19 @@ class InterviewService:
             "summary": state.memory.summary,
         }
 
-    def delete_session(self, session_id: str) -> dict[str, object]:
-        """Deletes all local checkpoints and observability traces for a session (EC-020)."""
+    def _resolve_trace_store(self) -> LocalTraceStore:
+        """Returns the injected trace store, or the process-wide one outside tests."""
+        if self._trace_store is not None:
+            return self._trace_store
         from designdojo.observability.store import trace_store
 
+        return trace_store
+
+    def delete_session(self, session_id: str) -> dict[str, object]:
+        """Deletes all local checkpoints and observability traces for a session (EC-020)."""
         with self._get_session_lock(session_id):
             cp_counts = self.checkpointer.delete_session(session_id)
-            deleted_traces = trace_store.clear_traces(session_id=session_id)
+            deleted_traces = self._resolve_trace_store().clear_traces(session_id=session_id)
 
         with self._locks_guard:
             self._session_locks.pop(session_id, None)
@@ -378,10 +399,11 @@ class InterviewService:
         problem_id: str | None = "url-shortener",
         target_belt: str | None = None,
         demo_stage: str | None = None,
+        owner: SessionOwner | None = None,
     ) -> StartInterviewResponse:
         """Non-blocking async wrapper for session initialization."""
         return await asyncio.to_thread(
-            self.start_interview, problem_id, target_belt, demo_stage
+            self.start_interview, problem_id, target_belt, demo_stage, owner
         )
 
     async def asubmit_turn(
@@ -402,12 +424,14 @@ class InterviewService:
         self,
         *,
         session_ids: list[str] | None = None,
+        owner: SessionOwner | None = None,
         limit: int = 50,
     ) -> SessionListResponse:
         """Non-blocking async wrapper for session summary listing."""
         return await asyncio.to_thread(
             self.list_sessions,
             session_ids=session_ids,
+            owner=owner,
             limit=limit,
         )
 

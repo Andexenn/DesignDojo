@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -315,8 +316,9 @@ class LocalTraceStore:
         status: str | None = None,
         limit: int = 50,
         offset: int = 0,
+        session_ids: Sequence[str] | None = None,
     ) -> list[dict[str, Any]]:
-        """Lists recent traces matching optional filters."""
+        """Lists recent traces matching optional session/status filters."""
         query = """
             SELECT trace_id, session_id, turn_number, problem_id, stage,
                    created_at, duration_ms, status, active_speaker,
@@ -330,6 +332,13 @@ class LocalTraceStore:
         if session_id:
             conditions.append("session_id = ?")
             params.append(session_id)
+        if session_ids is not None:
+            clean_ids = [str(sid) for sid in session_ids if str(sid).strip()]
+            if not clean_ids:
+                return []
+            placeholders = ", ".join("?" for _ in clean_ids)
+            conditions.append(f"session_id IN ({placeholders})")
+            params.extend(clean_ids)
         if status:
             conditions.append("status = ?")
             params.append(status)
@@ -343,12 +352,22 @@ class LocalTraceStore:
         with self._connect() as conn:
             return conn.fetchall_dicts(query, params)
 
-    def get_stats(self) -> dict[str, Any]:
-        """Calculates aggregated observability summary metrics."""
+    def get_stats(self, session_ids: Sequence[str] | None = None) -> dict[str, Any]:
+        """Calculates observability summary metrics, optionally scoped to owned sessions."""
+        scope_sql = ""
+        scope_params: list[Any] = []
+        if session_ids is not None:
+            clean_ids = [str(sid) for sid in session_ids if str(sid).strip()]
+            if not clean_ids:
+                return self._empty_stats()
+            placeholders = ", ".join("?" for _ in clean_ids)
+            scope_sql = f" AND session_id IN ({placeholders})"
+            scope_params = clean_ids
+
         with self._connect() as conn:
             # Global counts & averages (cast explicitly because MySQL SUM/AVG return Decimal)
             row = conn.fetchone(
-                """
+                f"""
                 SELECT COUNT(*),
                        COALESCE(AVG(duration_ms), 0.0),
                        COALESCE(SUM(total_tokens), 0),
@@ -356,8 +375,9 @@ class LocalTraceStore:
                        COALESCE(SUM(completion_tokens), 0),
                        COALESCE(SUM(CASE WHEN status != 'OK' THEN 1 ELSE 0 END), 0)
                 FROM traces
-                WHERE demo_session = 0
-                """
+                WHERE demo_session = 0{scope_sql}
+                """,
+                scope_params,
             ) or (0, 0.0, 0, 0, 0, 0)
             total_traces = int(row[0] or 0)
             avg_duration_ms = round(float(row[1] or 0.0), 1)
@@ -368,31 +388,34 @@ class LocalTraceStore:
 
             # Speaker distribution
             speaker_rows = conn.fetchall(
-                """
+                f"""
                 SELECT active_speaker, COUNT(*)
                 FROM traces
-                WHERE active_speaker != '' AND demo_session = 0
+                WHERE active_speaker != '' AND demo_session = 0{scope_sql}
                 GROUP BY active_speaker
                 ORDER BY COUNT(*) DESC
-                """
+                """,
+                scope_params,
             )
             speakers = {str(r[0]): int(r[1]) for r in speaker_rows}
 
             # Provider distribution
             provider_rows = conn.fetchall(
-                """
+                f"""
                 SELECT provider, COUNT(*)
                 FROM traces
-                WHERE provider != '' AND demo_session = 0
+                WHERE provider != '' AND demo_session = 0{scope_sql}
                 GROUP BY provider
                 ORDER BY COUNT(*) DESC
-                """
+                """,
+                scope_params,
             )
             providers = {str(r[0]): int(r[1]) for r in provider_rows}
 
             # Aggregate OutputGuard telemetry across saved traces
             trace_rows = conn.fetchall(
-                "SELECT trace_json FROM traces WHERE demo_session = 0"
+                f"SELECT trace_json FROM traces WHERE demo_session = 0{scope_sql}",
+                scope_params,
             )
             guard_turns = 0
             guard_rescued_turns = 0
@@ -440,15 +463,48 @@ class LocalTraceStore:
                 "db_location": self.db_location,
             }
 
-    def clear_traces(self, session_id: str | None = None) -> int:
-        """Deletes traces from storage."""
+    def _empty_stats(self) -> dict[str, Any]:
+        """Zeroed stats shape for callers that own no sessions yet."""
+        return {
+            "total_traces": 0,
+            "error_count": 0,
+            "success_rate": 100.0,
+            "avg_duration_ms": 0.0,
+            "total_tokens": 0,
+            "total_prompt_tokens": 0,
+            "total_completion_tokens": 0,
+            "guard_turns": 0,
+            "guard_rescued_turns": 0,
+            "guard_rescue_rate": 0.0,
+            "guard_violations": {},
+            "speakers": {},
+            "providers": {},
+            "db_location": self.db_location,
+        }
+
+    def clear_traces(
+        self,
+        session_id: str | None = None,
+        *,
+        session_ids: Sequence[str] | None = None,
+    ) -> int:
+        """Deletes traces for one session, a set of sessions, or everything."""
+        conditions: list[str] = []
+        params: list[Any] = []
+        if session_id:
+            conditions.append("session_id = ?")
+            params.append(session_id)
+        if session_ids is not None:
+            clean_ids = [str(sid) for sid in session_ids if str(sid).strip()]
+            if not clean_ids:
+                return 0
+            placeholders = ", ".join("?" for _ in clean_ids)
+            conditions.append(f"session_id IN ({placeholders})")
+            params.extend(clean_ids)
+
+        where_clause = f" WHERE {' AND '.join(conditions)}" if conditions else ""
         with self._connect() as conn:
-            if session_id:
-                deleted = conn.execute_rowcount(
-                    "DELETE FROM traces WHERE session_id = ?", (session_id,)
-                )
-            else:
-                deleted = conn.execute_rowcount("DELETE FROM traces")
+            deleted = conn.execute_rowcount(f"DELETE FROM traces{where_clause}", params)
             conn.commit()
             return deleted
 

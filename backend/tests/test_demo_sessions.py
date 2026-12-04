@@ -6,11 +6,20 @@ import json
 from pathlib import Path
 
 import pytest
+from designdojo.core.auth import create_guest_token
 from designdojo.loaders.demo_sessions import (
     DEMO_STAGES,
     list_demo_stages,
     load_demo_state,
 )
+
+TEST_AUTH_SECRET = "demo-test-secret"  # noqa: S105 - test-only signing secret
+GUEST_HEADERS = {
+    "Authorization": "Bearer "
+    + create_guest_token(
+        guest_id="demo-guest", secret=TEST_AUTH_SECRET, ttl_seconds=3600
+    )
+}
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 FIXTURES_FILE = REPO_ROOT / "data" / "fixtures" / "states.json"
@@ -159,6 +168,7 @@ def _cloud_app(tmp_path: Path, **overrides):
         _env_file=None,
         deployment_mode="cloud",
         llm_provider="mock",
+        auth_jwt_secret=TEST_AUTH_SECRET,
         jev_mode="off",
         free_tier_sessions_per_hour=1,
         free_tier_turns_per_hour=1,
@@ -190,20 +200,20 @@ async def test_demo_start_skips_sessions_quota_while_normal_start_consumes_it(
         free_tier_rate_limiter.reset()
         demo = await client.post(
             "/interview/start",
-            headers=ip,
+            headers={**ip, **GUEST_HEADERS},
             json={"problem": "url-shortener", "demo_stage": "mid_clarifying"},
         )
         assert demo.status_code == 200
 
         # The demo start did not spend the single sessions slot.
         normal = await client.post(
-            "/interview/start", headers=ip, json={"problem": "url-shortener"}
+            "/interview/start", headers={**ip, **GUEST_HEADERS}, json={"problem": "url-shortener"}
         )
         assert normal.status_code == 200
 
         # The normal start did spend it.
         blocked = await client.post(
-            "/interview/start", headers=ip, json={"problem": "url-shortener"}
+            "/interview/start", headers={**ip, **GUEST_HEADERS}, json={"problem": "url-shortener"}
         )
         assert blocked.status_code == 429
 
@@ -224,7 +234,7 @@ async def test_demo_turn_skips_turns_quota_while_normal_turn_consumes_it(
         free_tier_rate_limiter.reset()
         demo = await client.post(
             "/interview/start",
-            headers=ip,
+            headers={**ip, **GUEST_HEADERS},
             json={"problem": "url-shortener", "demo_stage": "mid_clarifying"},
         )
         demo_sid = demo.json()["session_id"]
@@ -233,7 +243,7 @@ async def test_demo_turn_skips_turns_quota_while_normal_turn_consumes_it(
         for i in range(2):
             turn = await client.post(
                 "/interview/turn",
-                headers=ip,
+                headers={**ip, **GUEST_HEADERS},
                 json={"session_id": demo_sid, "user_message": f"Demo question {i}?"},
             )
             assert turn.status_code == 200
@@ -245,21 +255,21 @@ async def test_demo_turn_skips_turns_quota_while_normal_turn_consumes_it(
         free_tier_rate_limiter.reset()
         normal = await client.post(
             "/interview/start",
-            headers=ip,
+            headers={**ip, **GUEST_HEADERS},
             json={"problem": "url-shortener"},
         )
         normal_sid = normal.json()["session_id"]
 
         first = await client.post(
             "/interview/turn",
-            headers=ip,
+            headers={**ip, **GUEST_HEADERS},
             json={"session_id": normal_sid, "user_message": "Normal question 1?"},
         )
         assert first.status_code == 200
 
         second = await client.post(
             "/interview/turn",
-            headers=ip,
+            headers={**ip, **GUEST_HEADERS},
             json={"session_id": normal_sid, "user_message": "Normal question 2?"},
         )
         assert second.status_code == 429

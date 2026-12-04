@@ -9,6 +9,7 @@ from pathlib import Path
 import httpx
 import pytest
 from designdojo.config import Settings
+from designdojo.core.auth import create_access_token, create_guest_token
 from designdojo.core.credentials import RequestCredentials
 from designdojo.core.dependencies import get_checkpointer, get_config_service, get_settings
 from designdojo.core.rate_limiter import free_tier_rate_limiter
@@ -26,12 +27,26 @@ from designdojo.services.config_service import ConfigService
 from designdojo.services.interview_service import InterviewService
 from fastapi import HTTPException
 
+TEST_AUTH_SECRET = "byok-test-secret"  # noqa: S105 - test-only signing secret
+GUEST_HEADERS = {
+    "Authorization": "Bearer "
+    + create_guest_token(
+        guest_id="byok-guest", secret=TEST_AUTH_SECRET, ttl_seconds=3600
+    )
+}
+
+
+def _user_headers(user_id: str) -> dict[str, str]:
+    token = create_access_token(user_id=user_id, secret=TEST_AUTH_SECRET, ttl_seconds=900)
+    return {"Authorization": f"Bearer {token}"}
+
 
 def _make_cloud_app(tmp_path: Path, **setting_overrides):
     cloud_settings = Settings(
         _env_file=None,
         deployment_mode="cloud",
         llm_provider="mock",
+        auth_jwt_secret=TEST_AUTH_SECRET,
         openai_api_key="sk-server-demo-secret-11112222",
         jev_mode="off",
         jev_base_url="http://10.0.2.99:8010",
@@ -55,7 +70,9 @@ async def test_cloud_mode_disables_config_persistence_and_hides_ollama(tmp_path:
     test_app, _, _ = _make_cloud_app(tmp_path)
 
     async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=test_app), base_url="http://test"
+        transport=httpx.ASGITransport(app=test_app),
+        base_url="http://test",
+        headers=GUEST_HEADERS,
     ) as client:
         cap_res = await client.get("/api/config/capabilities")
         assert cap_res.status_code == 200
@@ -113,14 +130,24 @@ async def test_concurrent_user_byok_headers_are_isolated(
     key_b = "sk-or-v1-bbbb5555666677778888"
 
     async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=test_app), base_url="http://test"
+        transport=httpx.ASGITransport(app=test_app),
+        base_url="http://test",
+        headers=GUEST_HEADERS,
     ) as client:
-        s1 = (await client.post("/interview/start", json={"problem": "url-shortener"})).json()[
-            "session_id"
-        ]
-        s2 = (await client.post("/interview/start", json={"problem": "url-shortener"})).json()[
-            "session_id"
-        ]
+        s1 = (
+            await client.post(
+                "/interview/start",
+                headers=_user_headers("user-a"),
+                json={"problem": "url-shortener"},
+            )
+        ).json()["session_id"]
+        s2 = (
+            await client.post(
+                "/interview/start",
+                headers=_user_headers("user-b"),
+                json={"problem": "url-shortener"},
+            )
+        ).json()["session_id"]
 
         r1, r2 = await asyncio.gather(
             client.post(
@@ -129,6 +156,7 @@ async def test_concurrent_user_byok_headers_are_isolated(
                     "X-LLM-Provider": "openai",
                     "X-LLM-Model": "gpt-4o-mini",
                     "X-LLM-API-Key": key_a,
+                    **_user_headers("user-a"),
                 },
                 json={
                     "session_id": s1,
@@ -142,6 +170,7 @@ async def test_concurrent_user_byok_headers_are_isolated(
                     "X-LLM-Provider": "openrouter",
                     "X-LLM-Model": "google/gemma-3-27b-it",
                     "X-LLM-API-Key": key_b,
+                    **_user_headers("user-b"),
                 },
                 json={
                     "session_id": s2,
@@ -212,7 +241,9 @@ async def test_zero_secret_persistence_in_db_traces_repr_and_errors(
     monkeypatch.setattr(UniversalLLMClient, "generate", fake_generate_ok)
 
     async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=test_app), base_url="http://test"
+        transport=httpx.ASGITransport(app=test_app),
+        base_url="http://test",
+        headers=GUEST_HEADERS,
     ) as client:
         sid = (await client.post("/interview/start", json={"problem": "url-shortener"})).json()[
             "session_id"
@@ -277,7 +308,9 @@ async def test_cloud_ssrf_and_exfiltration_blocked_with_422(tmp_path: Path) -> N
     ]
 
     async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=test_app), base_url="http://test"
+        transport=httpx.ASGITransport(app=test_app),
+        base_url="http://test",
+        headers=GUEST_HEADERS,
     ) as client:
         # 1. Block SSRF on /api/config/jev/health
         for target in ssrf_urls:
@@ -374,7 +407,9 @@ async def test_cloud_free_tier_rate_limiter_and_byok_bypass(
     monkeypatch.setattr(UniversalLLMClient, "generate", fake_generate)
 
     async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=test_app), base_url="http://test"
+        transport=httpx.ASGITransport(app=test_app),
+        base_url="http://test",
+        headers=GUEST_HEADERS,
     ) as client:
         sid = (
             await client.post(
@@ -472,7 +507,9 @@ async def test_cloud_byok_task_model_routing_and_ssrf_guards(
     monkeypatch.setattr(UniversalLLMClient, "generate", fake_generate)
 
     async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=test_app), base_url="http://test"
+        transport=httpx.ASGITransport(app=test_app),
+        base_url="http://test",
+        headers=GUEST_HEADERS,
     ) as client:
         # 1. GET /api/config must strip private task base_urls & keys in cloud mode
         cfg = (await client.get("/api/config")).json()

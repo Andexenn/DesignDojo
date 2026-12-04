@@ -1,18 +1,33 @@
-"""API endpoints for interview sparring lifecycle and session resumption."""
+"""API endpoints for interview sparring lifecycle and session resumption.
+
+Every session-scoped route funnels through :func:`_authorize`, which is the only place
+that decides whether the caller owns the session. Cloud requests must carry a user
+access token or a guest token; a valid share token is accepted for reads only.
+"""
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 
 from designdojo.config import Settings
 from designdojo.core.credentials import RequestCredentials
 from designdojo.core.dependencies import (
+    authorize_session_or_403,
     get_interview_service,
     get_request_credentials,
+    get_session_identity,
     get_settings,
+    require_session_identity,
 )
 from designdojo.core.rate_limiter import extract_client_ip, free_tier_rate_limiter
+from designdojo.core.session_access import (
+    SessionAccess,
+    SessionOwner,
+    guest_owner_for_start,
+    new_share_token,
+    share_expiry,
+)
 from designdojo.models.state import (
     StartInterviewRequest,
     StartInterviewResponse,
@@ -57,6 +72,26 @@ def _enforce_free_tier(
         )
 
 
+def _authorize(
+    service: InterviewService,
+    session_id: str,
+    *,
+    owner: SessionOwner | None,
+    cfg_settings: Settings,
+    write: bool,
+    share_token: str | None = None,
+) -> SessionAccess:
+    """Authorizes one request against the session's owner (uniform 403 on failure)."""
+    return authorize_session_or_403(
+        service.checkpointer,
+        session_id,
+        owner=owner,
+        cfg_settings=cfg_settings,
+        write=write,
+        share_token=share_token,
+    )
+
+
 @router.post("/start", response_model=StartInterviewResponse)
 async def start_interview(
     payload: StartInterviewRequest,
@@ -64,8 +99,13 @@ async def start_interview(
     service: InterviewService = Depends(get_interview_service),
     cfg_settings: Settings = Depends(get_settings),
     credentials: RequestCredentials | None = Depends(get_request_credentials),
+    identity: SessionOwner | None = Depends(get_session_identity),
 ) -> StartInterviewResponse:
-    """Initializes a new interview session and checkpoints the opening state."""
+    """Initializes a new interview session and checkpoints the opening state.
+
+    Cloud guests receive a signed ``guest_token`` that owns the session; signed-in users
+    own it via their access token and local installs stay ownerless.
+    """
     if payload.demo_stage is None:
         _enforce_free_tier(
             cfg_settings,
@@ -74,11 +114,16 @@ async def start_interview(
             bucket="sessions",
             limit_per_hour=cfg_settings.free_tier_sessions_per_hour,
         )
-    return await service.astart_interview(
+    owner, guest_token = guest_owner_for_start(identity, cfg_settings)
+    response = await service.astart_interview(
         payload.problem,
         target_belt=payload.target_belt,
         demo_stage=payload.demo_stage,
+        owner=owner,
     )
+    if guest_token:
+        response = response.model_copy(update={"guest_token": guest_token})
+    return response
 
 
 @router.post("/turn", response_model=TurnResponse)
@@ -88,8 +133,16 @@ async def submit_turn(
     service: InterviewService = Depends(get_interview_service),
     cfg_settings: Settings = Depends(get_settings),
     credentials: RequestCredentials | None = Depends(get_request_credentials),
+    identity: SessionOwner | None = Depends(get_session_identity),
 ) -> TurnResponse:
     """Processes a user turn off the event loop with request-scoped BYOK credentials."""
+    _authorize(
+        service,
+        payload.session_id,
+        owner=identity,
+        cfg_settings=cfg_settings,
+        write=True,
+    )
     if not service.is_demo_session(payload.session_id):
         _enforce_free_tier(
             cfg_settings,
@@ -109,6 +162,7 @@ async def stream_turn(
     service: InterviewService = Depends(get_interview_service),
     cfg_settings: Settings = Depends(get_settings),
     credentials: RequestCredentials | None = Depends(get_request_credentials),
+    identity: SessionOwner | None = Depends(get_session_identity),
 ) -> StreamingResponse:
     """Streams a turn as SSE: agent status, post-guard token deltas, then done."""
     if payload.session_id != session_id:
@@ -116,6 +170,14 @@ async def stream_turn(
             status_code=400,
             detail="session_id in the body must match the path session_id.",
         )
+    # Authorize before opening the stream: a status code cannot be changed mid-SSE.
+    _authorize(
+        service,
+        session_id,
+        owner=identity,
+        cfg_settings=cfg_settings,
+        write=True,
+    )
     is_demo = service.is_demo_session(payload.session_id)
     if not is_demo:
         _enforce_free_tier(
@@ -155,29 +217,96 @@ async def list_interview_sessions(
     limit: int = 50,
     service: InterviewService = Depends(get_interview_service),
     cfg_settings: Settings = Depends(get_settings),
+    identity: SessionOwner | None = Depends(require_session_identity),
 ) -> SessionListResponse:
-    """Lists persisted sessions in local mode; returns empty in multi-user cloud mode."""
-    if cfg_settings.deployment_mode == "cloud":
-        return SessionListResponse(sessions=[])
-    return await service.alist_sessions(limit=limit)
+    """Lists the caller's sessions in cloud mode; all sessions in single-tenant local mode."""
+    owner = identity if cfg_settings.session_ownership_enforced else None
+    return await service.alist_sessions(limit=limit, owner=owner)
 
 
 @router.post("/sessions/lookup", response_model=SessionListResponse)
 async def lookup_interview_sessions(
     payload: SessionLookupRequest,
     service: InterviewService = Depends(get_interview_service),
+    cfg_settings: Settings = Depends(get_settings),
+    identity: SessionOwner | None = Depends(require_session_identity),
 ) -> SessionListResponse:
-    """Fetches live session summaries only for session IDs already owned by the client."""
-    return await service.alist_sessions(session_ids=payload.session_ids)
+    """Fetches summaries only for the caller's session ids; foreign ids are filtered out."""
+    owner = identity if cfg_settings.session_ownership_enforced else None
+    return await service.alist_sessions(session_ids=payload.session_ids, owner=owner)
 
 
 @router.get("/{session_id}", response_model=InterviewSessionResponse)
 async def get_interview_state(
     session_id: str,
+    share_token: str | None = Query(default=None, max_length=512),
     service: InterviewService = Depends(get_interview_service),
+    cfg_settings: Settings = Depends(get_settings),
+    identity: SessionOwner | None = Depends(get_session_identity),
 ) -> InterviewSessionResponse:
-    """Retrieves the latest checkpoint for session resumption."""
+    """Retrieves the latest checkpoint; a valid share token grants read-only access."""
+    _authorize(
+        service,
+        session_id,
+        owner=identity,
+        cfg_settings=cfg_settings,
+        write=False,
+        share_token=share_token,
+    )
     return await service.aget_interview_session(session_id)
+
+
+@router.post("/{session_id}/share")
+async def create_share_link(
+    session_id: str,
+    service: InterviewService = Depends(get_interview_service),
+    cfg_settings: Settings = Depends(get_settings),
+    identity: SessionOwner | None = Depends(get_session_identity),
+) -> dict[str, str]:
+    """Creates or rotates a read-only share link; only the owner may do this."""
+    _authorize(
+        service,
+        session_id,
+        owner=identity,
+        cfg_settings=cfg_settings,
+        write=True,
+    )
+    plaintext, token_hash = new_share_token()
+    expires_at = share_expiry(cfg_settings)
+    updated = service.checkpointer.set_session_share(
+        session_id,
+        token_hash=token_hash,
+        expires_at=expires_at,
+    )
+    if updated == 0:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Interview session '{session_id}' not found.",
+        )
+    return {
+        "session_id": session_id,
+        "share_token": plaintext,
+        "expires_at": expires_at,
+    }
+
+
+@router.delete("/{session_id}/share", status_code=204)
+async def revoke_share_link(
+    session_id: str,
+    service: InterviewService = Depends(get_interview_service),
+    cfg_settings: Settings = Depends(get_settings),
+    identity: SessionOwner | None = Depends(get_session_identity),
+) -> Response:
+    """Revokes the share link; only the owner may do this."""
+    _authorize(
+        service,
+        session_id,
+        owner=identity,
+        cfg_settings=cfg_settings,
+        write=True,
+    )
+    service.checkpointer.clear_session_share(session_id)
+    return Response(status_code=204)
 
 
 @router.post("/{session_id}/compact")
@@ -185,8 +314,17 @@ async def compact_interview_memory(
     session_id: str,
     prune_checkpoints: bool = False,
     service: InterviewService = Depends(get_interview_service),
+    cfg_settings: Settings = Depends(get_settings),
+    identity: SessionOwner | None = Depends(get_session_identity),
 ) -> dict[str, object]:
     """Clears stale refetchable tool outputs and compacts older dialogue into rolling memory."""
+    _authorize(
+        service,
+        session_id,
+        owner=identity,
+        cfg_settings=cfg_settings,
+        write=True,
+    )
     return await service.acompact_session_memory(
         session_id=session_id,
         prune_checkpoints=prune_checkpoints,
@@ -197,6 +335,15 @@ async def compact_interview_memory(
 async def delete_interview_session(
     session_id: str,
     service: InterviewService = Depends(get_interview_service),
+    cfg_settings: Settings = Depends(get_settings),
+    identity: SessionOwner | None = Depends(get_session_identity),
 ) -> dict[str, object]:
     """Permanently purges local checkpoints and observability traces for a session (EC-020)."""
+    _authorize(
+        service,
+        session_id,
+        owner=identity,
+        cfg_settings=cfg_settings,
+        write=True,
+    )
     return await service.adelete_session(session_id)
