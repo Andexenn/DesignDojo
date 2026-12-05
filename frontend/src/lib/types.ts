@@ -68,6 +68,41 @@ export interface RequirementsSnapshot {
   scaleEstimates: string[];
 }
 
+export interface DesignDocItem {
+  text: string;
+  turn: number;
+}
+
+export interface DesignDocApi {
+  method: string;
+  path: string;
+  purpose: string;
+  turn: number;
+}
+
+export interface DesignDocEntity {
+  name: string;
+  fields: string[];
+  relationships: string[];
+  turn: number;
+}
+
+export interface DesignDocTradeoff {
+  topic: string;
+  decision: string;
+  turn: number;
+}
+
+export interface DesignDoc {
+  functional: DesignDocItem[];
+  non_functional: DesignDocItem[];
+  capacity: DesignDocItem[];
+  apis: DesignDocApi[];
+  data_model: DesignDocEntity[];
+  tradeoffs: DesignDocTradeoff[];
+  updated_at_turn: number;
+}
+
 export interface GraphNode {
   id: string;
   label: string;
@@ -145,6 +180,7 @@ export interface InterviewStatePayload {
   stage: StageKey;
   turnCount: number;
   requirements?: RequirementsSnapshot;
+  designDoc?: DesignDoc;
   whiteboard?: string;
   whiteboardGraph?: WhiteboardGraph;
   componentsMentioned?: string[];

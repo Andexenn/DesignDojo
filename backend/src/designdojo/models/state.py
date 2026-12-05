@@ -17,6 +17,43 @@ class RequirementsState(BaseModel):
     scaleEstimates: list[str] = Field(default_factory=list)
 
 
+class DesignDocItem(BaseModel):
+    text: str
+    turn: int = 0
+
+
+class DesignDocApi(BaseModel):
+    method: str
+    path: str
+    purpose: str = ""
+    turn: int = 0
+
+
+class DesignDocEntity(BaseModel):
+    name: str
+    fields: list[str] = Field(default_factory=list)
+    relationships: list[str] = Field(default_factory=list)
+    turn: int = 0
+
+
+class DesignDocTradeoff(BaseModel):
+    topic: str
+    decision: str = ""
+    turn: int = 0
+
+
+class DesignDoc(BaseModel):
+    """Engine-sourced live design document; sections only grow, never regress."""
+
+    functional: list[DesignDocItem] = Field(default_factory=list)
+    non_functional: list[DesignDocItem] = Field(default_factory=list)
+    capacity: list[DesignDocItem] = Field(default_factory=list)
+    apis: list[DesignDocApi] = Field(default_factory=list)
+    data_model: list[DesignDocEntity] = Field(default_factory=list)
+    tradeoffs: list[DesignDocTradeoff] = Field(default_factory=list)
+    updated_at_turn: int = 0
+
+
 class EvidenceItem(BaseModel):
     rubric: str
     quote: str
@@ -103,6 +140,7 @@ class InterviewState(BaseModel):
     stage: Stage = "CLARIFYING"
     turnCount: int = 1
     requirements: RequirementsState = Field(default_factory=RequirementsState)
+    designDoc: DesignDoc = Field(default_factory=DesignDoc)
     whiteboard: str = ""
     whiteboardGraph: WhiteboardGraph = Field(default_factory=WhiteboardGraph)
     componentsMentioned: list[str] = Field(default_factory=list)

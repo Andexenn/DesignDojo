@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
+  BookOpen,
   CheckCircle2,
   FileCode2,
   ListChecks,
@@ -11,12 +12,18 @@ import {
   X,
 } from "lucide-react";
 import { ArchitectureCanvas } from "@/components/ArchitectureCanvas";
+import { DesignDocPanel } from "@/components/DesignDocPanel";
 import {
   type DiagramState,
   parseWhiteboardToDiagram,
   serializeDiagramToWhiteboard,
 } from "@/lib/whiteboard-diagram";
-import type { CoverageTopic, RequirementsSnapshot, WhiteboardGraph } from "@/lib/types";
+import type {
+  CoverageTopic,
+  DesignDoc,
+  RequirementsSnapshot,
+  WhiteboardGraph,
+} from "@/lib/types";
 
 interface WorkspaceDrawerProps {
   isOpen: boolean;
@@ -26,6 +33,7 @@ interface WorkspaceDrawerProps {
   whiteboardGraph: WhiteboardGraph;
   componentsMentioned: string[];
   requirements: RequirementsSnapshot;
+  designDoc: DesignDoc;
   coverage: Record<string, CoverageTopic>;
   activeScenario: string | null;
 }
@@ -38,12 +46,17 @@ export function WorkspaceDrawer({
   whiteboardGraph,
   componentsMentioned,
   requirements,
+  designDoc,
   coverage,
   activeScenario,
 }: WorkspaceDrawerProps) {
-  const [tab, setTab] = useState<"whiteboard" | "notes">("whiteboard");
+  const [tab, setTab] = useState<"doc" | "whiteboard" | "notes">("doc");
   const [editorMode, setEditorMode] = useState<"draw" | "text">("draw");
   const [isExpanded, setIsExpanded] = useState<boolean>(false);
+  const [drawerWidth, setDrawerWidth] = useState<number>(460);
+  const resizeRef = useRef<{ startX: number; startWidth: number } | null>(null);
+  const touchStartRef = useRef<number | null>(null);
+  const TABS: Array<"doc" | "whiteboard" | "notes"> = ["doc", "whiteboard", "notes"];
 
   const [diagram, setDiagram] = useState<DiagramState>(() =>
     parseWhiteboardToDiagram(whiteboard)
@@ -95,14 +108,68 @@ export function WorkspaceDrawer({
 
   return (
     <>
-      <aside className="fixed inset-0 z-30 lg:static lg:inset-auto lg:w-[460px] xl:w-[520px] shrink-0 bg-[#0b0f18] border-l border-white/[0.07] flex flex-col animate-dojo-slide-right">
+      <aside
+        className="fixed inset-0 z-30 lg:static lg:inset-auto lg:w-[var(--drawer-width)] shrink-0 bg-[#0b0f18] border-l border-white/[0.07] flex flex-col animate-dojo-slide-right lg:relative"
+        style={{ "--drawer-width": `${drawerWidth}px` } as React.CSSProperties}
+      >
+        <div
+          role="separator"
+          aria-label="Resize design doc pane"
+          className="hidden lg:block absolute left-0 top-0 z-10 h-full w-1.5 -translate-x-1/2 cursor-col-resize hover:bg-katana/40"
+          onPointerDown={(event) => {
+            resizeRef.current = { startX: event.clientX, startWidth: drawerWidth };
+            event.currentTarget.setPointerCapture(event.pointerId);
+          }}
+          onPointerMove={(event) => {
+            const state = resizeRef.current;
+            if (!state) return;
+            const next = state.startWidth + (state.startX - event.clientX);
+            setDrawerWidth(Math.max(340, Math.min(640, next)));
+          }}
+          onPointerUp={(event) => {
+            resizeRef.current = null;
+            event.currentTarget.releasePointerCapture(event.pointerId);
+          }}
+        />
         {/* Drawer Header */}
         <div className="h-14 px-4 border-b border-white/[0.07] flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-1 p-1 rounded-xl bg-white/[0.03] border border-white/[0.06]">
+          <div
+            className="flex items-center gap-1 p-1 rounded-xl bg-white/[0.03] border border-white/[0.06] overflow-x-auto max-w-[70vw]"
+            onTouchStart={(event) => {
+              touchStartRef.current = event.touches[0]?.clientX ?? null;
+            }}
+            onTouchEnd={(event) => {
+              const start = touchStartRef.current;
+              touchStartRef.current = null;
+              if (start === null) return;
+              const delta =
+                (event.changedTouches[0]?.clientX ?? start) - start;
+              if (Math.abs(delta) < 60) return;
+              const current = TABS.indexOf(tab);
+              const next =
+                delta < 0
+                  ? Math.min(TABS.length - 1, current + 1)
+                  : Math.max(0, current - 1);
+              setTab(TABS[next]);
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => setTab("doc")}
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors shrink-0 ${
+                tab === "doc"
+                  ? "bg-elevated text-slate-100 shadow-sm"
+                  : "text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              <span>Design Doc</span>
+            </button>
+
             <button
               type="button"
               onClick={() => setTab("whiteboard")}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors shrink-0 ${
                 tab === "whiteboard"
                   ? "bg-elevated text-slate-100 shadow-sm"
                   : "text-slate-400 hover:text-slate-200"
@@ -142,8 +209,10 @@ export function WorkspaceDrawer({
           </button>
         </div>
 
-        {/* Whiteboard Tab */}
-        {tab === "whiteboard" ? (
+        {/* Design Doc Tab */}
+        {tab === "doc" ? (
+          <DesignDocPanel designDoc={designDoc} />
+        ) : tab === "whiteboard" ? (
           <div className="flex-1 flex flex-col p-4 gap-3 overflow-hidden">
             {/* Draw <-> Text Mode Switcher */}
             <div className="flex items-center justify-between gap-2 shrink-0">

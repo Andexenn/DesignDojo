@@ -81,6 +81,7 @@ import type {
   ProblemMeta,
   ProviderConfigState,
   ProviderModelsResult,
+  DesignDoc,
   RequirementsSnapshot,
   ScorecardResult,
   SessionSummaryItem,
@@ -130,6 +131,16 @@ const EMPTY_REQUIREMENTS: RequirementsSnapshot = {
 
 const EMPTY_GRAPH: WhiteboardGraph = { nodes: [], edges: [] };
 
+const EMPTY_DESIGN_DOC: DesignDoc = {
+  functional: [],
+  non_functional: [],
+  capacity: [],
+  apis: [],
+  data_model: [],
+  tradeoffs: [],
+  updated_at_turn: 0,
+};
+
 export default function DesignDojoApp() {
   const [view, setView] = useState<"lobby" | "arena">("lobby");
   const [problems, setProblems] = useState<ProblemMeta[]>(FALLBACK_PROBLEMS);
@@ -147,7 +158,9 @@ export default function DesignDojoApp() {
   const [whiteboard, setWhiteboard] = useState<string>("");
   const [whiteboardGraph, setWhiteboardGraph] = useState<WhiteboardGraph>(EMPTY_GRAPH);
   const [componentsMentioned, setComponentsMentioned] = useState<string[]>([]);
-  const [requirements, setRequirements] = useState<RequirementsSnapshot>(EMPTY_REQUIREMENTS);
+  const [requirements, setRequirements] =
+    useState<RequirementsSnapshot>(EMPTY_REQUIREMENTS);
+  const [designDoc, setDesignDoc] = useState<DesignDoc>(EMPTY_DESIGN_DOC);
   const [coverage, setCoverage] = useState<Record<string, CoverageTopic>>({});
   const [activeScenario, setActiveScenario] = useState<string | null>(null);
   const [demoStage, setDemoStage] = useState<string | null>(null);
@@ -274,6 +287,13 @@ export default function DesignDojoApp() {
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages.length, isLoading]);
+
+  // Show the Live Design Doc split pane on desktop by default; mobile keeps it closed.
+  useEffect(() => {
+    if (typeof window !== "undefined" && window.innerWidth >= 1024) {
+      setIsWorkspaceOpen(true);
+    }
+  }, []);
 
   const fetchTraceDetail = useCallback(async (traceId: string) => {
     selectedTraceIdRef.current = traceId;
@@ -623,6 +643,9 @@ export default function DesignDojoApp() {
           scaleEstimates: st.requirements.scaleEstimates || [],
         });
       }
+      if (st.designDoc) {
+        setDesignDoc(st.designDoc);
+      }
 
       if (st.whiteboardGraph) {
         setWhiteboardGraph(st.whiteboardGraph);
@@ -666,6 +689,7 @@ export default function DesignDojoApp() {
     setWhiteboardGraph(EMPTY_GRAPH);
     setComponentsMentioned([]);
     setRequirements(EMPTY_REQUIREMENTS);
+    setDesignDoc(EMPTY_DESIGN_DOC);
     setCoverage({});
     setActiveScenario(null);
     setFinalScorecard(null);
@@ -725,6 +749,7 @@ export default function DesignDojoApp() {
       setActiveSpeaker(st.lastSpeaker || "analyst");
       setDemoStage(st.demo_stage ?? null);
       if (st.target_belt) setSelectedBelt(st.target_belt);
+      setDesignDoc(st.designDoc || EMPTY_DESIGN_DOC);
 
       const initialMetricsRaw = st.route?.turn_metrics;
       if (initialMetricsRaw && typeof initialMetricsRaw === "object") {
@@ -1415,6 +1440,7 @@ export default function DesignDojoApp() {
       setWhiteboardGraph(st.whiteboardGraph || EMPTY_GRAPH);
       setComponentsMentioned(st.componentsMentioned || []);
       setRequirements(st.requirements || EMPTY_REQUIREMENTS);
+      setDesignDoc(st.designDoc || EMPTY_DESIGN_DOC);
       setCoverage(st.coverage || {});
       setActiveScenario(st.activeScenario ?? null);
       setDemoStage(st.demo_stage ?? null);
@@ -2228,6 +2254,7 @@ export default function DesignDojoApp() {
               whiteboardGraph={whiteboardGraph}
               componentsMentioned={componentsMentioned}
               requirements={requirements}
+              designDoc={designDoc}
               coverage={coverage}
               activeScenario={activeScenario}
             />
