@@ -43,7 +43,12 @@ How DesignDojo defines, runs, and calibrates its 3-layer eval suites (`17` froze
 
 ---
 
-## 5. Agent Workflow ([`agents/`](./agents/))
+## 5. Research Notes ([`research/`](./research/))
+- **[Kata Parameter Axes](./research/kata-parameter-axes.md)** — Map of the 14 existing `(brief, parameter tuple)` katas against the parameter axes they flip, duplicate analysis, per-brief belt coverage, and six candidate tuples ranked by cheapness (research for #91 / decision input for #92).
+
+---
+
+## 6. Agent Workflow ([`agents/`](./agents/))
 Operating instructions for coding agents working in this repository:
 - **[Domain Docs](./agents/domain.md)** — How agents should find and consume `GLOSSARY.md` and ADRs.
 - **[Issue Tracker](./agents/issue-tracker.md)** — GitHub issue conventions for `Andexenn/DesignDojo`.
@@ -51,7 +56,7 @@ Operating instructions for coding agents working in this repository:
 
 ---
 
-## 6. Historical Archive ([`archive/`](./archive/))
+## 7. Historical Archive ([`archive/`](./archive/))
 Superseded planning milestones and exported review bundles kept for reference:
 - [`DesignDojo-Build-Plan.md`](./archive/DesignDojo-Build-Plan.md)
 - [`DesignDojo-Requirements-Master-Plan.md`](./archive/DesignDojo-Requirements-Master-Plan.md)
@@ -59,7 +64,7 @@ Superseded planning milestones and exported review bundles kept for reference:
 
 ---
 
-## 7. Auth UI Screenshots ([`assets/screenshots/auth/`](./assets/screenshots/auth/))
+## 8. Auth UI Screenshots ([`assets/screenshots/auth/`](./assets/screenshots/auth/))
 Captured from the #19 flow — guest → Save progress → sign-up → account menu → sign-out — at
 1440×900 desktop and 390×844 mobile.
 
