@@ -6,12 +6,14 @@ import {
   AtSign,
   Clock,
   Flag,
+  ImagePlus,
   MoreHorizontal,
   Send,
+  Sparkles,
   X,
 } from "lucide-react";
 import { AGENTS, MENTIONABLE_AGENTS } from "@/lib/dojo-constants";
-import type { StageKey, TurnAction } from "@/lib/types";
+import type { ImageAttachment, StageKey, TurnAction } from "@/lib/types";
 
 interface ChatComposerProps {
   value: string;
@@ -23,6 +25,61 @@ interface ChatComposerProps {
   onRemoveQueued: (index: number) => void;
   stage: StageKey;
   needsProvisionalConfirm: boolean;
+  attachment?: ImageAttachment | null;
+  onAttachmentChange?: (attachment: ImageAttachment | null) => void;
+  contextTokens?: number;
+  sessionTokensUsed?: number;
+  maxSessionTokens?: number;
+}
+
+interface SlashCommand {
+  id: string;
+  label: string;
+  hint: string;
+  compose?: string;
+  action?: TurnAction;
+}
+
+const SLASH_COMMANDS: SlashCommand[] = [
+  {
+    id: "estimate",
+    label: "/estimate",
+    hint: "Compose a capacity estimate request",
+    compose: "Estimate peak QPS, storage and bandwidth for this design: ",
+  },
+  {
+    id: "diagram",
+    label: "/diagram",
+    hint: "Compose a component and data-flow walkthrough",
+    compose: "Walk through the core components and data flow for this design: ",
+  },
+  {
+    id: "hint",
+    label: "/hint",
+    hint: "Ask for a nudge without the answer",
+    compose: "Give me a hint about what I'm missing, without revealing the architecture: ",
+  },
+  {
+    id: "wrap-up",
+    label: "/wrap-up",
+    hint: "Request the final scorecard",
+    action: "request_wrap_up",
+  },
+];
+
+const ACCEPTED_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
+const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+
+function formatCompactTokens(tokens: number): string {
+  if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1)}M`;
+  if (tokens >= 1_000) return `${(tokens / 1_000).toFixed(1)}k`;
+  return String(tokens);
+}
+
+function extensionFor(mediaType: string): string {
+  if (mediaType === "image/jpeg") return "jpg";
+  if (mediaType === "image/webp") return "webp";
+  return "png";
 }
 
 export function ChatComposer({
@@ -35,10 +92,19 @@ export function ChatComposer({
   onRemoveQueued,
   stage,
   needsProvisionalConfirm,
+  attachment = null,
+  onAttachmentChange,
+  contextTokens,
+  sessionTokensUsed,
+  maxSessionTokens,
 }: ChatComposerProps) {
   const [showMentions, setShowMentions] = useState(false);
   const [showActions, setShowActions] = useState(false);
+  const [showCommands, setShowCommands] = useState(false);
   const [mentionIdx, setMentionIdx] = useState(0);
+  const [commandIdx, setCommandIdx] = useState(0);
+  const [attachError, setAttachError] = useState<string | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   // Auto-grow textarea smoothly
@@ -47,6 +113,17 @@ export function ChatComposer({
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
+  }, [value]);
+
+  // Open command menu when the input ends with a slash token; close it otherwise.
+  useEffect(() => {
+    if (/(?:^|\s)\/[a-z-]*$/i.test(value)) {
+      setShowCommands(true);
+      setShowMentions(false);
+      setCommandIdx(0);
+    } else {
+      setShowCommands(false);
+    }
   }, [value]);
 
   // Open @mention menu automatically when user types "@" at end of input
@@ -70,6 +147,13 @@ export function ChatComposer({
     );
   });
 
+  const commandQuery = (value.match(/(?:^|\s)\/([a-z-]*)$/i)?.[1] || "").toLowerCase();
+  const filteredCommands = SLASH_COMMANDS.filter(
+    (command) =>
+      command.id.startsWith(commandQuery) ||
+      command.label.toLowerCase().includes(commandQuery)
+  );
+
   const insertMention = (mention: string) => {
     const replaced = value.replace(/(^|\s)@[a-z_]*$/i, `$1${mention} `);
     const next = replaced === value ? `${value}${value && !value.endsWith(" ") ? " " : ""}${mention} ` : replaced;
@@ -78,7 +162,42 @@ export function ChatComposer({
     textareaRef.current?.focus();
   };
 
+  const chooseCommand = (command: SlashCommand) => {
+    setShowCommands(false);
+    if (command.action) {
+      if (!disabled && !busy) onSend("", command.action);
+      return;
+    }
+    if (!command.compose) return;
+    const replaced = value.replace(/(^|\s)\/[a-z-]*$/i, `$1${command.compose}`);
+    const next = replaced === value ? `${value}${command.compose}` : replaced;
+    onChange(next);
+    textareaRef.current?.focus();
+  };
+
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (showCommands && filteredCommands.length > 0) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setCommandIdx((i) => (i + 1) % filteredCommands.length);
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setCommandIdx((i) => (i - 1 + filteredCommands.length) % filteredCommands.length);
+        return;
+      }
+      if (e.key === "Enter" || e.key === "Tab") {
+        e.preventDefault();
+        chooseCommand(filteredCommands[commandIdx]);
+        return;
+      }
+      if (e.key === "Escape") {
+        setShowCommands(false);
+        return;
+      }
+    }
+
     if (showMentions && filteredMentions.length > 0) {
       if (e.key === "ArrowDown") {
         e.preventDefault();
@@ -109,6 +228,49 @@ export function ChatComposer({
     }
   };
 
+  const readImageFile = (file: File | null | undefined) => {
+    if (!file || !onAttachmentChange) return;
+    if (!ACCEPTED_IMAGE_TYPES.has(file.type)) {
+      setAttachError("Use a PNG, JPEG or WebP image.");
+      return;
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      setAttachError("Images must be 4 MB or smaller.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== "string") return;
+      onAttachmentChange({
+        name: file.name || `pasted-diagram.${extensionFor(file.type)}`,
+        media_type: file.type,
+        data_url: reader.result,
+      });
+      setAttachError(null);
+    };
+    reader.onerror = () => setAttachError("Could not read that image.");
+    reader.readAsDataURL(file);
+  };
+
+  const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const image = Array.from(e.clipboardData?.files || []).find((file) =>
+      file.type.startsWith("image/")
+    );
+    if (image) {
+      e.preventDefault();
+      readImageFile(image);
+    }
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDragging(false);
+    const image = Array.from(e.dataTransfer?.files || []).find((file) =>
+      file.type.startsWith("image/")
+    );
+    readImageFile(image);
+  };
+
   const placeholderByStage: Record<StageKey, string> = {
     CLARIFYING: "Ask about scale, constraints, or scope...",
     HIGH_LEVEL: "Outline your core services and data flow...",
@@ -119,9 +281,35 @@ export function ChatComposer({
     ? "Queue a follow-up; it sends when this answer finishes..."
     : placeholderByStage[stage];
 
+  const budgetLabel =
+    maxSessionTokens && maxSessionTokens > 0
+      ? `${Math.max(
+          0,
+          Math.round(100 - ((sessionTokensUsed ?? 0) / maxSessionTokens) * 100)
+        )}% budget · ${formatCompactTokens(contextTokens ?? 0)} ctx`
+      : null;
+
   return (
     <div className="px-4 sm:px-6 pb-5 pt-2 shrink-0">
-      <div className="max-w-3xl mx-auto relative">
+      <div
+        className="max-w-3xl mx-auto relative"
+        onDragOver={(event) => {
+          if (Array.from(event.dataTransfer?.types || []).includes("Files")) {
+            event.preventDefault();
+            setIsDragging(true);
+          }
+        }}
+        onDragLeave={() => setIsDragging(false)}
+        onDrop={handleDrop}
+      >
+        {isDragging && (
+          <div className="pointer-events-none absolute inset-0 z-20 rounded-2xl border-2 border-dashed border-katana/60 bg-katana/10 flex items-center justify-center">
+            <span className="text-xs font-medium text-katana">
+              Drop an image to attach it
+            </span>
+          </div>
+        )}
+
         {/* Contextual Provisional Wrap-Up Confirmation Pill (Only shown when Moderator asks) */}
         {needsProvisionalConfirm && !disabled && !busy && (
           <div className="mb-2.5 flex items-center justify-end animate-dojo-fade-up">
@@ -132,6 +320,45 @@ export function ChatComposer({
             >
               Confirm Provisional Wrap-Up
             </button>
+          </div>
+        )}
+
+        {/* Slash command Popover */}
+        {showCommands && filteredCommands.length > 0 && (
+          <div
+            role="listbox"
+            aria-label="Slash commands"
+            className="absolute bottom-full left-0 mb-2 w-80 max-w-full rounded-xl bg-elevated border border-white/[0.1] shadow-2xl p-1.5 z-30 animate-dojo-scale-in"
+          >
+            {filteredCommands.map((command, idx) => (
+              <button
+                key={command.id}
+                type="button"
+                role="option"
+                aria-selected={idx === commandIdx}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  chooseCommand(command);
+                }}
+                className={`w-full px-2.5 py-2 rounded-lg flex items-start gap-2.5 text-left transition-colors ${
+                  idx === commandIdx ? "bg-white/[0.08]" : "hover:bg-white/[0.04]"
+                }`}
+              >
+                <div className="w-6 h-6 rounded-md border border-white/[0.1] bg-white/[0.04] flex items-center justify-center shrink-0">
+                  {command.action ? (
+                    <Flag className="w-3.5 h-3.5 text-amber-400" />
+                  ) : (
+                    <Sparkles className="w-3.5 h-3.5 text-katana" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-medium text-slate-100 font-mono">
+                    {command.label}
+                  </div>
+                  <p className="text-[11px] text-slate-500 truncate">{command.hint}</p>
+                </div>
+              </button>
+            ))}
           </div>
         )}
 
@@ -231,6 +458,43 @@ export function ChatComposer({
           </div>
         )}
 
+        {/* Attached image preview */}
+        {attachment && (
+          <div className="mb-2 flex items-center gap-2.5 rounded-xl border border-white/[0.1] bg-white/[0.03] p-2 animate-dojo-fade-in">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={attachment.data_url}
+              alt={attachment.name}
+              className="h-10 w-10 rounded-lg object-cover border border-white/[0.1] shrink-0"
+            />
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-xs font-medium text-slate-200">
+                {attachment.name}
+              </p>
+              <p className="text-[10px] text-slate-500">
+                {attachment.media_type} · attached for analysis
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onAttachmentChange?.(null)}
+              aria-label={`Remove attached image ${attachment.name}`}
+              className="p-1 rounded-md text-slate-500 hover:text-rose-300 hover:bg-white/[0.06] transition-colors"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {attachError && (
+          <p
+            role="alert"
+            className="mb-2 text-[11px] text-rose-300 bg-kumite/10 border border-kumite/35 rounded-lg px-2.5 py-1.5"
+          >
+            {attachError}
+          </p>
+        )}
+
         {/* Main Input Box */}
         <div className="flex items-end gap-2 bg-tatami/90 border border-white/[0.09] focus-within:border-white/[0.22] focus-within:bg-tatami rounded-2xl px-3 py-2.5 transition-all duration-150 shadow-[0_8px_32px_rgba(0,0,0,0.35)]">
           <button
@@ -238,6 +502,7 @@ export function ChatComposer({
             disabled={disabled || busy}
             onClick={() => {
               setShowActions(false);
+              setShowCommands(false);
               setShowMentions((prev) => !prev);
               textareaRef.current?.focus();
             }}
@@ -247,12 +512,32 @@ export function ChatComposer({
             <AtSign className="w-4 h-4" />
           </button>
 
+          {onAttachmentChange && (
+            <label
+              className="w-8 h-8 rounded-lg hover:bg-white/[0.06] text-slate-500 hover:text-katana flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+              title="Attach a diagram (or paste/drop it)"
+            >
+              <ImagePlus className="w-4 h-4" />
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="sr-only"
+                aria-label="Attach a diagram image"
+                onChange={(event) => {
+                  readImageFile(event.target.files?.[0]);
+                  event.target.value = "";
+                }}
+              />
+            </label>
+          )}
+
           <textarea
             ref={textareaRef}
             rows={1}
             value={value}
             onChange={(e) => onChange(e.target.value)}
             onKeyDown={handleKeyDown}
+            onPaste={handlePaste}
             disabled={disabled}
             placeholder={placeholder}
             aria-label={busy ? "Queue a follow-up question" : "Message"}
@@ -265,6 +550,7 @@ export function ChatComposer({
               disabled={disabled || busy}
               onClick={() => {
                 setShowMentions(false);
+                setShowCommands(false);
                 setShowActions((prev) => !prev);
               }}
               className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-colors disabled:opacity-40 ${
@@ -292,6 +578,25 @@ export function ChatComposer({
           >
             {busy ? <Clock className="w-4 h-4" /> : <Send className="w-4 h-4" />}
           </button>
+        </div>
+
+        {/* Keyboard hints + session context budget */}
+        <div className="mt-1.5 flex items-center justify-between gap-2 px-1 text-[10px] text-slate-500">
+          <span className="truncate">
+            Enter sends · Shift+Enter new line ·{" "}
+            <span className="font-mono text-slate-400">/</span> commands · paste or
+            drop a diagram
+          </span>
+          {budgetLabel && (
+            <span
+              className="font-mono tabular-nums shrink-0"
+              title={`Context ~${(contextTokens ?? 0).toLocaleString()} tokens · ${(
+                sessionTokensUsed ?? 0
+              ).toLocaleString()} / ${(maxSessionTokens ?? 0).toLocaleString()} session tokens used`}
+            >
+              {budgetLabel}
+            </span>
+          )}
         </div>
       </div>
     </div>

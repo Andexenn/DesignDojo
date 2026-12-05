@@ -59,4 +59,76 @@ describe("ChatComposer queueing", () => {
     expect(textarea).not.toBeDisabled();
     expect(screen.getByRole("button", { name: /send message/i })).toBeEnabled();
   });
+
+  it("suggests slash commands and composes a prompt instead of sending the raw command", () => {
+    const onChange = vi.fn();
+    const onSend = vi.fn();
+    renderComposer({ value: "/est", onChange, onSend, busy: false });
+
+    expect(screen.getByRole("listbox", { name: /slash commands/i })).toBeInTheDocument();
+    expect(screen.getByText("/estimate")).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /\/wrap-up/i })).not.toBeInTheDocument();
+
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Message" }), {
+      key: "Enter",
+    });
+
+    expect(onChange).toHaveBeenCalledWith(
+      "Estimate peak QPS, storage and bandwidth for this design: "
+    );
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it("runs the wrap-up action when its command is selected", () => {
+    const onSend = vi.fn();
+    renderComposer({ value: "/wrap", onSend, busy: false });
+
+    fireEvent.mouseDown(screen.getByRole("option", { name: /\/wrap-up/i }));
+
+    expect(onSend).toHaveBeenCalledWith("", "request_wrap_up");
+  });
+
+  it("sends on Enter and inserts a newline on Shift+Enter", () => {
+    const onSend = vi.fn();
+    renderComposer({ value: "Ready to answer", onSend, busy: false });
+    const textarea = screen.getByRole("textbox", { name: "Message" });
+
+    fireEvent.keyDown(textarea, { key: "Enter", shiftKey: true });
+    expect(onSend).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(textarea, { key: "Enter" });
+    expect(onSend).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the remaining session budget and keyboard hints", () => {
+    renderComposer({
+      busy: false,
+      contextTokens: 12300,
+      sessionTokensUsed: 25000,
+      maxSessionTokens: 100000,
+    });
+
+    expect(screen.getByText(/75% budget/)).toBeInTheDocument();
+    expect(screen.getByText(/Enter sends/)).toBeInTheDocument();
+    expect(screen.getByText(/Shift\+Enter/)).toBeInTheDocument();
+  });
+
+  it("previews an attached image and lets the candidate remove it", () => {
+    const onAttachmentChange = vi.fn();
+    renderComposer({
+      busy: false,
+      attachment: {
+        name: "whiteboard.png",
+        media_type: "image/png",
+        data_url: "data:image/png;base64,AAAA",
+      },
+      onAttachmentChange,
+    });
+
+    expect(screen.getByAltText("whiteboard.png")).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: /remove attached image whiteboard.png/i })
+    );
+    expect(onAttachmentChange).toHaveBeenCalledWith(null);
+  });
 });
