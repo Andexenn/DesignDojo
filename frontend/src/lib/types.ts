@@ -116,6 +116,30 @@ export interface ScorecardResult {
   weaknesses: string[];
 }
 
+export interface SharedScorecardDimension {
+  score: number;
+  weight: number;
+  feedback: string;
+}
+
+export interface SharedScorecardEvidence {
+  rubric: string;
+  turn: number;
+  quote: string;
+}
+
+export interface SharedScorecard {
+  kata: string;
+  title: string;
+  belt: string;
+  total_score: number;
+  status: string;
+  dimensions: Record<string, SharedScorecardDimension>;
+  strengths: string[];
+  weaknesses: string[];
+  evidence: SharedScorecardEvidence[];
+}
+
 export interface InterviewStatePayload {
   problem: string;
   stage: StageKey;

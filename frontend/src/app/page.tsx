@@ -1460,6 +1460,39 @@ export default function DesignDojoApp() {
     }
   };
 
+  const createScorecardShare = async (): Promise<string> => {
+    if (!sessionId) throw new Error("No completed session to share.");
+    const headers = await buildSessionAuthHeaders();
+    const res = await fetch(apiUrl(`/interview/${sessionId}/share`), {
+      method: "POST",
+      headers,
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(
+        typeof data.detail === "string"
+          ? data.detail
+          : `Could not create a share link (HTTP ${res.status}).`
+      );
+    }
+    const data = await res.json();
+    const token = String(data.share_token || "");
+    if (!token) throw new Error("The server did not return a share token.");
+    return `${window.location.origin}/share/?token=${encodeURIComponent(token)}`;
+  };
+
+  const revokeScorecardShare = async (): Promise<void> => {
+    if (!sessionId) return;
+    const headers = await buildSessionAuthHeaders();
+    const res = await fetch(apiUrl(`/interview/${sessionId}/share`), {
+      method: "DELETE",
+      headers,
+    });
+    if (!res.ok && res.status !== 404) {
+      throw new Error(`Could not revoke the link (HTTP ${res.status}).`);
+    }
+  };
+
   const deleteConversation = async (targetSessionId: string) => {
     try {
       const headers = await buildSessionAuthHeaders();
@@ -2246,6 +2279,8 @@ export default function DesignDojoApp() {
           setIsScorecardOpen(false);
           setView("lobby");
         }}
+        onCreateShareLink={sessionId ? createScorecardShare : undefined}
+        onRevokeShareLink={sessionId ? revokeScorecardShare : undefined}
       />
 
       {capabilities.auth_enabled && (
