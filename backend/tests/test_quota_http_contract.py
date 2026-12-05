@@ -395,3 +395,73 @@ async def test_byok_bypasses_an_exhausted_free_tier(
     assert byok.status_code == 200, byok.text
     assert "X-RateLimit-Limit" not in byok.headers
     assert "Retry-After" not in byok.headers
+
+@pytest.mark.asyncio
+async def test_usage_endpoint_reports_server_truth_after_a_turn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app, _ = _cloud_app(
+        tmp_path, monkeypatch, free_tier_turns_per_hour=5, free_tier_sessions_per_hour=5
+    )
+    _fake_llm(monkeypatch)
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        sid = await _start(client)
+        before = await client.get("/interview/usage", headers=_guest_headers())
+        assert before.status_code == 200, before.text
+
+        turn = await client.post(
+            "/interview/turn",
+            headers=_guest_headers(),
+            json={
+                "session_id": sid,
+                "user_message": "Usage question?",
+                "client_turn_id": "usage-endpoint-1",
+            },
+        )
+        assert turn.status_code == 200, turn.text
+        after = await client.get("/interview/usage", headers=_guest_headers())
+        assert after.status_code == 200, after.text
+
+    before_body = before.json()
+    after_body = after.json()
+    assert before_body["free_tier"] is True
+    assert before_body["exempt"] is False
+    assert before_body["turns_limit"] == 5
+    assert before_body["turns_used"] == 0
+    assert before_body["turns_remaining"] == 5
+    assert before_body["sessions_used"] == 1
+    assert before_body["reset_at"] > time.time()
+
+    assert after_body["turns_used"] == 1
+    assert after_body["turns_remaining"] == 4
+    assert after_body["reset_at"] == before_body["reset_at"]
+
+
+@pytest.mark.asyncio
+async def test_usage_endpoint_marks_byok_as_exempt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app, _ = _cloud_app(
+        tmp_path, monkeypatch, free_tier_turns_per_hour=1, free_tier_sessions_per_hour=5
+    )
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.get(
+            "/interview/usage",
+            headers={
+                **_guest_headers(),
+                "X-LLM-Provider": "openai",
+                "X-LLM-API-Key": "sk-user-bypass-123456789012",
+            },
+        )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["free_tier"] is True
+    assert body["exempt"] is True
+    assert body["turns_remaining"] == 1

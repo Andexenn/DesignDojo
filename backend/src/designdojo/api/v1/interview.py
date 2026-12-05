@@ -39,6 +39,7 @@ from designdojo.schemas.observability import (
     InterviewSessionResponse,
     SessionListResponse,
     SessionLookupRequest,
+    UsageResponse,
 )
 from designdojo.services.interview_service import InterviewService
 from designdojo.services.turn_stream import stream_turn_events
@@ -294,6 +295,40 @@ async def lookup_interview_sessions(
     """Fetches summaries only for the caller's session ids; foreign ids are filtered out."""
     owner = identity if cfg_settings.session_ownership_enforced else None
     return await service.alist_sessions(session_ids=payload.session_ids, owner=owner)
+
+
+@router.get("/usage", response_model=UsageResponse)
+async def get_usage(
+    request: Request,
+    cfg_settings: Settings = Depends(get_settings),
+    credentials: RequestCredentials | None = Depends(get_request_credentials),
+    identity: SessionOwner | None = Depends(get_session_identity),
+) -> UsageResponse:
+    """Returns server-truth quota for the current subject (user, guest or IP)."""
+    free_tier = cfg_settings.deployment_mode == "cloud"
+    exempt = free_tier and not _uses_free_tier(cfg_settings, credentials)
+    snapshot = free_tier_rate_limiter.snapshot(
+        subject=usage_subject(identity, request)
+    )
+    turns_limit = max(0, int(cfg_settings.free_tier_turns_per_hour))
+    sessions_limit = max(0, int(cfg_settings.free_tier_sessions_per_hour))
+    tokens_limit = max(0, int(cfg_settings.free_tier_tokens_per_hour))
+    return UsageResponse(
+        free_tier=free_tier,
+        exempt=exempt,
+        reset_at=snapshot.reset_at,
+        turns_limit=turns_limit,
+        turns_used=snapshot.turns_used,
+        turns_remaining=max(0, turns_limit - snapshot.turns_used),
+        sessions_limit=sessions_limit,
+        sessions_used=snapshot.sessions_used,
+        sessions_remaining=max(0, sessions_limit - snapshot.sessions_used),
+        tokens_limit=tokens_limit,
+        tokens_used=snapshot.tokens_used,
+        tokens_remaining=(
+            max(0, tokens_limit - snapshot.tokens_used) if tokens_limit > 0 else None
+        ),
+    )
 
 
 @router.get("/{session_id}", response_model=InterviewSessionResponse)

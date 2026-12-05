@@ -21,6 +21,8 @@ import { ConversationSidebar } from "@/components/ConversationSidebar";
 import { DojoLobby } from "@/components/DojoLobby";
 import { MessageText } from "@/components/MessageText";
 import { MessageActions } from "@/components/MessageActions";
+import { QuotaExhaustedCard } from "@/components/QuotaExhaustedCard";
+import { UsageMeter } from "@/components/UsageMeter";
 import { ScorecardModal } from "@/components/ScorecardModal";
 import { TraceDrawer } from "@/components/TraceDrawer";
 import { WaitingAnswerCard } from "@/components/WaitingAnswerCard";
@@ -91,6 +93,7 @@ import type {
   TurnAction,
   TurnMetricsSummary,
   TurnResponsePayload,
+  UsageSnapshot,
   WhiteboardGraph,
 } from "@/lib/types";
 
@@ -166,6 +169,7 @@ export default function DesignDojoApp() {
 
   // Conversations history state
   const [conversations, setConversations] = useState<SessionSummaryItem[]>([]);
+  const [usage, setUsage] = useState<UsageSnapshot | null>(null);
   const [isConversationsRefreshing, setIsConversationsRefreshing] = useState<boolean>(false);
   const [resumingSessionId, setResumingSessionId] = useState<string | null>(null);
 
@@ -211,6 +215,10 @@ export default function DesignDojoApp() {
   const [authNotice, setAuthNotice] = useState<string | null>(null);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const configDataRef = useRef(configData);
+  useEffect(() => {
+    configDataRef.current = configData;
+  }, [configData]);
   const lastTurnPayloadRef = useRef<{
     text: string;
     action: TurnAction;
@@ -369,6 +377,35 @@ export default function DesignDojoApp() {
     },
     [capabilities.mode, capabilities.auth_enabled]
   );
+
+  const fetchUsage = useCallback(async () => {
+    try {
+      const sessionHeaders = await buildSessionAuthHeaders();
+      const res = await fetch(apiUrl("/interview/usage"), {
+        headers: {
+          ...buildRequestAuthHeaders(configDataRef.current, capabilities),
+          ...sessionHeaders,
+        },
+      });
+      if (res.ok) {
+        setUsage(await res.json());
+      }
+    } catch {
+      // Non-fatal: the composer still works if the meter cannot load.
+    }
+  }, [capabilities]);
+
+  useEffect(() => {
+    if (view === "arena" && sessionId) {
+      void fetchUsage();
+    }
+  }, [
+    view,
+    sessionId,
+    configData.credentialMode,
+    configData.hasKey,
+    fetchUsage,
+  ]);
 
   const openAuth = useCallback((mode: AuthMode = "login") => {
     setAuthMode(mode);
@@ -1051,6 +1088,7 @@ export default function DesignDojoApp() {
       rememberSessionId(sessionId);
       void fetchTraces(false);
       void fetchConversations();
+      void fetchUsage();
     } catch (err) {
       if (controller.signal.aborted && activeAbortRef.current !== controller) {
         return;
@@ -1073,6 +1111,7 @@ export default function DesignDojoApp() {
               ? err.message
               : "Could not reach the DesignDojo server."
         );
+        void fetchUsage();
       }
     } finally {
       if (turnTimeout !== undefined) window.clearTimeout(turnTimeout);
@@ -1116,6 +1155,7 @@ export default function DesignDojoApp() {
       saveByokSession(configData);
       setConfigSaved(true);
       setTimeout(() => setConfigSaved(false), 2000);
+      void fetchUsage();
       return;
     }
 
@@ -1457,6 +1497,18 @@ export default function DesignDojoApp() {
   const lastAssistantId = [...messages]
     .reverse()
     .find((m) => m.sender !== "candidate" && m.sender !== "system")?.id;
+
+  const clientByok =
+    capabilities.mode === "cloud" &&
+    configData.credentialMode === "byok" &&
+    (configData.apiKey.trim().length > 0 || configData.hasKey);
+  const usageExempt = Boolean(usage?.exempt || clientByok);
+  const quotaExhausted = Boolean(
+    usage?.free_tier &&
+      !usageExempt &&
+      usage.turns_limit > 0 &&
+      usage.turns_remaining <= 0
+  );
 
   const traceForTurn = (turnNumber?: number) => {
     if (!sessionId || !turnNumber) return undefined;
@@ -2092,20 +2144,45 @@ export default function DesignDojoApp() {
                     </div>
                   </div>
                 </div>
-              ) : (
-                <ChatComposer
-                  value={inputMessage}
-                  onChange={setInputMessage}
-                  onSend={sendTurn}
-                  disabled={!sessionId}
-                  busy={isLoading}
-                  queued={queuedQuestions}
-                  onRemoveQueued={(index) =>
-                    setQueuedQuestions((prev) => prev.filter((_, i) => i !== index))
-                  }
-                  stage={stage}
-                  needsProvisionalConfirm={needsProvisionalConfirm}
+              ) : quotaExhausted && usage ? (
+                <QuotaExhaustedCard
+                  limit={usage.turns_limit}
+                  resetAt={usage.reset_at}
+                  onUseByok={() => setIsConfigOpen(true)}
+                  onUpgrade={() => {
+                    setPkceNotice(
+                      "Upgrade plans are coming soon — BYOK keeps you moving today."
+                    );
+                    setIsConfigOpen(true);
+                  }}
                 />
+              ) : (
+                <>
+                  {usage && usage.free_tier && !usageExempt && (
+                    <div className="px-4 sm:px-6 shrink-0">
+                      <div className="max-w-3xl mx-auto">
+                        <UsageMeter
+                          remaining={usage.turns_remaining}
+                          limit={usage.turns_limit}
+                          resetAt={usage.reset_at}
+                        />
+                      </div>
+                    </div>
+                  )}
+                  <ChatComposer
+                    value={inputMessage}
+                    onChange={setInputMessage}
+                    onSend={sendTurn}
+                    disabled={!sessionId}
+                    busy={isLoading}
+                    queued={queuedQuestions}
+                    onRemoveQueued={(index) =>
+                      setQueuedQuestions((prev) => prev.filter((_, i) => i !== index))
+                    }
+                    stage={stage}
+                    needsProvisionalConfirm={needsProvisionalConfirm}
+                  />
+                </>
               )}
             </main>
 

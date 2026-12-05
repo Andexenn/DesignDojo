@@ -44,5 +44,22 @@ class SessionListResponse(BaseModel):
     sessions: list[SessionSummaryItem] = Field(default_factory=list)
 
 
+class UsageResponse(BaseModel):
+    """Server-truth free-tier usage for the current subject (issue #23)."""
+
+    free_tier: bool
+    exempt: bool
+    reset_at: int
+    turns_limit: int
+    turns_used: int
+    turns_remaining: int
+    sessions_limit: int
+    sessions_used: int
+    sessions_remaining: int
+    tokens_limit: int
+    tokens_used: int
+    tokens_remaining: int | None
+
+
 class SessionLookupRequest(BaseModel):
     session_ids: list[str] = Field(default_factory=list, max_length=50)
