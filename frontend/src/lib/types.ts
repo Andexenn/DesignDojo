@@ -243,6 +243,7 @@ export interface SessionSummaryItem {
   belt?: string | null;
   preview: string;
   message_count: number;
+  pinned?: boolean;
 }
 
 export interface UsageSnapshot {

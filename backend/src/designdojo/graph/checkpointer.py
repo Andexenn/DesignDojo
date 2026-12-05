@@ -67,7 +67,9 @@ class InterviewCheckpointer:
                     owner_user_id TEXT,
                     guest_id TEXT,
                     share_token_hash TEXT,
-                    share_expires_at TEXT
+                    share_expires_at TEXT,
+                    display_title TEXT,
+                    pinned INTEGER NOT NULL DEFAULT 0
                 )
                 """,
                 """
@@ -105,6 +107,8 @@ class InterviewCheckpointer:
                     guest_id CHAR(36) NULL,
                     share_token_hash CHAR(64) NULL,
                     share_expires_at VARCHAR(64) NULL,
+                    display_title VARCHAR(160) NULL,
+                    pinned TINYINT NOT NULL DEFAULT 0,
                     PRIMARY KEY (session_id),
                     INDEX idx_sessions_guest (guest_id),
                     INDEX idx_sessions_owner_updated (owner_user_id, updated_at),
@@ -131,6 +135,7 @@ class InterviewCheckpointer:
                 conn.execute_rowcount(stmt)
             if self.backend == "sqlite":
                 self._ensure_sqlite_ownership_columns(conn)
+                self._ensure_sqlite_session_metadata_columns(conn)
             conn.commit()
 
     @staticmethod
@@ -157,6 +162,23 @@ class InterviewCheckpointer:
             "CREATE UNIQUE INDEX IF NOT EXISTS uq_sessions_share_token "
             "ON interview_active_sessions(share_token_hash)"
         )
+
+    @staticmethod
+    def _ensure_sqlite_session_metadata_columns(conn) -> None:
+        """Adds rename/pin columns to pre-#36 SQLite databases in place."""
+        existing = {
+            str(row[1])
+            for row in conn.fetchall("PRAGMA table_info(interview_active_sessions)")
+        }
+        if "display_title" not in existing:
+            conn.execute_rowcount(
+                "ALTER TABLE interview_active_sessions ADD COLUMN display_title TEXT"
+            )
+        if "pinned" not in existing:
+            conn.execute_rowcount(
+                "ALTER TABLE interview_active_sessions "
+                "ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0"
+            )
 
     def save_state(
         self,
@@ -417,6 +439,42 @@ class InterviewCheckpointer:
             for name, value in zip(_OWNERSHIP_COLUMNS, row, strict=False)
         }
 
+    def update_session_metadata(
+        self,
+        session_id: str,
+        *,
+        display_title: str | None = None,
+        reset_title: bool = False,
+        pinned: bool | None = None,
+    ) -> int:
+        """Updates the user-owned title and/or pin flag for one session (#36).
+
+        Returns the number of rows changed. ``reset_title`` clears the custom title so
+        the list falls back to the kata title.
+        """
+        assignments: list[str] = []
+        params: list[Any] = []
+        if reset_title:
+            assignments.append("display_title = NULL")
+        elif display_title is not None:
+            assignments.append("display_title = ?")
+            params.append(display_title)
+        if pinned is not None:
+            assignments.append("pinned = ?")
+            params.append(1 if pinned else 0)
+        if not assignments:
+            raise ValueError("No session metadata fields to update.")
+        params.append(session_id)
+
+        with self._connect() as conn:
+            updated = conn.execute_rowcount(
+                "UPDATE interview_active_sessions "
+                f"SET {', '.join(assignments)} WHERE session_id = ?",
+                params,
+            )
+            conn.commit()
+        return updated
+
     def list_session_ids_for_owner(
         self,
         owner: SessionOwner,
@@ -574,12 +632,12 @@ class InterviewCheckpointer:
         params.append(eff_limit)
         sql = f"""
             SELECT a.session_id, a.problem, a.current_turn, a.current_stage,
-                   a.updated_at, c.state_json
+                   a.updated_at, a.display_title, a.pinned, c.state_json
             FROM interview_active_sessions AS a
             LEFT JOIN interview_checkpoints AS c
               ON c.session_id = a.session_id AND c.turn_count = a.current_turn
             {where_clause}
-            ORDER BY a.updated_at DESC
+            ORDER BY a.pinned DESC, a.updated_at DESC
             LIMIT ?
         """
 
@@ -587,7 +645,16 @@ class InterviewCheckpointer:
             rows = conn.fetchall(sql, params)
 
         summaries: list[dict[str, Any]] = []
-        for sid, problem, current_turn, current_stage, updated_at, raw_state in rows:
+        for (
+            sid,
+            problem,
+            current_turn,
+            current_stage,
+            updated_at,
+            display_title,
+            pinned,
+            raw_state,
+        ) in rows:
             state_dict: dict[str, Any] = {}
             if raw_state:
                 try:
@@ -618,6 +685,10 @@ class InterviewCheckpointer:
                     "belt": str(belt_raw) if belt_raw else None,
                     "preview": preview,
                     "message_count": msg_count,
+                    "display_title": (
+                        str(display_title) if display_title is not None else None
+                    ),
+                    "pinned": bool(pinned),
                 }
             )
         return summaries

@@ -44,6 +44,20 @@ class SessionSummaryItem(BaseModel):
     belt: str | None = None
     preview: str = ""
     message_count: int = 0
+    pinned: bool = False
+
+
+class UpdateSessionRequest(BaseModel):
+    """Rename and/or pin a session; an explicit null title resets it to the kata title."""
+
+    title: str | None = Field(default=None, max_length=160)
+    pinned: bool | None = None
+
+
+class SessionMetadataResponse(BaseModel):
+    session_id: str
+    title: str
+    pinned: bool = False
 
 
 class SessionListResponse(BaseModel):

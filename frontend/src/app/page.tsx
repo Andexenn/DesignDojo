@@ -1597,6 +1597,51 @@ export default function DesignDojoApp() {
     }
   };
 
+  const updateSessionMetadata = async (
+    targetSessionId: string,
+    update: { title?: string | null; pinned?: boolean }
+  ) => {
+    const headers = await buildSessionAuthHeaders();
+    const res = await fetch(apiUrl(`/interview/${targetSessionId}`), {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+      },
+      body: JSON.stringify(update),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(
+        typeof data.detail === "string"
+          ? data.detail
+          : `Could not update the conversation (HTTP ${res.status}).`
+      );
+    }
+    const data = await res.json();
+    setConversations((prev) =>
+      [...prev]
+        .map((item) =>
+          item.session_id === targetSessionId
+            ? {
+                ...item,
+                title: typeof data.title === "string" ? data.title : item.title,
+                pinned: Boolean(data.pinned),
+              }
+            : item
+        )
+        .sort((a, b) => Number(b.pinned ?? false) - Number(a.pinned ?? false))
+    );
+  };
+
+  const renameConversation = async (targetSessionId: string, title: string | null) => {
+    await updateSessionMetadata(targetSessionId, { title });
+  };
+
+  const toggleConversationPin = async (targetSessionId: string, pinned: boolean) => {
+    await updateSessionMetadata(targetSessionId, { pinned });
+  };
+
   const activeProblemObj = problems.find((p) => p.id === selectedProblem) || problems[0];
   const displayBelt = BELTS[selectedBelt || activeProblemObj?.belt || "white"] || BELTS.white;
   const activeStageIdx = Math.max(
@@ -1665,6 +1710,8 @@ export default function DesignDojoApp() {
       fullHeight={fullHeight}
       onSelectSession={(id) => void resumeConversation(id)}
       onDeleteSession={deleteConversation}
+      onRenameSession={renameConversation}
+      onTogglePin={toggleConversationPin}
       onNewConversation={() => {
         activeAbortRef.current?.abort();
         setIsLoading(false);

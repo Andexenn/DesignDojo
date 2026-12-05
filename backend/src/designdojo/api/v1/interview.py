@@ -42,9 +42,11 @@ from designdojo.schemas.observability import (
     RewindRequest,
     SessionListResponse,
     SessionLookupRequest,
+    SessionMetadataResponse,
     SharedScorecardDimension,
     SharedScorecardEvidence,
     SharedScorecardResponse,
+    UpdateSessionRequest,
     UsageResponse,
 )
 from designdojo.services.interview_service import InterviewService
@@ -412,6 +414,31 @@ async def get_interview_state(
         share_token=share_token,
     )
     return await service.aget_interview_session(session_id)
+
+
+@router.patch("/{session_id}", response_model=SessionMetadataResponse)
+async def update_interview_session(
+    session_id: str,
+    payload: UpdateSessionRequest,
+    service: InterviewService = Depends(get_interview_service),
+    cfg_settings: Settings = Depends(get_settings),
+    identity: SessionOwner | None = Depends(get_session_identity),
+) -> SessionMetadataResponse:
+    """Renames and/or pins one session; only the owner may change it (#36)."""
+    _authorize(
+        service,
+        session_id,
+        owner=identity,
+        cfg_settings=cfg_settings,
+        write=True,
+    )
+    fields = payload.model_fields_set
+    return await service.aupdate_session_metadata(
+        session_id,
+        set_title="title" in fields,
+        title=payload.title,
+        pinned=payload.pinned if "pinned" in fields else None,
+    )
 
 
 @router.post("/{session_id}/rewind", response_model=InterviewSessionResponse)
