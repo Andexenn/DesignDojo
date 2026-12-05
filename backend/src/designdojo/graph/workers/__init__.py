@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from designdojo.graph.workers.coverage_tracker import CoverageTrackerWorker
+from designdojo.graph.workers.design_doc import DesignDocWorker
 from designdojo.graph.workers.evidence_recorder import EvidenceRecorderWorker
 from designdojo.graph.workers.extractor import RequirementsExtractorWorker, extractor_worker
 from designdojo.graph.workers.fact_checker import FactCheckerWorker
@@ -13,11 +14,13 @@ from designdojo.graph.workers.turn_analyzer import TurnAnalyzerWorker, turn_anal
 
 evidence_worker = EvidenceRecorderWorker()
 coverage_worker = CoverageTrackerWorker()
+design_doc_worker = DesignDocWorker()
 graph_worker = GraphBuilderWorker()
 fact_worker = FactCheckerWorker()
 
 __all__ = [
     "CoverageTrackerWorker",
+    "DesignDocWorker",
     "EvidenceRecorderWorker",
     "FactCheckerWorker",
     "GraphBuilderWorker",
@@ -28,6 +31,7 @@ __all__ = [
     "TurnAnalyzerWorker",
     "analyze_turn_offline",
     "coverage_worker",
+    "design_doc_worker",
     "evidence_worker",
     "extractor_worker",
     "fact_worker",

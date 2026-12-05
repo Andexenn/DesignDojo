@@ -18,6 +18,7 @@ from designdojo.graph.output_guard import IMPERATIVE_HANDBACK_RE
 from designdojo.graph.panel_renderer import panel_renderer
 from designdojo.graph.workers import (
     coverage_worker,
+    design_doc_worker,
     evidence_worker,
     extractor_worker,
     fact_worker,
@@ -1039,10 +1040,13 @@ def post_turn_workers_node(gstate: InterviewGraphState) -> InterviewGraphState:
     # 2. Evidence recording (semantic live TurnAnalysis + pure-code verify_quote gate)
     st = evidence_worker.process(st, msg, turn_analysis=gstate.turn_analysis)
 
-    # 3. Memory management: clear stale refetchable tool outputs & rolling summarization
+    # 3. Live Design Doc: merge-only projection of the state above
+    st = design_doc_worker.process(st, msg)
+
+    # 4. Memory management: clear stale refetchable tool outputs & rolling summarization
     st = memory_worker.process(st)
 
-    # 4. Format final response text if transition existed
+    # 5. Format final response text if transition existed
     if (
         gstate.transition_text
         and gstate.active_speaker != "moderator"
