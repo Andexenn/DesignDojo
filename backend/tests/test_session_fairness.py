@@ -26,7 +26,7 @@ def test_brief_belt_ranges_and_unique_rubric_anchors():
     feed_prob = ProblemLoader.load_problem("news-feed")
 
     assert get_brief_belt_range(url_prob) == ("white", "green")
-    assert get_brief_belt_range(notif_prob) == ("yellow", "blue")
+    assert get_brief_belt_range(notif_prob) == ("white", "blue")
     assert get_brief_belt_range(feed_prob) == ("yellow", "black")
 
     # Ensure rubric anchors are domain-specific rather than copy-pasted placeholders
@@ -64,7 +64,10 @@ def test_canonical_architecture_subversion_adds_difficulty_bump():
 
 def test_sampler_filters_briefs_by_belt_range_and_overlaps_cleanly():
     """Belts filter briefs by [floor, ceiling] and compare hard-small vs easy-large sessions."""
-    assert session_sampler.list_eligible_briefs("white") == ["url-shortener"]
+    assert session_sampler.list_eligible_briefs("white") == [
+        "notification-service",
+        "url-shortener",
+    ]
 
     green_eligible = session_sampler.list_eligible_briefs("green")
     assert set(green_eligible) == {
