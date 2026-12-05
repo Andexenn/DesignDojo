@@ -61,5 +61,31 @@ class UsageResponse(BaseModel):
     tokens_remaining: int | None
 
 
+class SharedScorecardDimension(BaseModel):
+    score: int
+    weight: int
+    feedback: str
+
+
+class SharedScorecardEvidence(BaseModel):
+    rubric: str
+    turn: int
+    quote: str
+
+
+class SharedScorecardResponse(BaseModel):
+    """Public, token-scoped scorecard; never includes transcript or trace data."""
+
+    kata: str
+    title: str
+    belt: str
+    total_score: int
+    status: str
+    dimensions: dict[str, SharedScorecardDimension] = Field(default_factory=dict)
+    strengths: list[str] = Field(default_factory=list)
+    weaknesses: list[str] = Field(default_factory=list)
+    evidence: list[SharedScorecardEvidence] = Field(default_factory=list)
+
+
 class SessionLookupRequest(BaseModel):
     session_ids: list[str] = Field(default_factory=list, max_length=50)

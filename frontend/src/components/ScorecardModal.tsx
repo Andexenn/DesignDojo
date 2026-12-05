@@ -1,7 +1,17 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Award, ChevronDown, Printer, Quote, RotateCcw, X } from "lucide-react";
+import {
+  Award,
+  Check,
+  ChevronDown,
+  Copy,
+  Printer,
+  Quote,
+  RotateCcw,
+  Share2,
+  X,
+} from "lucide-react";
 import { BELTS } from "@/lib/dojo-constants";
 import type { ScorecardResult } from "@/lib/types";
 import { MessageText } from "./MessageText";
@@ -12,6 +22,8 @@ interface ScorecardModalProps {
   isOpen: boolean;
   onClose: () => void;
   onReturnLobby: () => void;
+  onCreateShareLink?: () => Promise<string>;
+  onRevokeShareLink?: () => Promise<void>;
 }
 
 function formatDimensionTitle(key: string): string {
@@ -26,9 +38,23 @@ export function ScorecardModal({
   isOpen,
   onClose,
   onReturnLobby,
+  onCreateShareLink,
+  onRevokeShareLink,
 }: ScorecardModalProps) {
   const [expandedDim, setExpandedDim] = useState<string | null>(null);
   const [showReceipts, setShowReceipts] = useState<boolean>(false);
+  const [shareUrl, setShareUrl] = useState<string | null>(null);
+  const [shareBusy, setShareBusy] = useState<boolean>(false);
+  const [shareError, setShareError] = useState<string | null>(null);
+  const [shareCopied, setShareCopied] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setShareUrl(null);
+      setShareError(null);
+      setShareCopied(false);
+    }
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -38,6 +64,45 @@ export function ScorecardModal({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [isOpen, onClose]);
+
+  async function createShareLink() {
+    if (!onCreateShareLink) return;
+    setShareBusy(true);
+    setShareError(null);
+    try {
+      setShareUrl(await onCreateShareLink());
+    } catch (error) {
+      setShareError(error instanceof Error ? error.message : "Could not create a share link.");
+    } finally {
+      setShareBusy(false);
+    }
+  }
+
+  async function copyShareLink() {
+    if (!shareUrl) return;
+    try {
+      if (!navigator.clipboard?.writeText) return;
+      await navigator.clipboard.writeText(shareUrl);
+      setShareCopied(true);
+      window.setTimeout(() => setShareCopied(false), 1600);
+    } catch {
+      // Clipboard permission can be denied; leave the control idle.
+    }
+  }
+
+  async function revokeShareLink() {
+    if (!onRevokeShareLink) return;
+    setShareBusy(true);
+    setShareError(null);
+    try {
+      await onRevokeShareLink();
+      setShareUrl(null);
+    } catch (error) {
+      setShareError(error instanceof Error ? error.message : "Could not revoke the link.");
+    } finally {
+      setShareBusy(false);
+    }
+  }
 
   if (!isOpen || !scorecard) return null;
 
@@ -228,6 +293,71 @@ export function ScorecardModal({
                     </div>
                   ))}
                 </div>
+              )}
+            </div>
+          )}
+          {/* Public scorecard sharing */}
+          {onCreateShareLink && (
+            <div className="border-t border-white/[0.07] pt-4">
+              {!shareUrl ? (
+                <button
+                  type="button"
+                  onClick={createShareLink}
+                  disabled={shareBusy}
+                  className="flex h-9 items-center gap-1.5 rounded-lg border border-katana/30 bg-katana/10 px-3.5 text-xs font-medium text-katana transition-colors hover:bg-katana/15 disabled:opacity-50"
+                  aria-label="Share scorecard"
+                >
+                  <Share2 className="h-3.5 w-3.5" />
+                  <span>{shareBusy ? "Creating link…" : "Share scorecard"}</span>
+                </button>
+              ) : (
+                <div className="space-y-2">
+                  <p className="text-[11px] font-mono uppercase tracking-wider text-slate-500">
+                    Public read-only link
+                  </p>
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <input
+                      readOnly
+                      value={shareUrl}
+                      aria-label="Public share link"
+                      className="h-9 min-w-0 flex-1 rounded-lg border border-white/[0.1] bg-obsidian px-3 font-mono text-[11px] text-slate-300 focus:outline-none"
+                    />
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={copyShareLink}
+                        aria-label="Copy share link"
+                        className="flex h-9 items-center gap-1.5 rounded-lg border border-white/[0.1] bg-white/[0.04] px-3 text-xs text-slate-300 transition-colors hover:bg-white/[0.08]"
+                      >
+                        {shareCopied ? (
+                          <Check className="h-3.5 w-3.5 text-bamboo" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" />
+                        )}
+                        <span>{shareCopied ? "Copied" : "Copy"}</span>
+                      </button>
+                      {onRevokeShareLink && (
+                        <button
+                          type="button"
+                          onClick={revokeShareLink}
+                          disabled={shareBusy}
+                          aria-label="Revoke share link"
+                          className="flex h-9 items-center gap-1.5 rounded-lg border border-kumite/30 bg-kumite/10 px-3 text-xs text-rose-200 transition-colors hover:bg-kumite/20 disabled:opacity-50"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                          Revoke
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-slate-500">
+                    Anyone with this link can view the scorecard. It never exposes your
+                    transcript or account.
+                  </p>
+                </div>
+              )}
+              {shareError && (
+                <p className="mt-2 text-[11px] text-rose-300">{shareError}</p>
               )}
             </div>
           )}

@@ -393,6 +393,27 @@ class InterviewCheckpointer:
             )
         return [str(row[0]) for row in rows]
 
+    def get_session_id_by_share_token(
+        self,
+        token_hash: str,
+        *,
+        now: str | None = None,
+    ) -> str | None:
+        """Returns the session for an unexpired, unrevoked share token hash."""
+        timestamp = now or datetime.now(UTC).isoformat()
+        with self._connect() as conn:
+            row = conn.fetchone(
+                """
+                SELECT session_id FROM interview_active_sessions
+                WHERE share_token_hash = ?
+                  AND share_expires_at IS NOT NULL
+                  AND share_expires_at > ?
+                LIMIT 1
+                """,
+                (token_hash, timestamp),
+            )
+        return str(row[0]) if row else None
+
     def set_session_share(
         self,
         session_id: str,
