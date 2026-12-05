@@ -18,6 +18,7 @@ from designdojo.core.session_access import SessionOwner
 from designdojo.graph.builder import process_turn
 from designdojo.graph.checkpointer import InterviewCheckpointer, SessionConcurrencyError
 from designdojo.loaders.demo_sessions import load_demo_state
+from designdojo.loaders.problem_loader import ProblemLoader
 from designdojo.loaders.session_sampler import session_sampler
 from designdojo.models.state import (
     AgentId,
@@ -302,9 +303,22 @@ class InterviewService:
             owner=owner,
             limit=limit,
         )
+        for row in rows:
+            # `problem_id` is the kata slug; add the human title so a second
+            # device can render the sidebar before the catalog request lands.
+            row["kata"] = row["problem_id"]
+            row["title"] = self._problem_title(row["problem_id"])
         return SessionListResponse(
             sessions=[SessionSummaryItem.model_validate(item) for item in rows]
         )
+
+    @staticmethod
+    def _problem_title(problem_id: str) -> str:
+        try:
+            data = ProblemLoader.load_problem(problem_id)
+            return str(data.get("title") or problem_id)
+        except Exception:
+            return problem_id.replace("-", " ").replace("_", " ").title()
 
     def compact_session_memory(
         self,

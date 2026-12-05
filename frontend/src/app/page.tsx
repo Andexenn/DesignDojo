@@ -139,6 +139,7 @@ export default function DesignDojoApp() {
   const [activeSpeaker, setActiveSpeaker] = useState<AgentId>("analyst");
   const [messages, setMessages] = useState<ChatMessageItem[]>([]);
   const [inputMessage, setInputMessage] = useState<string>("");
+  const [queuedQuestions, setQueuedQuestions] = useState<string[]>([]);
   const [whiteboard, setWhiteboard] = useState<string>("");
   const [whiteboardGraph, setWhiteboardGraph] = useState<WhiteboardGraph>(EMPTY_GRAPH);
   const [componentsMentioned, setComponentsMentioned] = useState<string[]>([]);
@@ -401,6 +402,7 @@ export default function DesignDojoApp() {
     setIsLoading(false);
     setSessionId(null);
     setMessages([]);
+    setQueuedQuestions([]);
     setFinalScorecard(null);
     setView("lobby");
     setAuthNotice("Signed out.");
@@ -628,6 +630,7 @@ export default function DesignDojoApp() {
     setCoverage({});
     setActiveScenario(null);
     setFinalScorecard(null);
+    setQueuedQuestions([]);
     setNeedsProvisionalConfirm(false);
     setLatestMetrics(null);
     setHasUnreadNotes(false);
@@ -745,7 +748,16 @@ export default function DesignDojoApp() {
   ) => {
     const textToSend = (customMessage ?? inputMessage).trim();
     if (action === "chat" && !textToSend) return;
-    if (isLoading || !sessionId) return;
+    if (!sessionId) return;
+    if (isLoading) {
+      // Queue follow-ups instead of dropping them; the effect below drains the
+      // queue one turn at a time so the panel never receives overlapping turns.
+      if (action === "chat") {
+        setQueuedQuestions((prev) => [...prev, textToSend]);
+        if (!customMessage) setInputMessage("");
+      }
+      return;
+    }
 
     const clientTurnId = retryClientTurnId || `web-${Date.now()}`;
     setTurnError(null);
@@ -1067,6 +1079,25 @@ export default function DesignDojoApp() {
     activeAbortRef.current?.abort();
   };
 
+  const sendTurnRef = useRef(sendTurn);
+  useEffect(() => {
+    sendTurnRef.current = sendTurn;
+  }, [sendTurn]);
+
+  // Drain queued follow-ups once the current turn settles, one at a time.
+  useEffect(() => {
+    if (isLoading || !sessionId || finalScorecard || queuedQuestions.length === 0) {
+      return;
+    }
+    const [next, ...rest] = queuedQuestions;
+    setQueuedQuestions(rest);
+    void sendTurnRef.current(next);
+  }, [isLoading, sessionId, finalScorecard, queuedQuestions]);
+
+  useEffect(() => {
+    if (finalScorecard) setQueuedQuestions([]);
+  }, [finalScorecard]);
+
   const saveConfig = async () => {
     setConfigError(null);
     setPkceNotice(null);
@@ -1303,6 +1334,7 @@ export default function DesignDojoApp() {
     activeAbortRef.current?.abort();
     setIsLoading(false);
     setTurnError(null);
+    setQueuedQuestions([]);
     setResumingSessionId(targetSessionId);
 
     try {
@@ -1393,6 +1425,7 @@ export default function DesignDojoApp() {
         setIsLoading(false);
         setSessionId(null);
         setMessages([]);
+        setQueuedQuestions([]);
         setFinalScorecard(null);
         setView("lobby");
       }
@@ -1424,6 +1457,7 @@ export default function DesignDojoApp() {
       onNewConversation={() => {
         activeAbortRef.current?.abort();
         setIsLoading(false);
+        setQueuedQuestions([]);
         if (view === "lobby" || (typeof window !== "undefined" && window.innerWidth < 768)) {
           setIsConversationsOpen(false);
         }
@@ -1990,7 +2024,12 @@ export default function DesignDojoApp() {
                   value={inputMessage}
                   onChange={setInputMessage}
                   onSend={sendTurn}
-                  disabled={isLoading || !sessionId}
+                  disabled={!sessionId}
+                  busy={isLoading}
+                  queued={queuedQuestions}
+                  onRemoveQueued={(index) =>
+                    setQueuedQuestions((prev) => prev.filter((_, i) => i !== index))
+                  }
                   stage={stage}
                   needsProvisionalConfirm={needsProvisionalConfirm}
                 />

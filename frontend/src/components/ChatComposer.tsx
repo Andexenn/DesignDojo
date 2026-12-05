@@ -4,9 +4,11 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   ArrowRightCircle,
   AtSign,
+  Clock,
   Flag,
   MoreHorizontal,
   Send,
+  X,
 } from "lucide-react";
 import { AGENTS, MENTIONABLE_AGENTS } from "@/lib/dojo-constants";
 import type { StageKey, TurnAction } from "@/lib/types";
@@ -16,6 +18,9 @@ interface ChatComposerProps {
   onChange: (val: string) => void;
   onSend: (customMessage?: string, action?: TurnAction) => void;
   disabled: boolean;
+  busy: boolean;
+  queued: string[];
+  onRemoveQueued: (index: number) => void;
   stage: StageKey;
   needsProvisionalConfirm: boolean;
 }
@@ -25,6 +30,9 @@ export function ChatComposer({
   onChange,
   onSend,
   disabled,
+  busy,
+  queued,
+  onRemoveQueued,
   stage,
   needsProvisionalConfirm,
 }: ChatComposerProps) {
@@ -107,12 +115,15 @@ export function ChatComposer({
     DEEP_DIVE: "Defend storage, partitioning, or failure handling...",
     WRAP_UP: "Ask about your scorecard or final feedback...",
   };
+  const placeholder = busy
+    ? "Queue a follow-up; it sends when this answer finishes..."
+    : placeholderByStage[stage];
 
   return (
     <div className="px-4 sm:px-6 pb-5 pt-2 shrink-0">
       <div className="max-w-3xl mx-auto relative">
         {/* Contextual Provisional Wrap-Up Confirmation Pill (Only shown when Moderator asks) */}
-        {needsProvisionalConfirm && !disabled && (
+        {needsProvisionalConfirm && !disabled && !busy && (
           <div className="mb-2.5 flex items-center justify-end animate-dojo-fade-up">
             <button
               type="button"
@@ -166,7 +177,7 @@ export function ChatComposer({
             {stage !== "WRAP_UP" && (
               <button
                 type="button"
-                disabled={disabled}
+                disabled={disabled || busy}
                 onClick={() => {
                   setShowActions(false);
                   onSend("", "advance_stage");
@@ -180,7 +191,7 @@ export function ChatComposer({
             {stage !== "WRAP_UP" && (
               <button
                 type="button"
-                disabled={disabled}
+                disabled={disabled || busy}
                 onClick={() => {
                   setShowActions(false);
                   onSend("", "request_wrap_up");
@@ -194,11 +205,37 @@ export function ChatComposer({
           </div>
         )}
 
+        {/* Queued follow-ups (drained one at a time after the current answer) */}
+        {queued.length > 0 && (
+          <div className="mb-2 flex flex-wrap items-center gap-1.5 animate-dojo-fade-in">
+            <span className="inline-flex items-center gap-1 text-[10px] font-mono uppercase tracking-wider text-slate-500">
+              <Clock className="w-3 h-3" />
+              Queued
+            </span>
+            {queued.map((question, index) => (
+              <span
+                key={`${index}-${question.slice(0, 12)}`}
+                className="inline-flex max-w-full items-center gap-1 rounded-full border border-white/[0.1] bg-white/[0.05] py-1 pl-2.5 pr-1.5 text-[11px] text-slate-300"
+              >
+                <span className="max-w-[220px] truncate">{question}</span>
+                <button
+                  type="button"
+                  aria-label={`Remove queued question: ${question}`}
+                  onClick={() => onRemoveQueued(index)}
+                  className="flex h-4 w-4 items-center justify-center rounded-full text-slate-500 transition-colors hover:bg-white/[0.1] hover:text-slate-200"
+                >
+                  <X className="w-2.5 h-2.5" />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+
         {/* Main Input Box */}
         <div className="flex items-end gap-2 bg-tatami/90 border border-white/[0.09] focus-within:border-white/[0.22] focus-within:bg-tatami rounded-2xl px-3 py-2.5 transition-all duration-150 shadow-[0_8px_32px_rgba(0,0,0,0.35)]">
           <button
             type="button"
-            disabled={disabled}
+            disabled={disabled || busy}
             onClick={() => {
               setShowActions(false);
               setShowMentions((prev) => !prev);
@@ -217,14 +254,15 @@ export function ChatComposer({
             onChange={(e) => onChange(e.target.value)}
             onKeyDown={handleKeyDown}
             disabled={disabled}
-            placeholder={placeholderByStage[stage]}
+            placeholder={placeholder}
+            aria-label={busy ? "Queue a follow-up question" : "Message"}
             className="flex-1 bg-transparent text-sm text-slate-100 placeholder-slate-500 focus:outline-none resize-none py-1.5 leading-relaxed max-h-36"
           />
 
           {stage !== "WRAP_UP" && (
             <button
               type="button"
-              disabled={disabled}
+              disabled={disabled || busy}
               onClick={() => {
                 setShowMentions(false);
                 setShowActions((prev) => !prev);
@@ -244,10 +282,15 @@ export function ChatComposer({
             type="button"
             disabled={disabled || !value.trim()}
             onClick={() => onSend()}
-            className="w-9 h-9 rounded-xl bg-torii hover:bg-orange-500 disabled:bg-white/[0.05] text-white disabled:text-slate-600 flex items-center justify-center shrink-0 transition-all duration-150 active:scale-95"
-            title="Send (Enter)"
+            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-all duration-150 active:scale-95 ${
+              busy
+                ? "bg-katana/20 hover:bg-katana/30 text-katana disabled:bg-white/[0.05] disabled:text-slate-600"
+                : "bg-torii hover:bg-orange-500 text-white disabled:bg-white/[0.05] disabled:text-slate-600"
+            }`}
+            title={busy ? "Queue question (Enter)" : "Send (Enter)"}
+            aria-label={busy ? "Queue question" : "Send message"}
           >
-            <Send className="w-4 h-4" />
+            {busy ? <Clock className="w-4 h-4" /> : <Send className="w-4 h-4" />}
           </button>
         </div>
       </div>
