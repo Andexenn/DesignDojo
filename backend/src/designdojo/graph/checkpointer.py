@@ -281,6 +281,27 @@ class InterviewCheckpointer:
                 "response_text": str(row[2]),
             }
 
+    def update_idempotent_responses_for_turn(
+        self,
+        session_id: str,
+        turn_count: int,
+        *,
+        speaker: str,
+        response_text: str,
+    ) -> int:
+        """Keeps cached responses for a regenerated turn consistent with the new answer."""
+        with self._connect() as conn:
+            updated = conn.execute_rowcount(
+                """
+                UPDATE interview_idempotency
+                SET speaker = ?, response_text = ?
+                WHERE session_id = ? AND turn_count = ?
+                """,
+                (speaker, response_text, session_id, turn_count),
+            )
+            conn.commit()
+        return updated
+
     def save_idempotent_turn(
         self,
         session_id: str,

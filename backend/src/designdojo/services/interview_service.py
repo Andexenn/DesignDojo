@@ -241,6 +241,9 @@ class InterviewService:
                     detail=f"Interview session '{payload.session_id}' not found.",
                 )
 
+            if payload.regenerate_turn is not None:
+                return self._regenerate_turn(payload, current_state)
+
             speaker, response_text, updated_state = process_turn(
                 state=current_state,
                 user_message=payload.user_message,
@@ -273,6 +276,89 @@ class InterviewService:
                 response=response_text,
                 state=updated_state,
             )
+
+    def _regenerate_turn(
+        self,
+        payload: TurnRequest,
+        current_state: InterviewState,
+    ) -> TurnResponse:
+        """Re-runs the latest turn from its pre-turn checkpoint, replacing its result.
+
+        Idempotency: the generic check at the top of :meth:`submit_turn` returns the
+        cached response when the regeneration request is retried with the same
+        ``client_turn_id``. A successful replacement also rewrites cached responses
+        for the original turn so a late retry of the first answer cannot resurrect it.
+        """
+        target = int(payload.regenerate_turn or 0)
+        if target != current_state.turnCount:
+            raise HTTPException(
+                status_code=409,
+                detail="Only the most recent turn can be regenerated.",
+            )
+
+        base_state = self.checkpointer.get_state_at_turn(payload.session_id, target - 1)
+        if base_state is None:
+            raise HTTPException(
+                status_code=409,
+                detail="The checkpoint before this turn is no longer available.",
+            )
+        original_state = self.checkpointer.get_state_at_turn(payload.session_id, target)
+        if original_state is None:
+            raise HTTPException(
+                status_code=409,
+                detail="This turn has no stored checkpoint to regenerate.",
+            )
+
+        user_message = ""
+        candidate_index = len(base_state.messages)
+        if candidate_index < len(original_state.messages):
+            candidate = original_state.messages[candidate_index]
+            if candidate.sender == "candidate":
+                user_message = (candidate.original_content or candidate.content).strip()
+        if not user_message:
+            raise HTTPException(
+                status_code=409,
+                detail="This turn has no candidate message to regenerate.",
+            )
+
+        speaker, response_text, updated_state = process_turn(
+            state=base_state,
+            user_message=user_message,
+            whiteboard=payload.whiteboard,
+            session_id=payload.session_id,
+            action="chat",
+        )
+
+        try:
+            self.checkpointer.save_state(
+                payload.session_id,
+                updated_state,
+                expected_turn=target,
+            )
+        except SessionConcurrencyError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+        self.checkpointer.update_idempotent_responses_for_turn(
+            payload.session_id,
+            target,
+            speaker=speaker,
+            response_text=response_text,
+        )
+        if payload.client_turn_id:
+            self.checkpointer.save_idempotent_turn(
+                session_id=payload.session_id,
+                client_turn_id=payload.client_turn_id,
+                turn_count=updated_state.turnCount,
+                speaker=speaker,
+                response_text=response_text,
+            )
+
+        return TurnResponse(
+            session_id=payload.session_id,
+            speaker=speaker,
+            response=response_text,
+            state=updated_state,
+        )
 
     def get_interview_session(self, session_id: str) -> InterviewSessionResponse:
         """Retrieves session state and history checkpoints for resumption."""

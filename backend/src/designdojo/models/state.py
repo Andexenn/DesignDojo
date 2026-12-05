@@ -158,6 +158,9 @@ class TurnRequest(BaseModel):
     whiteboard: str | None = None
     client_turn_id: str | None = None
     action: TurnAction = "chat"
+    # When set, re-runs this turn from its pre-turn checkpoint and replaces it
+    # instead of appending a new turn. Only the latest turn is eligible.
+    regenerate_turn: int | None = Field(default=None, ge=1)
 
 
 class TurnResponse(BaseModel):
