@@ -8,6 +8,7 @@ import {
   Award,
   Check,
   ImagePlus,
+  Network,
   PanelLeft,
   PanelRight,
   RotateCcw,
@@ -28,7 +29,7 @@ import { UsageMeter } from "@/components/UsageMeter";
 import { ScorecardModal } from "@/components/ScorecardModal";
 import { TraceDrawer } from "@/components/TraceDrawer";
 import { WaitingAnswerCard } from "@/components/WaitingAnswerCard";
-import { WorkspaceDrawer } from "@/components/WorkspaceDrawer";
+import { WorkspaceDrawer, type WorkspaceTab } from "@/components/WorkspaceDrawer";
 import {
   AUTH_CHANGED_EVENT,
   clearAuthSession,
@@ -179,6 +180,7 @@ export default function DesignDojoApp() {
   const [turnError, setTurnError] = useState<string | null>(null);
   const [agentStatusDetail, setAgentStatusDetail] = useState<string>("");
   const [isWorkspaceOpen, setIsWorkspaceOpen] = useState<boolean>(false);
+  const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>("doc");
   const [hasUnreadNotes, setHasUnreadNotes] = useState<boolean>(false);
   const [isScorecardOpen, setIsScorecardOpen] = useState<boolean>(false);
   const [isConfigOpen, setIsConfigOpen] = useState<boolean>(false);
@@ -1915,6 +1917,23 @@ export default function DesignDojoApp() {
               <button
                 type="button"
                 onClick={() => {
+                  setWorkspaceTab("whiteboard");
+                  setIsWorkspaceOpen(true);
+                }}
+                className={`h-8 px-2.5 rounded-lg border text-xs flex items-center gap-1.5 transition-colors ${
+                  isWorkspaceOpen && workspaceTab === "whiteboard"
+                    ? "bg-katana/15 border-katana/40 text-katana"
+                    : "bg-transparent border-white/[0.07] text-slate-400 hover:text-slate-200 hover:bg-white/[0.04]"
+                }`}
+                title="Open the architecture diagram"
+              >
+                <Network className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">Diagram</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
                   setIsTraceOpen(true);
                   void fetchTraces(true);
                 }}
@@ -2394,6 +2413,8 @@ export default function DesignDojoApp() {
             <WorkspaceDrawer
               isOpen={isWorkspaceOpen}
               onClose={() => setIsWorkspaceOpen(false)}
+              tab={workspaceTab}
+              onTabChange={setWorkspaceTab}
               whiteboard={whiteboard}
               onChangeWhiteboard={setWhiteboard}
               whiteboardGraph={whiteboardGraph}

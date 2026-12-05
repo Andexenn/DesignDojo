@@ -25,9 +25,13 @@ import type {
   WhiteboardGraph,
 } from "@/lib/types";
 
+export type WorkspaceTab = "doc" | "whiteboard" | "notes";
+
 interface WorkspaceDrawerProps {
   isOpen: boolean;
   onClose: () => void;
+  tab: WorkspaceTab;
+  onTabChange: (tab: WorkspaceTab) => void;
   whiteboard: string;
   onChangeWhiteboard: (val: string) => void;
   whiteboardGraph: WhiteboardGraph;
@@ -41,6 +45,8 @@ interface WorkspaceDrawerProps {
 export function WorkspaceDrawer({
   isOpen,
   onClose,
+  tab,
+  onTabChange,
   whiteboard,
   onChangeWhiteboard,
   whiteboardGraph,
@@ -50,13 +56,12 @@ export function WorkspaceDrawer({
   coverage,
   activeScenario,
 }: WorkspaceDrawerProps) {
-  const [tab, setTab] = useState<"doc" | "whiteboard" | "notes">("doc");
   const [editorMode, setEditorMode] = useState<"draw" | "text">("draw");
   const [isExpanded, setIsExpanded] = useState<boolean>(false);
   const [drawerWidth, setDrawerWidth] = useState<number>(460);
   const resizeRef = useRef<{ startX: number; startWidth: number } | null>(null);
   const touchStartRef = useRef<number | null>(null);
-  const TABS: Array<"doc" | "whiteboard" | "notes"> = ["doc", "whiteboard", "notes"];
+  const TABS: WorkspaceTab[] = ["doc", "whiteboard", "notes"];
 
   const [diagram, setDiagram] = useState<DiagramState>(() =>
     parseWhiteboardToDiagram(whiteboard)
@@ -150,12 +155,12 @@ export function WorkspaceDrawer({
                 delta < 0
                   ? Math.min(TABS.length - 1, current + 1)
                   : Math.max(0, current - 1);
-              setTab(TABS[next]);
+              onTabChange(TABS[next]);
             }}
           >
             <button
               type="button"
-              onClick={() => setTab("doc")}
+              onClick={() => onTabChange("doc")}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors shrink-0 ${
                 tab === "doc"
                   ? "bg-elevated text-slate-100 shadow-sm"
@@ -168,7 +173,7 @@ export function WorkspaceDrawer({
 
             <button
               type="button"
-              onClick={() => setTab("whiteboard")}
+              onClick={() => onTabChange("whiteboard")}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors shrink-0 ${
                 tab === "whiteboard"
                   ? "bg-elevated text-slate-100 shadow-sm"
@@ -176,12 +181,12 @@ export function WorkspaceDrawer({
               }`}
             >
               <PenTool className="w-3.5 h-3.5" />
-              <span>Whiteboard</span>
+              <span>Architecture</span>
             </button>
 
             <button
               type="button"
-              onClick={() => setTab("notes")}
+              onClick={() => onTabChange("notes")}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors ${
                 tab === "notes"
                   ? "bg-elevated text-slate-100 shadow-sm"

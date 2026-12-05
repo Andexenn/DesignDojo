@@ -116,6 +116,86 @@ export function slugifyNodeId(label: string): string {
   return slug || "node";
 }
 
+/** Cubic path between two nodes plus its midpoint, shared by canvas and export. */
+export function computeEdgeCurve(
+  src: DiagramNode,
+  dst: DiagramNode
+): { path: string; midX: number; midY: number } {
+  const srcCx = src.x + NODE_WIDTH / 2;
+  const srcCy = src.y + NODE_HEIGHT / 2;
+  const dstCx = dst.x + NODE_WIDTH / 2;
+  const dstCy = dst.y + NODE_HEIGHT / 2;
+
+  const dx = dstCx - srcCx;
+  const dy = dstCy - srcCy;
+
+  let sx: number;
+  let sy: number;
+  let tx: number;
+  let ty: number;
+  let c1x: number;
+  let c1y: number;
+  let c2x: number;
+  let c2y: number;
+
+  if (Math.abs(dx) >= Math.abs(dy) * 0.65) {
+    const forward = dx >= 0;
+    sx = forward ? src.x + NODE_WIDTH : src.x;
+    sy = srcCy;
+    tx = forward ? dst.x : dst.x + NODE_WIDTH;
+    ty = dstCy;
+    const bend = Math.max(40, Math.min(130, Math.abs(tx - sx) * 0.45));
+    c1x = forward ? sx + bend : sx - bend;
+    c1y = sy;
+    c2x = forward ? tx - bend : tx + bend;
+    c2y = ty;
+  } else {
+    const downward = dy >= 0;
+    sx = srcCx;
+    sy = downward ? src.y + NODE_HEIGHT : src.y;
+    tx = dstCx;
+    ty = downward ? dst.y : dst.y + NODE_HEIGHT;
+    const bend = Math.max(36, Math.min(110, Math.abs(ty - sy) * 0.45));
+    c1x = sx;
+    c1y = downward ? sy + bend : sy - bend;
+    c2x = tx;
+    c2y = downward ? ty - bend : ty + bend;
+  }
+
+  const midX = 0.125 * sx + 0.375 * c1x + 0.375 * c2x + 0.125 * tx;
+  const midY = 0.125 * sy + 0.375 * c1y + 0.375 * c2y + 0.125 * ty;
+
+  return {
+    path: `M ${sx} ${sy} C ${c1x} ${c1y}, ${c2x} ${c2y}, ${tx} ${ty}`,
+    midX,
+    midY,
+  };
+}
+
+/** True when the active chaos drill is targeting this component. */
+export function isNodeHitByScenario(
+  node: DiagramNode,
+  activeScenario: string | null | undefined
+): boolean {
+  if (!activeScenario) return false;
+  const sc = activeScenario.toLowerCase();
+  const lbl = node.label.toLowerCase();
+  if (sc.includes(lbl) && lbl.length >= 3) return true;
+  if (node.category === "cache" && /(cache|redis|stampede|hot.?key|evict)/.test(sc)) return true;
+  if (
+    node.category === "database" &&
+    /(db|database|primary|replica|shard|partition|failover|sql|dynamo|cassandra)/.test(sc)
+  )
+    return true;
+  if (node.category === "queue" && /(queue|kafka|sqs|broker|lag|backlog|dlq|consumer)/.test(sc))
+    return true;
+  if (node.category === "network" && /(gateway|load.?bal|cdn|ddos|traffic|spike|region)/.test(sc))
+    return true;
+  if (node.category === "external" && /(third.?party|external|fee.?api|timeout|outage)/.test(sc))
+    return true;
+  return false;
+}
+
 export function inferCategory(label: string): DiagramNodeCategory {
   const lower = label.toLowerCase();
   if (/(client|browser|mobile|user|app|gate|plaza|vehicle)/.test(lower)) return "client";
