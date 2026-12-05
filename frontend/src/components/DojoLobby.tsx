@@ -1,13 +1,15 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   Activity,
   ArrowRight,
   ChevronRight,
   MessageSquare,
+  Search,
   Settings,
   SlidersHorizontal,
+  X,
 } from "lucide-react";
 import { DesignDojoLogo } from "@/components/DesignDojoLogo";
 import { AGENTS, BELTS, PANEL_AGENT_IDS } from "@/lib/dojo-constants";
@@ -50,6 +52,21 @@ const RANK_BELT_KEYS: Array<"white" | "yellow" | "green" | "blue" | "black"> = [
   "black",
 ];
 
+function beltRank(belt?: string): number {
+  const idx = RANK_BELT_KEYS.indexOf(
+    (belt || "white").toLowerCase() as (typeof RANK_BELT_KEYS)[number]
+  );
+  return idx < 0 ? 0 : idx;
+}
+
+function problemFloor(problem: ProblemMeta): string {
+  return problem.floor_belt || problem.belt_range?.floor || problem.belt;
+}
+
+function problemCeiling(problem: ProblemMeta): string {
+  return problem.ceiling_belt || problem.belt_range?.ceiling || problem.belt;
+}
+
 export function DojoLobby({
   problems,
   selectedProblem,
@@ -69,8 +86,31 @@ export function DojoLobby({
 }: DojoLobbyProps) {
   const [inspectedAgent, setInspectedAgent] = useState<AgentId | null>(null);
   const [showBeltPicker, setShowBeltPicker] = useState<boolean>(false);
+  const [query, setQuery] = useState<string>("");
+  const [beltFilter, setBeltFilter] = useState<string>("");
 
   const activeProblem = problems.find((p) => p.id === selectedProblem) || problems[0];
+
+  const visibleProblems = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return problems
+      .filter((problem) => {
+        if (needle) {
+          const haystack = `${problem.title} ${problem.prompt} ${problem.id}`.toLowerCase();
+          if (!haystack.includes(needle)) return false;
+        }
+        if (beltFilter) {
+          const target = beltRank(beltFilter);
+          if (beltRank(problemFloor(problem)) > target) return false;
+          if (beltRank(problemCeiling(problem)) < target) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        const byFloor = beltRank(problemFloor(a)) - beltRank(problemFloor(b));
+        return byFloor !== 0 ? byFloor : a.title.localeCompare(b.title);
+      });
+  }, [problems, query, beltFilter]);
 
   return (
     <div className="min-h-screen bg-sumi-vignette bg-tatami-grid flex flex-col">
@@ -139,46 +179,115 @@ export function DojoLobby({
           </p>
         </div>
 
-        {/* 2x2 Explorable Kata Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {problems.map((problem, idx) => {
-            const isSelected = problem.id === selectedProblem;
-            const belt = BELTS[problem.belt] || BELTS.white;
+        {/* Kata Catalogue: search, belt filter, compact scrollable grid */}
+        <div className="animate-dojo-fade-up">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3 mb-3">
+            <div className="relative flex-1 min-w-0">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500" />
+              <input
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Search katas by title, prompt or id"
+                aria-label="Search katas"
+                className="w-full h-9 pl-9 pr-8 rounded-lg bg-white/[0.03] border border-white/[0.08] text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-torii/50"
+              />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => setQuery("")}
+                  aria-label="Clear search"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded text-slate-500 hover:text-slate-200"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
 
-            return (
-              <button
-                key={problem.id}
-                type="button"
-                onClick={() => onSelectProblem(problem.id)}
-                style={{ animationDelay: `${idx * 55}ms` }}
-                className={`group text-left p-4 sm:p-5 rounded-2xl border backdrop-blur-sm transition-all duration-200 ease-dojo animate-dojo-fade-up focus:outline-none focus-visible:ring-2 focus-visible:ring-torii/60 ${
-                  isSelected
-                    ? "bg-elevated/85 border-torii/50 shadow-[0_0_32px_rgba(234,88,12,0.12)] -translate-y-0.5"
-                    : "bg-[#0d111a]/75 border-white/[0.08] hover:border-white/[0.18] hover:bg-tatami/85 hover:-translate-y-0.5"
-                }`}
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <h2
-                    className={`text-[15px] font-semibold tracking-tight transition-colors ${
-                      isSelected ? "text-white" : "text-slate-200 group-hover:text-white"
+            <div className="flex items-center gap-1 overflow-x-auto">
+              {["", ...RANK_BELT_KEYS].map((belt) => {
+                const active = beltFilter === belt;
+                const meta = belt ? BELTS[belt] : null;
+                return (
+                  <button
+                    key={belt || "all"}
+                    type="button"
+                    onClick={() => setBeltFilter(belt)}
+                    aria-pressed={active}
+                    className={`shrink-0 h-8 px-2.5 rounded-lg text-[11px] font-medium border transition-colors flex items-center gap-1.5 ${
+                      active
+                        ? "bg-white/[0.10] border-white/[0.18] text-white"
+                        : "bg-white/[0.02] border-white/[0.06] text-slate-400 hover:text-slate-200 hover:bg-white/[0.05]"
                     }`}
                   >
-                    {problem.title}
-                  </h2>
-                  <span
-                    className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${belt.pill}`}
-                  >
-                    <span className={`w-1.5 h-1.5 rounded-full ${belt.dot}`} />
-                    <span>{belt.label}</span>
-                  </span>
-                </div>
+                    {meta && <span className={`w-1.5 h-1.5 rounded-full ${meta.dot}`} />}
+                    <span>{meta ? meta.label : "All"}</span>
+                  </button>
+                );
+              })}
+            </div>
 
-                <p className="text-xs text-slate-400 mt-2.5 line-clamp-2 leading-relaxed">
-                  {problem.prompt}
-                </p>
-              </button>
-            );
-          })}
+            <span className="shrink-0 text-[11px] font-mono text-slate-500">
+              {`${visibleProblems.length}/${problems.length} katas`}
+            </span>
+          </div>
+
+          {visibleProblems.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-white/[0.10] bg-[#0d111a]/50 p-8 text-center">
+              <p className="text-sm text-slate-300">No kata matches that search.</p>
+              <p className="text-xs text-slate-500 mt-1">
+                Clear the search or the belt filter to see the whole catalogue.
+              </p>
+            </div>
+          ) : (
+            <div className="max-h-[46vh] overflow-y-auto pr-1 -mr-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+                {visibleProblems.map((problem, idx) => {
+                  const isSelected = problem.id === selectedProblem;
+                  const belt = BELTS[problem.belt] || BELTS.white;
+                  const floor = BELTS[problemFloor(problem)] || belt;
+                  const ceiling = BELTS[problemCeiling(problem)] || belt;
+                  const span = floor.label === ceiling.label
+                    ? floor.label
+                    : `${floor.label} → ${ceiling.label}`;
+
+                  return (
+                    <button
+                      key={problem.id}
+                      type="button"
+                      onClick={() => onSelectProblem(problem.id)}
+                      style={{ animationDelay: `${Math.min(idx, 11) * 45}ms` }}
+                      className={`group text-left p-4 rounded-2xl border backdrop-blur-sm transition-all duration-200 ease-dojo animate-dojo-fade-up focus:outline-none focus-visible:ring-2 focus-visible:ring-torii/60 ${
+                        isSelected
+                          ? "bg-elevated/85 border-torii/50 shadow-[0_0_32px_rgba(234,88,12,0.12)] -translate-y-0.5"
+                          : "bg-[#0d111a]/75 border-white/[0.08] hover:border-white/[0.18] hover:bg-tatami/85 hover:-translate-y-0.5"
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <h2
+                          className={`text-[15px] font-semibold tracking-tight transition-colors ${
+                            isSelected ? "text-white" : "text-slate-200 group-hover:text-white"
+                          }`}
+                        >
+                          {problem.title}
+                        </h2>
+                        <span
+                          className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${belt.pill}`}
+                        >
+                          <span className={`w-1.5 h-1.5 rounded-full ${belt.dot}`} />
+                          <span>{span}</span>
+                        </span>
+                      </div>
+
+                      <p className="text-xs text-slate-400 mt-2.5 line-clamp-2 leading-relaxed">
+                        {problem.prompt}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Clean Action Bar + Optional Belt Explorer */}
