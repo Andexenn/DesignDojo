@@ -8,6 +8,8 @@ import {
   Cloud,
   Cpu,
   Database,
+  Download,
+  FileImage,
   Globe,
   HardDrive,
   Layers,
@@ -26,16 +28,22 @@ import {
 import {
   autoLayoutDiagram,
   CATEGORY_STYLES,
+  computeEdgeCurve,
   type DiagramEdge,
   type DiagramNode,
   type DiagramNodeCategory,
   type DiagramState,
+  isNodeHitByScenario,
   NODE_HEIGHT,
   NODE_WIDTH,
   PALETTE_PRESETS,
   type PalettePreset,
   slugifyNodeId,
 } from "@/lib/whiteboard-diagram";
+import {
+  downloadDiagramPng,
+  downloadDiagramSvg,
+} from "@/lib/diagram-export";
 
 interface ArchitectureCanvasProps {
   diagram: DiagramState;
@@ -74,79 +82,6 @@ function CategoryIcon({
   }
 }
 
-function computeEdgeCurve(
-  src: DiagramNode,
-  dst: DiagramNode
-): { path: string; midX: number; midY: number } {
-  const srcCx = src.x + NODE_WIDTH / 2;
-  const srcCy = src.y + NODE_HEIGHT / 2;
-  const dstCx = dst.x + NODE_WIDTH / 2;
-  const dstCy = dst.y + NODE_HEIGHT / 2;
-
-  const dx = dstCx - srcCx;
-  const dy = dstCy - srcCy;
-
-  let sx: number;
-  let sy: number;
-  let tx: number;
-  let ty: number;
-  let c1x: number;
-  let c1y: number;
-  let c2x: number;
-  let c2y: number;
-
-  if (Math.abs(dx) >= Math.abs(dy) * 0.65) {
-    const forward = dx >= 0;
-    sx = forward ? src.x + NODE_WIDTH : src.x;
-    sy = srcCy;
-    tx = forward ? dst.x : dst.x + NODE_WIDTH;
-    ty = dstCy;
-    const bend = Math.max(40, Math.min(130, Math.abs(tx - sx) * 0.45));
-    c1x = forward ? sx + bend : sx - bend;
-    c1y = sy;
-    c2x = forward ? tx - bend : tx + bend;
-    c2y = ty;
-  } else {
-    const downward = dy >= 0;
-    sx = srcCx;
-    sy = downward ? src.y + NODE_HEIGHT : src.y;
-    tx = dstCx;
-    ty = downward ? dst.y : dst.y + NODE_HEIGHT;
-    const bend = Math.max(36, Math.min(110, Math.abs(ty - sy) * 0.45));
-    c1x = sx;
-    c1y = downward ? sy + bend : sy - bend;
-    c2x = tx;
-    c2y = downward ? ty - bend : ty + bend;
-  }
-
-  // Cubic Bezier midpoint at t = 0.5
-  const midX = 0.125 * sx + 0.375 * c1x + 0.375 * c2x + 0.125 * tx;
-  const midY = 0.125 * sy + 0.375 * c1y + 0.375 * c2y + 0.125 * ty;
-
-  return {
-    path: `M ${sx} ${sy} C ${c1x} ${c1y}, ${c2x} ${c2y}, ${tx} ${ty}`,
-    midX,
-    midY,
-  };
-}
-
-function isNodeHitByScenario(node: DiagramNode, activeScenario: string | null | undefined): boolean {
-  if (!activeScenario) return false;
-  const sc = activeScenario.toLowerCase();
-  const lbl = node.label.toLowerCase();
-  if (sc.includes(lbl) && lbl.length >= 3) return true;
-  if (node.category === "cache" && /(cache|redis|stampede|hot.?key|evict)/.test(sc)) return true;
-  if (node.category === "database" && /(db|database|primary|replica|shard|partition|failover|sql|dynamo|cassandra)/.test(sc))
-    return true;
-  if (node.category === "queue" && /(queue|kafka|sqs|broker|lag|backlog|dlq|consumer)/.test(sc))
-    return true;
-  if (node.category === "network" && /(gateway|load.?bal|cdn|ddos|traffic|spike|region)/.test(sc))
-    return true;
-  if (node.category === "external" && /(third.?party|external|fee.?api|timeout|outage)/.test(sc))
-    return true;
-  return false;
-}
-
 export function ArchitectureCanvas({
   diagram,
   onChangeDiagram,
@@ -166,6 +101,11 @@ export function ArchitectureCanvas({
   // Pan & zoom viewport state
   const [zoom, setZoom] = useState<number>(1);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+
+  // Export menu state
+  const [showExport, setShowExport] = useState(false);
+  const [exporting, setExporting] = useState<"svg" | "png" | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
 
   // Active pointer interactions
   const dragNodeRef = useRef<{
@@ -367,6 +307,32 @@ export function ArchitectureCanvas({
     });
   }, [commitChange, diagram]);
 
+  const handleExport = useCallback(
+    async (format: "svg" | "png") => {
+      setExporting(format);
+      setExportError(null);
+      try {
+        if (format === "svg") {
+          downloadDiagramSvg(diagram, "architecture-diagram.svg", {
+            activeScenario,
+          });
+        } else {
+          await downloadDiagramPng(diagram, "architecture-diagram.png", {
+            activeScenario,
+          });
+        }
+        setShowExport(false);
+      } catch (err) {
+        setExportError(
+          err instanceof Error ? err.message : "Could not export the diagram."
+        );
+      } finally {
+        setExporting(null);
+      }
+    },
+    [activeScenario, diagram]
+  );
+
   // Keyboard shortcuts: Delete selected node/edge, Ctrl+Z undo, Escape cancel connect
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -494,7 +460,7 @@ export function ArchitectureCanvas({
       origY: node.y,
       moved: false,
     };
-    canvasRef.current?.setPointerCapture(e.pointerId);
+    canvasRef.current?.setPointerCapture?.(e.pointerId);
   };
 
   const handlePortPointerDown = (e: React.PointerEvent<HTMLButtonElement>, node: DiagramNode) => {
@@ -504,7 +470,7 @@ export function ArchitectureCanvas({
     setDraftArrow({ sourceId: node.id, cursorX: startX, cursorY: startY });
     setSelectedEdgeId(null);
     setSelectedNodeId(node.id);
-    canvasRef.current?.setPointerCapture(e.pointerId);
+    canvasRef.current?.setPointerCapture?.(e.pointerId);
   };
 
   const updateSelectedNode = (patch: Partial<Pick<DiagramNode, "label" | "category" | "note">>) => {
@@ -575,6 +541,54 @@ export function ArchitectureCanvas({
         </div>
 
         <div className="flex items-center gap-1">
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setExportError(null);
+                setShowExport((prev) => !prev);
+              }}
+              disabled={diagram.nodes.length === 0}
+              aria-label="Export diagram"
+              aria-expanded={showExport}
+              className="h-7 px-2 rounded-lg bg-white/[0.03] hover:bg-white/[0.08] disabled:opacity-35 border border-white/[0.07] text-[11px] text-slate-300 flex items-center gap-1 transition-colors"
+              title="Export the architecture diagram"
+            >
+              <Download className="w-3 h-3" />
+              <span className="hidden sm:inline">Export</span>
+            </button>
+            {showExport && (
+              <div
+                role="menu"
+                aria-label="Export diagram format"
+                className="absolute right-0 top-full mt-1.5 w-40 rounded-xl bg-elevated border border-white/[0.1] shadow-2xl p-1.5 z-40 animate-dojo-scale-in"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={exporting !== null}
+                  onClick={() => void handleExport("svg")}
+                  className="w-full px-2.5 py-2 rounded-lg hover:bg-white/[0.06] text-xs text-slate-200 flex items-center gap-2 transition-colors disabled:opacity-50"
+                >
+                  <Download className="w-3.5 h-3.5 text-katana" />
+                  <span>SVG (vector)</span>
+                  {exporting === "svg" && <span className="ml-auto text-[10px] text-slate-500">...</span>}
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={exporting !== null}
+                  onClick={() => void handleExport("png")}
+                  className="w-full px-2.5 py-2 rounded-lg hover:bg-white/[0.06] text-xs text-slate-200 flex items-center gap-2 transition-colors disabled:opacity-50"
+                >
+                  <FileImage className="w-3.5 h-3.5 text-katana" />
+                  <span>PNG (2×)</span>
+                  {exporting === "png" && <span className="ml-auto text-[10px] text-slate-500">...</span>}
+                </button>
+              </div>
+            )}
+          </div>
+
           <button
             type="button"
             onClick={handleTidyLayout}
@@ -659,6 +673,15 @@ export function ArchitectureCanvas({
           )}
         </div>
       </div>
+
+      {exportError && (
+        <p
+          role="alert"
+          className="text-[11px] text-rose-300 bg-kumite/10 border border-kumite/35 rounded-lg px-2.5 py-1.5"
+        >
+          {exportError}
+        </p>
+      )}
 
       {/* Component Palette */}
       <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
