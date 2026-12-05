@@ -25,6 +25,12 @@ class InterviewSessionResponse(BaseModel):
     checkpoints: list[dict[str, Any]] = Field(default_factory=list)
 
 
+class RewindRequest(BaseModel):
+    """Rewind to a candidate turn; turn 1 is the opening prompt and cannot be re-answered."""
+
+    turn_count: int = Field(ge=2)
+
+
 class SessionSummaryItem(BaseModel):
     session_id: str
     problem_id: str

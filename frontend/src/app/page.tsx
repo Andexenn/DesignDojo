@@ -12,6 +12,7 @@ import {
   RotateCcw,
   Settings,
   ShieldAlert,
+  Undo2,
 } from "lucide-react";
 import { AccountMenu } from "@/components/AccountMenu";
 import { AuthModal } from "@/components/AuthModal";
@@ -73,6 +74,7 @@ import type {
   ChatMessageItem,
   CoverageTopic,
   DeploymentCapabilities,
+  InterviewSessionPayload,
   InterviewStatePayload,
   JevHealthResult,
   MessageSender,
@@ -179,6 +181,8 @@ export default function DesignDojoApp() {
   const [isConfigOpen, setIsConfigOpen] = useState<boolean>(false);
   const [isTraceOpen, setIsTraceOpen] = useState<boolean>(false);
   const [isConversationsOpen, setIsConversationsOpen] = useState<boolean>(false);
+  const [rewindTarget, setRewindTarget] = useState<ChatMessageItem | null>(null);
+  const [isRewinding, setIsRewinding] = useState<boolean>(false);
 
   // Conversations history state
   const [conversations, setConversations] = useState<SessionSummaryItem[]>([]);
@@ -1405,6 +1409,55 @@ export default function DesignDojoApp() {
     }
   };
 
+  const applyInterviewSession = (
+    loadedId: string,
+    payload: InterviewSessionPayload
+  ) => {
+    const st: InterviewStatePayload = payload.state || {};
+    setSessionId(loadedId);
+    rememberSessionId(loadedId);
+    setSelectedProblem(st.problem || "url-shortener");
+    setSelectedBelt(st.target_belt || "");
+    setStage(st.stage || "CLARIFYING");
+    setTurnCount(st.turnCount ?? 1);
+    setActiveSpeaker(st.lastSpeaker || "analyst");
+    setWhiteboard(st.whiteboard || "");
+    setWhiteboardGraph(st.whiteboardGraph || EMPTY_GRAPH);
+    setComponentsMentioned(st.componentsMentioned || []);
+    setRequirements(st.requirements || EMPTY_REQUIREMENTS);
+    setDesignDoc(st.designDoc || EMPTY_DESIGN_DOC);
+    setCoverage(st.coverage || {});
+    setActiveScenario(st.activeScenario ?? null);
+    setDemoStage(st.demo_stage ?? null);
+    setFinalScorecard(st.finalScorecard ?? null);
+    setNeedsProvisionalConfirm(st.route?.meta_intent === "skip_to_scorecard");
+    const metricsRaw = st.route?.turn_metrics;
+    setLatestMetrics(
+      metricsRaw && typeof metricsRaw === "object"
+        ? (metricsRaw as TurnMetricsSummary)
+        : null
+    );
+
+    let candidateTurns = 0;
+    const mappedMessages: ChatMessageItem[] = (st.messages || []).map((m, idx) => {
+      const sender = (m.sender ||
+        (m.role === "user" ? "candidate" : "analyst")) as MessageSender;
+      if (sender === "candidate") candidateTurns += 1;
+      const text =
+        sender === "candidate"
+          ? String(m.original_content || m.content || "")
+          : String(m.content || "");
+      return {
+        id: `resumed-${loadedId}-${idx}`,
+        sender,
+        text,
+        timestamp: m.timestamp || "",
+        turnNumber: 1 + candidateTurns,
+      };
+    });
+    setMessages(mappedMessages);
+  };
+
   const resumeConversation = async (targetSessionId: string) => {
     activeAbortRef.current?.abort();
     setIsLoading(false);
@@ -1427,54 +1480,13 @@ export default function DesignDojoApp() {
       }
 
       const data = await res.json();
-      const st: InterviewStatePayload = data.state || {};
       const loadedId = String(data.session_id || targetSessionId);
 
-      setSessionId(loadedId);
-      rememberSessionId(loadedId);
-      setSelectedProblem(st.problem || "url-shortener");
-      setSelectedBelt(st.target_belt || "");
-      setStage(st.stage || "CLARIFYING");
-      setTurnCount(st.turnCount ?? 1);
-      setActiveSpeaker(st.lastSpeaker || "analyst");
-      setWhiteboard(st.whiteboard || "");
-      setWhiteboardGraph(st.whiteboardGraph || EMPTY_GRAPH);
-      setComponentsMentioned(st.componentsMentioned || []);
-      setRequirements(st.requirements || EMPTY_REQUIREMENTS);
-      setDesignDoc(st.designDoc || EMPTY_DESIGN_DOC);
-      setCoverage(st.coverage || {});
-      setActiveScenario(st.activeScenario ?? null);
-      setDemoStage(st.demo_stage ?? null);
-      setFinalScorecard(st.finalScorecard ?? null);
-      setNeedsProvisionalConfirm(st.route?.meta_intent === "skip_to_scorecard");
-      const metricsRaw = st.route?.turn_metrics;
-      setLatestMetrics(
-        metricsRaw && typeof metricsRaw === "object"
-          ? (metricsRaw as TurnMetricsSummary)
-          : null
-      );
+      applyInterviewSession(loadedId, data);
       setHasUnreadNotes(false);
       setIsWorkspaceOpen(false);
       setIsScorecardOpen(false);
 
-      let candidateTurns = 0;
-      const mappedMessages: ChatMessageItem[] = (st.messages || []).map((m, idx) => {
-        const sender = (m.sender ||
-          (m.role === "user" ? "candidate" : "analyst")) as MessageSender;
-        if (sender === "candidate") candidateTurns += 1;
-        const text =
-          sender === "candidate"
-            ? String(m.original_content || m.content || "")
-            : String(m.content || "");
-        return {
-          id: `resumed-${loadedId}-${idx}`,
-          sender,
-          text,
-          timestamp: m.timestamp || "",
-          turnNumber: 1 + candidateTurns,
-        };
-      });
-      setMessages(mappedMessages);
       if (typeof window !== "undefined" && window.innerWidth < 768) {
         setIsConversationsOpen(false);
       }
@@ -1484,6 +1496,45 @@ export default function DesignDojoApp() {
       setTurnError(err instanceof Error ? err.message : "Could not load conversation.");
     } finally {
       setResumingSessionId(null);
+    }
+  };
+
+  const confirmRewind = async () => {
+    if (!sessionId || !rewindTarget?.turnNumber) return;
+    const targetTurn = rewindTarget.turnNumber;
+    setIsRewinding(true);
+    setTurnError(null);
+    try {
+      const headers = await buildSessionAuthHeaders();
+      const res = await fetch(apiUrl(`/interview/${sessionId}/rewind`), {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...headers,
+        },
+        body: JSON.stringify({ turn_count: targetTurn }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(
+          typeof data.detail === "string"
+            ? data.detail
+            : `Could not rewind the conversation (HTTP ${res.status}).`
+        );
+      }
+      const data: InterviewSessionPayload = await res.json();
+      applyInterviewSession(sessionId, data);
+      setRewindTarget(null);
+      setInputMessage("");
+      setQueuedQuestions([]);
+      setHasUnreadNotes(false);
+      void fetchTraces();
+    } catch (err) {
+      setTurnError(
+        err instanceof Error ? err.message : "Could not rewind the conversation."
+      );
+    } finally {
+      setIsRewinding(false);
     }
   };
 
@@ -1939,8 +1990,18 @@ export default function DesignDojoApp() {
                               markdown={m.text}
                               canRegenerate={false}
                               canViewTrace={false}
+                              canRewind={
+                                !isLoading &&
+                                !isRewinding &&
+                                !finalScorecard &&
+                                (m.turnNumber ?? 0) >= 2
+                              }
                               onRegenerate={() => undefined}
                               onViewTrace={() => undefined}
+                              onRewind={() => {
+                                setTurnError(null);
+                                setRewindTarget(m);
+                              }}
                             />
                           </div>
                         </div>
@@ -2264,6 +2325,63 @@ export default function DesignDojoApp() {
       )}
 
       {/* Modals & Drawers */}
+      {rewindTarget?.turnNumber !== undefined && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="rewind-title"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-white/[0.08] bg-[#0b0f18] p-5 shadow-2xl animate-dojo-fade-up">
+            <div className="flex items-start gap-3">
+              <div className="w-9 h-9 rounded-xl bg-torii/15 border border-torii/30 flex items-center justify-center shrink-0">
+                <Undo2 className="w-4 h-4 text-amber-300" />
+              </div>
+              <div className="min-w-0">
+                <h2
+                  id="rewind-title"
+                  className="text-sm font-semibold text-slate-100"
+                >
+                  Rewind to turn {rewindTarget.turnNumber}?
+                </h2>
+                <p className="mt-1.5 text-xs leading-relaxed text-slate-400">
+                  This restores the requirements, whiteboard and design doc from
+                  before your answer, then you can answer that turn differently.
+                  {turnCount > rewindTarget.turnNumber
+                    ? ` Turns ${rewindTarget.turnNumber}–${turnCount} of this branch will be discarded.`
+                    : " Your latest answer will be replaced."}
+                </p>
+              </div>
+            </div>
+
+            {turnError && (
+              <p className="mt-3 rounded-lg border border-kumite/35 bg-kumite/10 px-3 py-2 text-xs text-rose-200">
+                {turnError}
+              </p>
+            )}
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRewindTarget(null)}
+                disabled={isRewinding}
+                className="px-3 py-2 rounded-lg border border-white/[0.08] text-xs font-medium text-slate-300 hover:bg-white/[0.05] disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void confirmRewind()}
+                disabled={isRewinding}
+                className="px-3 py-2 rounded-lg bg-torii/20 border border-torii/45 text-xs font-semibold text-amber-200 hover:bg-torii/30 disabled:opacity-50"
+              >
+                {isRewinding ? "Rewinding…" : "Rewind & re-answer"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <ConfigModal
         isOpen={isConfigOpen}
         onClose={handleCloseConfig}

@@ -323,6 +323,51 @@ class InterviewCheckpointer:
             )
             conn.commit()
 
+    def rewind_to_turn(self, session_id: str, keep_turn: int) -> dict[str, int]:
+        """Discards checkpoints and cached turns after ``keep_turn`` and points the session there.
+
+        Rewind is destructive on purpose: the abandoned branch must not be reachable
+        through a later checkpoint or replayable through turn idempotency keys. The
+        kept checkpoint is not rewritten, so its original ``created_at`` survives.
+        """
+        now = datetime.now(UTC).isoformat()
+        with self._connect() as conn:
+            conn.begin_transaction()
+            row = conn.fetchone(
+                """
+                SELECT stage FROM interview_checkpoints
+                WHERE session_id = ? AND turn_count = ?
+                LIMIT 1
+                """,
+                (session_id, keep_turn),
+            )
+            if row is None:
+                conn.rollback()
+                raise ValueError(f"Checkpoint {keep_turn} is not available.")
+            deleted_checkpoints = conn.execute_rowcount(
+                "DELETE FROM interview_checkpoints "
+                "WHERE session_id = ? AND turn_count > ?",
+                (session_id, keep_turn),
+            )
+            deleted_idempotency = conn.execute_rowcount(
+                "DELETE FROM interview_idempotency "
+                "WHERE session_id = ? AND turn_count > ?",
+                (session_id, keep_turn),
+            )
+            conn.execute_rowcount(
+                """
+                UPDATE interview_active_sessions
+                SET current_turn = ?, current_stage = ?, updated_at = ?
+                WHERE session_id = ?
+                """,
+                (keep_turn, str(row[0]), now, session_id),
+            )
+            conn.commit()
+        return {
+            "deleted_checkpoints": deleted_checkpoints,
+            "deleted_idempotency": deleted_idempotency,
+        }
+
     def get_latest_state(self, session_id: str) -> InterviewState | None:
         with self._connect() as conn:
             row = conn.fetchone(

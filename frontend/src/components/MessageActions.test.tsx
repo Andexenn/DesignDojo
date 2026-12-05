@@ -48,6 +48,14 @@ describe("MessageActions", () => {
     expect(props.onViewTrace).toHaveBeenCalledTimes(1);
   });
 
+  it("invokes rewind when the answer is rewindable", () => {
+    const props = renderActions({ canRewind: true, onRewind: vi.fn() });
+
+    fireEvent.click(screen.getByRole("button", { name: /rewind to this turn/i }));
+
+    expect(props.onRewind).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps every control keyboard reachable and hides optional actions when unavailable", () => {
     renderActions({ canRegenerate: false, canViewTrace: false });
 
@@ -56,5 +64,6 @@ describe("MessageActions", () => {
     expect(copy).toHaveFocus();
     expect(screen.queryByRole("button", { name: /regenerate/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /trace/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /rewind/i })).not.toBeInTheDocument();
   });
 });
