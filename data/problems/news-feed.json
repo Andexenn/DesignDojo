@@ -80,6 +80,37 @@
         }
       },
       {
+        "tuple_id": "feed_pull_merge_green",
+        "calibrated_belt": "green",
+        "num_consistency_collisions": 1,
+        "consistency_collisions": [
+          {
+            "id": "C-1",
+            "req_a": "Home timeline returns in <500ms p99 for every reader",
+            "req_b": "Default pull model merges posts from every followed account at read time",
+            "tension": "read-time merge across hundreds of followees blows the latency budget unless the merge fans out over precomputed per-author indexes and a cached timeline"
+          }
+        ],
+        "num_completeness_categories": 4,
+        "num_assumed_basis_ticks_expected": 1,
+        "architectural_thresholds_crossed": 2,
+        "num_stakeholders": 2,
+        "realtime_and_eventual_both_required": false,
+        "canonical_architecture_survives": true,
+        "breaking_reasons": [],
+        "scale_input": {
+          "posts_per_day": 5000000,
+          "read_write_ratio": 50.0,
+          "record_bytes": 250,
+          "retention_years": 3,
+          "peak_factor": 3.0
+        },
+        "clarification_overrides": {
+          "scale": "Mid-scale social network: ~1M daily active users, ~5M posts/day, read-heavy at roughly 50:1 reads to writes.",
+          "consistency": "Follower feeds may lag a few seconds; authors see their own new posts immediately on refresh."
+        }
+      },
+      {
         "tuple_id": "feed_hybrid_blue",
         "calibrated_belt": "blue",
         "num_consistency_collisions": 2,
@@ -114,6 +145,43 @@
         "clarification_overrides": {
           "scale": "Growing network: ~20M DAU, ~100M posts/day, ~150 avg followers.",
           "consistency": "Own posts must appear immediately (read-your-writes); followers may lag by a few seconds."
+        }
+      },
+      {
+        "tuple_id": "feed_cold_cache_blue",
+        "calibrated_belt": "blue",
+        "num_consistency_collisions": 2,
+        "consistency_collisions": [
+          {
+            "id": "C-1",
+            "req_a": "Feed stays <500ms p99 even when the timeline cache is cold",
+            "req_b": "A deploy or cache failover sends ~100K concurrent readers through the same cold keys",
+            "tension": "simultaneous cache misses stampede the timeline store unless requests coalesce per key and serve stale content while the value revalidates"
+          },
+          {
+            "id": "C-2",
+            "req_a": "Authors see their own new post in their feed immediately",
+            "req_b": "Follower timelines are assembled asynchronously and lag by seconds",
+            "tension": "read-your-writes for authors plus eventual fan-out for followers requires merging the author's own recent posts into the pulled timeline"
+          }
+        ],
+        "num_completeness_categories": 5,
+        "num_assumed_basis_ticks_expected": 2,
+        "architectural_thresholds_crossed": 3,
+        "num_stakeholders": 2,
+        "realtime_and_eventual_both_required": true,
+        "canonical_architecture_survives": true,
+        "breaking_reasons": [],
+        "scale_input": {
+          "posts_per_day": 50000000,
+          "read_write_ratio": 40.0,
+          "record_bytes": 250,
+          "retention_years": 3,
+          "peak_factor": 4.0
+        },
+        "clarification_overrides": {
+          "scale": "Large social network: ~10M daily active users and ~50M posts/day, with 4x peak spikes.",
+          "consistency": "Author read-your-writes must hold; follower timelines may lag seconds behind."
         }
       },
       {

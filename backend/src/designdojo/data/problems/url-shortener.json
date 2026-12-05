@@ -83,6 +83,39 @@
         }
       },
       {
+        "tuple_id": "url_multi_tenant_yellow",
+        "calibrated_belt": "yellow",
+        "num_consistency_collisions": 1,
+        "consistency_collisions": [
+          {
+            "id": "C-1",
+            "req_a": "Custom aliases are unique across every tenant of the platform",
+            "req_b": "Tenant admins must never resolve or enumerate another tenant's aliases",
+            "tension": "a global alias namespace plus tenant-scoped lookups needs a composite (tenant_id, alias) key and an ownership check on every redirect"
+          }
+        ],
+        "num_completeness_categories": 4,
+        "num_assumed_basis_ticks_expected": 1,
+        "architectural_thresholds_crossed": 1,
+        "num_stakeholders": 1,
+        "realtime_and_eventual_both_required": false,
+        "canonical_architecture_survives": true,
+        "breaking_reasons": [],
+        "scale_input": {
+          "writes_per_month": 5000000,
+          "read_write_ratio": 10.0,
+          "record_bytes": 500,
+          "retention_years": 3,
+          "peak_factor": 2.0,
+          "key_alphabet_size": 62,
+          "key_length": 7
+        },
+        "clarification_overrides": {
+          "scale": "About 5M new URLs a month across many tenant organizations, with reads outnumbering writes roughly 10 to 1.",
+          "retention": "Tenant-scoped retention: 3 years by default, with per-tenant TTL overrides."
+        }
+      },
+      {
         "tuple_id": "url_prod_green",
         "calibrated_belt": "green",
         "num_consistency_collisions": 2,
