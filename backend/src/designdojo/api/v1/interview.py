@@ -25,10 +25,12 @@ from designdojo.core.session_access import (
     SessionAccess,
     SessionOwner,
     guest_owner_for_start,
+    hash_share_token,
     new_share_token,
     share_expiry,
 )
 from designdojo.core.usage_store import UsageDecision
+from designdojo.loaders.problem_loader import ProblemLoader
 from designdojo.models.state import (
     StartInterviewRequest,
     StartInterviewResponse,
@@ -39,6 +41,9 @@ from designdojo.schemas.observability import (
     InterviewSessionResponse,
     SessionListResponse,
     SessionLookupRequest,
+    SharedScorecardDimension,
+    SharedScorecardEvidence,
+    SharedScorecardResponse,
     UsageResponse,
 )
 from designdojo.services.interview_service import InterviewService
@@ -328,6 +333,63 @@ async def get_usage(
         tokens_remaining=(
             max(0, tokens_limit - snapshot.tokens_used) if tokens_limit > 0 else None
         ),
+    )
+
+
+@router.get("/shared/{token}", response_model=SharedScorecardResponse)
+async def get_shared_scorecard(
+    token: str,
+    service: InterviewService = Depends(get_interview_service),
+) -> SharedScorecardResponse:
+    """Public read-only scorecard for one unexpired share token."""
+    session_id = service.checkpointer.get_session_id_by_share_token(
+        hash_share_token(token)
+    )
+    if not session_id:
+        raise HTTPException(
+            status_code=404,
+            detail="This share link is invalid or has expired.",
+        )
+
+    state = service.checkpointer.get_latest_state(session_id)
+    if state is None:
+        raise HTTPException(status_code=404, detail="Scorecard not found.")
+    scorecard = state.finalScorecard
+    if scorecard is None:
+        raise HTTPException(
+            status_code=409,
+            detail="This scorecard is not finished yet.",
+        )
+
+    try:
+        title = str(ProblemLoader.load_problem(state.problem).get("title") or state.problem)
+    except Exception:
+        title = state.problem.replace("-", " ").replace("_", " ").title()
+
+    return SharedScorecardResponse(
+        kata=state.problem,
+        title=title,
+        belt=scorecard.belt,
+        total_score=scorecard.total_score,
+        status=scorecard.status,
+        dimensions={
+            key: SharedScorecardDimension(
+                score=dimension.score,
+                weight=dimension.weight,
+                feedback=dimension.feedback,
+            )
+            for key, dimension in scorecard.dimensions.items()
+        },
+        strengths=list(scorecard.strengths),
+        weaknesses=list(scorecard.weaknesses),
+        evidence=[
+            SharedScorecardEvidence(
+                rubric=item.rubric,
+                turn=item.turn,
+                quote=item.quote,
+            )
+            for item in scorecard.evidence
+        ],
     )
 
 
