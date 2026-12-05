@@ -12,7 +12,14 @@ from designdojo.core.sanitizer import sanitize_str
 from designdojo.graph.workers import translator_worker
 from designdojo.graph.workflow import InterviewGraphState, interview_workflow
 from designdojo.loaders.problem_loader import ProblemLoader
-from designdojo.models.state import AgentId, ChatMessage, InterviewState, TurnAction
+from designdojo.models.state import (
+    AgentId,
+    ChatMessage,
+    ImageAttachment,
+    ImageAttachmentRef,
+    InterviewState,
+    TurnAction,
+)
 from designdojo.observability.tracer import trace_turn
 
 
@@ -22,6 +29,7 @@ def process_turn(
     whiteboard: str | None = None,
     session_id: str | None = None,
     action: TurnAction = "chat",
+    attachments: list[ImageAttachment] | None = None,
 ) -> tuple[AgentId, str, InterviewState]:
     """Processes an interview turn using the compiled LangGraph Supervisor workflow.
 
@@ -88,6 +96,10 @@ def process_turn(
             sender="candidate",
             content=effective_message,
             original_content=raw_original_message,
+            attachments=[
+                ImageAttachmentRef(name=item.name, media_type=item.media_type)
+                for item in (attachments or [])
+            ],
         )
     )
     pre_turn_msg_count = len(updated_state.messages)

@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   Award,
   Check,
+  ImagePlus,
   PanelLeft,
   PanelRight,
   RotateCcw,
@@ -74,6 +75,7 @@ import type {
   ChatMessageItem,
   CoverageTopic,
   DeploymentCapabilities,
+  ImageAttachment,
   InterviewSessionPayload,
   InterviewStatePayload,
   JevHealthResult,
@@ -156,6 +158,7 @@ export default function DesignDojoApp() {
   const [activeSpeaker, setActiveSpeaker] = useState<AgentId>("analyst");
   const [messages, setMessages] = useState<ChatMessageItem[]>([]);
   const [inputMessage, setInputMessage] = useState<string>("");
+  const [pendingAttachment, setPendingAttachment] = useState<ImageAttachment | null>(null);
   const [queuedQuestions, setQueuedQuestions] = useState<string[]>([]);
   const [whiteboard, setWhiteboard] = useState<string>("");
   const [whiteboardGraph, setWhiteboardGraph] = useState<WhiteboardGraph>(EMPTY_GRAPH);
@@ -699,6 +702,7 @@ export default function DesignDojoApp() {
     setActiveScenario(null);
     setFinalScorecard(null);
     setQueuedQuestions([]);
+    setPendingAttachment(null);
     setNeedsProvisionalConfirm(false);
     setLatestMetrics(null);
     setHasUnreadNotes(false);
@@ -820,6 +824,8 @@ export default function DesignDojoApp() {
     const textToSend = (customMessage ?? inputMessage).trim();
     if (action === "chat" && !textToSend && regenerateTurn === undefined) return;
     if (!sessionId) return;
+    const attachmentToSend =
+      action === "chat" && regenerateTurn === undefined ? pendingAttachment : null;
     if (isLoading) {
       // Queue follow-ups instead of dropping them; the effect below drains the
       // queue one turn at a time so the panel never receives overlapping turns.
@@ -843,6 +849,9 @@ export default function DesignDojoApp() {
           text: textToSend,
           timestamp: formatTimeNow(),
           turnNumber: turnCount + 1,
+          attachments: attachmentToSend
+            ? [{ name: attachmentToSend.name, media_type: attachmentToSend.media_type }]
+            : undefined,
         },
       ]);
       if (!customMessage) setInputMessage("");
@@ -877,6 +886,7 @@ export default function DesignDojoApp() {
           whiteboard: whiteboard.trim() ? whiteboard : undefined,
           client_turn_id: clientTurnId,
           action,
+          ...(attachmentToSend ? { attachments: [attachmentToSend] } : {}),
           ...(regenerateTurn !== undefined ? { regenerate_turn: regenerateTurn } : {}),
         }),
       });
@@ -1115,6 +1125,11 @@ export default function DesignDojoApp() {
       }
 
       setMessages((prev) => [...prev, ...nextMessages]);
+      if (attachmentToSend) {
+        setPendingAttachment((prev) =>
+          prev === attachmentToSend ? null : prev
+        );
+      }
       rememberSessionId(sessionId);
       void fetchTraces(false);
       void fetchConversations();
@@ -1453,6 +1468,7 @@ export default function DesignDojoApp() {
         text,
         timestamp: m.timestamp || "",
         turnNumber: 1 + candidateTurns,
+        attachments: m.attachments?.length ? m.attachments : undefined,
       };
     });
     setMessages(mappedMessages);
@@ -1462,6 +1478,7 @@ export default function DesignDojoApp() {
     activeAbortRef.current?.abort();
     setIsLoading(false);
     setTurnError(null);
+    setPendingAttachment(null);
     setQueuedQuestions([]);
     setResumingSessionId(targetSessionId);
 
@@ -1526,6 +1543,7 @@ export default function DesignDojoApp() {
       applyInterviewSession(sessionId, data);
       setRewindTarget(null);
       setInputMessage("");
+      setPendingAttachment(null);
       setQueuedQuestions([]);
       setHasUnreadNotes(false);
       void fetchTraces();
@@ -2030,6 +2048,19 @@ export default function DesignDojoApp() {
                           className="group flex flex-col items-end gap-1 min-w-0 animate-dojo-fade-up"
                         >
                           <div className="max-w-[82%] sm:max-w-[72%] min-w-0 px-4 py-3 rounded-2xl rounded-br-md bg-elevated/90 border border-white/[0.09] text-sm text-slate-100 leading-relaxed break-words [overflow-wrap:anywhere] overflow-hidden">
+                            {m.attachments?.length ? (
+                              <div className="mb-2 flex flex-wrap gap-1.5">
+                                {m.attachments.map((file) => (
+                                  <span
+                                    key={`${file.name}-${file.media_type}`}
+                                    className="inline-flex items-center gap-1 rounded-md border border-white/[0.1] bg-white/[0.05] px-2 py-1 text-[10px] text-slate-300"
+                                  >
+                                    <ImagePlus className="w-3 h-3 text-katana" />
+                                    <span className="max-w-[180px] truncate">{file.name}</span>
+                                  </span>
+                                ))}
+                              </div>
+                            ) : null}
                             <MessageText text={m.text} />
                           </div>
                           <div className="h-6 flex items-center opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
@@ -2349,6 +2380,11 @@ export default function DesignDojoApp() {
                     }
                     stage={stage}
                     needsProvisionalConfirm={needsProvisionalConfirm}
+                    attachment={pendingAttachment}
+                    onAttachmentChange={setPendingAttachment}
+                    contextTokens={latestMetrics?.context_tokens}
+                    sessionTokensUsed={latestMetrics?.session_tokens_used}
+                    maxSessionTokens={latestMetrics?.max_session_tokens}
                   />
                 </>
               )}

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from designdojo.constants.interview import make_speaking_turns
 
@@ -127,12 +127,40 @@ class CoverageTopic(BaseModel):
     evidence_quote: str = ""
 
 
+class ImageAttachmentRef(BaseModel):
+    name: str = Field(default="diagram", max_length=120)
+    media_type: str = Field(default="image/png", max_length=64)
+
+
+class ImageAttachment(ImageAttachmentRef):
+    """One pasted/dropped image carried by a turn request, never stored in state."""
+
+    data_url: str = Field(min_length=16, max_length=8_000_000)
+
+    @field_validator("media_type")
+    @classmethod
+    def _supported_type(cls, value: str) -> str:
+        allowed = {"image/png", "image/jpeg", "image/webp"}
+        if value not in allowed:
+            raise ValueError(f"Unsupported image type '{value}'.")
+        return value
+
+    @field_validator("data_url")
+    @classmethod
+    def _image_data_url(cls, value: str) -> str:
+        if not value.startswith("data:image/"):
+            raise ValueError("Attachment must be an image data URL.")
+        return value
+
+
 class ChatMessage(BaseModel):
     role: str = "assistant"  # "user", "assistant", "system"
     sender: str = "analyst"  # "candidate", "moderator", "analyst", etc.
     content: str = ""
     original_content: str | None = None
     timestamp: str = ""
+    # Metadata only; image bytes stay out of checkpoints. Ingestion lands in #40/#41.
+    attachments: list[ImageAttachmentRef] = Field(default_factory=list)
 
 
 class InterviewState(BaseModel):
@@ -196,6 +224,9 @@ class TurnRequest(BaseModel):
     whiteboard: str | None = None
     client_turn_id: str | None = None
     action: TurnAction = "chat"
+    # One image per turn; the bytes are accepted here and recorded as message
+    # metadata. OCR/extraction is #40/#41.
+    attachments: list[ImageAttachment] = Field(default_factory=list, max_length=1)
     # When set, re-runs this turn from its pre-turn checkpoint and replaces it
     # instead of appending a new turn. Only the latest turn is eligible.
     regenerate_turn: int | None = Field(default=None, ge=1)

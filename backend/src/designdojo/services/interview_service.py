@@ -312,6 +312,7 @@ class InterviewService:
                 whiteboard=payload.whiteboard,
                 session_id=payload.session_id,
                 action=payload.action,
+                attachments=payload.attachments,
             )
 
             try:

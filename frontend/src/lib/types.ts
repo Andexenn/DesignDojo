@@ -50,6 +50,17 @@ export interface TurnMetricsSummary {
   jev_latency_ms?: number;
 }
 
+export interface ImageAttachment {
+  name: string;
+  media_type: string;
+  data_url: string;
+}
+
+export interface AttachmentRef {
+  name: string;
+  media_type: string;
+}
+
 export interface ChatMessageItem {
   id: string;
   sender: MessageSender;
@@ -60,6 +71,7 @@ export interface ChatMessageItem {
   llmError?: LlmErrorSummary;
   turnMetrics?: TurnMetricsSummary;
   turnNumber?: number;
+  attachments?: AttachmentRef[];
 }
 
 export interface RequirementsSnapshot {
@@ -203,6 +215,7 @@ export interface InterviewStatePayload {
     content?: string;
     original_content?: string | null;
     timestamp?: string;
+    attachments?: AttachmentRef[];
   }>;
   memory?: {
     summary?: string;
