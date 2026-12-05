@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+import time
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -34,6 +35,7 @@ from designdojo.services.auth_service import AuthService
 from designdojo.services.auth_store import AuthStore
 from designdojo.services.config_service import ConfigService
 from designdojo.services.interview_service import InterviewService
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 JWT_SECRET = "ownership-test-secret"  # noqa: S105 - test-only signing secret
@@ -42,6 +44,7 @@ JWT_SECRET = "ownership-test-secret"  # noqa: S105 - test-only signing secret
 @dataclass
 class _Env:
     client: TestClient
+    app: FastAPI
     cfg: Settings
     chk: InterviewCheckpointer
     traces: LocalTraceStore
@@ -56,7 +59,7 @@ def _build_env(tmp_path: Path, cfg: Settings) -> _Env:
     app.dependency_overrides[get_checkpointer] = lambda: chk
     app.dependency_overrides[get_interview_service] = lambda: service
     app.dependency_overrides[get_trace_store] = lambda: traces
-    return _Env(client=TestClient(app), cfg=cfg, chk=chk, traces=traces)
+    return _Env(client=TestClient(app), app=app, cfg=cfg, chk=chk, traces=traces)
 
 
 def _cloud_config(**overrides: object) -> Settings:
@@ -239,6 +242,45 @@ def test_session_list_and_lookup_are_owner_scoped(cloud: _Env) -> None:
         ).status_code
         == 403
     )
+
+
+def test_session_list_is_empty_for_a_new_account(cloud: _Env) -> None:
+    listed = cloud.client.get("/interview/sessions", headers=_user("user-empty"))
+    assert listed.status_code == 200
+    assert listed.json() == {"sessions": []}
+
+
+def test_session_list_is_recency_ordered_with_sidebar_fields(cloud: _Env) -> None:
+    """Issue #18: the list is ordered by recency and carries what the sidebar renders."""
+    first = _start(cloud, _user("user-a"))["session_id"]
+    time.sleep(0.02)
+    second = _start(cloud, _user("user-a"))["session_id"]
+
+    listed = cloud.client.get("/interview/sessions", headers=_user("user-a"))
+    assert listed.status_code == 200
+    sessions = listed.json()["sessions"]
+    assert [item["session_id"] for item in sessions] == [second, first]
+
+    top = sessions[0]
+    assert top["kata"] == "url-shortener"
+    assert top["title"] == "Design a URL Shortener (TinyURL / Bitly)"
+    assert top["stage"] == "CLARIFYING"
+    assert top["updated_at"]
+    assert "belt" in top
+
+
+def test_second_device_reproduces_the_account_history(cloud: _Env) -> None:
+    """A fresh client with the same account token sees the same owned history."""
+    sid_a = _start(cloud, _user("user-a"))["session_id"]
+    sid_b = _start(cloud, _user("user-b"))["session_id"]
+
+    second_device = TestClient(cloud.app)
+    listed = second_device.get("/interview/sessions", headers=_user("user-a"))
+    assert listed.status_code == 200
+    assert [item["session_id"] for item in listed.json()["sessions"]] == [sid_a]
+
+    other_account = second_device.get("/interview/sessions", headers=_user("user-b"))
+    assert [item["session_id"] for item in other_account.json()["sessions"]] == [sid_b]
 
 
 def test_traces_are_scoped_to_owned_sessions(cloud: _Env) -> None:

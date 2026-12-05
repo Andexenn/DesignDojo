@@ -37,6 +37,10 @@ function formatProblemTitle(problemId: string, problems: ProblemMeta[]): string 
     .join(" ");
 }
 
+function sessionTitle(session: SessionSummaryItem, problems: ProblemMeta[]): string {
+  return session.title || formatProblemTitle(session.problem_id, problems);
+}
+
 function formatStageLabel(stage: string): string {
   const found = STAGES.find((s) => s.key === stage);
   return found ? found.label : stage.replace(/_/g, " ");
@@ -83,7 +87,7 @@ export function ConversationSidebar({
   const query = search.trim().toLowerCase();
   const filteredSessions = query
     ? sessions.filter((s) => {
-        const title = formatProblemTitle(s.problem_id, problems).toLowerCase();
+        const title = sessionTitle(s, problems).toLowerCase();
         return (
           title.includes(query) ||
           s.preview.toLowerCase().includes(query) ||
@@ -199,7 +203,7 @@ export function ConversationSidebar({
               const isLoadingThis = loadingSessionId === item.session_id;
               const isConfirmingDelete = confirmDeleteId === item.session_id;
               const isDeletingThis = deletingId === item.session_id;
-              const title = formatProblemTitle(item.problem_id, problems);
+              const title = sessionTitle(item, problems);
               const beltMeta = item.belt ? BELTS[item.belt] : null;
               const relTime = formatRelativeTime(item.updated_at);
 

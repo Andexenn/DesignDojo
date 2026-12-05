@@ -28,6 +28,8 @@ class InterviewSessionResponse(BaseModel):
 class SessionSummaryItem(BaseModel):
     session_id: str
     problem_id: str
+    kata: str = ""
+    title: str = ""
     stage: str
     turn_count: int
     updated_at: str

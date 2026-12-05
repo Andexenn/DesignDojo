@@ -160,6 +160,8 @@ export interface TurnResponsePayload {
 export interface SessionSummaryItem {
   session_id: string;
   problem_id: string;
+  kata?: string;
+  title?: string;
   stage: string;
   turn_count: number;
   updated_at: string;
