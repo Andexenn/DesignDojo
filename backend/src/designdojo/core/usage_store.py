@@ -97,6 +97,63 @@ class UsageSnapshot:
         }[bucket]
 
 
+@dataclass(frozen=True)
+class UsageDecision:
+    """Outcome of one quota check, carrying the standard rate-limit headers."""
+
+    bucket: UsageBucket
+    limit: int
+    used: int
+    remaining: int
+    reset_at: int
+    retry_after: int
+
+    def headers(self) -> dict[str, str]:
+        return {
+            "X-RateLimit-Limit": str(self.limit),
+            "X-RateLimit-Remaining": str(self.remaining),
+            "X-RateLimit-Reset": str(self.reset_at),
+        }
+
+
+class QuotaExceeded(HTTPException):
+    """HTTP 429 with headers plus a machine-readable body for the exhausted dimension."""
+
+    def __init__(
+        self,
+        *,
+        bucket: UsageBucket,
+        limit: int,
+        subject: str,
+        reset_at: int,
+        retry_after: int,
+    ) -> None:
+        scope = "per account" if subject.startswith("user:") else "per IP"
+        detail = (
+            f"Free tier rate limit reached ({limit} {bucket}/hour {scope}). "
+            "Open Settings -> Bring Your Own Key (or Connect with OpenRouter) "
+            "for unlimited turns with zero server key storage."
+        )
+        super().__init__(
+            status_code=429,
+            detail=detail,
+            headers={
+                "Retry-After": str(retry_after),
+                "X-RateLimit-Limit": str(limit),
+                "X-RateLimit-Remaining": "0",
+                "X-RateLimit-Reset": str(reset_at),
+            },
+        )
+        self.payload: dict[str, object] = {
+            "code": "QUOTA_EXCEEDED",
+            "dimension": bucket,
+            "limit": limit,
+            "reset_at": reset_at,
+            "retry_after": retry_after,
+            "upgrade_options": ["byok", "pro"],
+        }
+
+
 class UsageStore:
     """Durable, atomic per-subject counter store over SQLite or MySQL.
 
@@ -249,7 +306,7 @@ class UsageStore:
         limit_per_hour: int,
         amount: int = 1,
         now: float | None = None,
-    ) -> int:
+    ) -> UsageDecision:
         """Atomically records a hit and raises HTTP 429 when the budget is spent.
 
         The increment and the limit check share one write transaction, so a burst
@@ -277,7 +334,14 @@ class UsageStore:
                     now=now,
                 )
             conn.commit()
-        return max(0, limit - used)
+        return UsageDecision(
+            bucket=bucket,
+            limit=limit,
+            used=used,
+            remaining=max(0, limit - used),
+            reset_at=self.reset_at(now),
+            retry_after=self._retry_after(now),
+        )
 
     @staticmethod
     def _used_from_row(row: tuple[object, ...] | None, bucket: UsageBucket) -> int:
@@ -294,21 +358,12 @@ class UsageStore:
         subject: str,
         now: float | None = None,
     ) -> None:
-        scope = "per account" if subject.startswith("user:") else "per IP"
-        reset_at = self.reset_at(now)
-        raise HTTPException(
-            status_code=429,
-            detail=(
-                f"Free tier rate limit reached ({limit} {bucket}/hour {scope}). "
-                "Open Settings -> Bring Your Own Key (or Connect with OpenRouter) "
-                "for unlimited turns with zero server key storage."
-            ),
-            headers={
-                "Retry-After": str(self._retry_after(now)),
-                "X-RateLimit-Limit": str(limit),
-                "X-RateLimit-Remaining": "0",
-                "X-RateLimit-Reset": str(reset_at),
-            },
+        raise QuotaExceeded(
+            bucket=bucket,
+            limit=limit,
+            subject=subject,
+            reset_at=self.reset_at(now),
+            retry_after=self._retry_after(now),
         )
 
     # ------------------------------------------------------------------

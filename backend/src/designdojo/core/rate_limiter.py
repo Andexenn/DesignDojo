@@ -9,7 +9,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from designdojo.core.usage_store import UsageBucket, UsageSnapshot, UsageStore
+from designdojo.core.usage_store import (
+    UsageBucket,
+    UsageDecision,
+    UsageSnapshot,
+    UsageStore,
+)
 from fastapi import Request
 
 if TYPE_CHECKING:
@@ -62,7 +67,7 @@ class FreeTierRateLimiter:
         subject: str,
         limit_per_hour: int,
         amount: int = 1,
-    ) -> int:
+    ) -> UsageDecision:
         """Records a hit or raises HTTP 429 when the hourly budget is exhausted."""
         return self.store.check_and_record(
             bucket=bucket,

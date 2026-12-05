@@ -28,6 +28,7 @@ from designdojo.core.session_access import (
     new_share_token,
     share_expiry,
 )
+from designdojo.core.usage_store import UsageDecision
 from designdojo.models.state import (
     StartInterviewRequest,
     StartInterviewResponse,
@@ -63,14 +64,15 @@ def _enforce_free_tier(
     *,
     bucket: str,
     limit_per_hour: int,
-) -> None:
+) -> UsageDecision | None:
     """Records a Free Tier hit (HTTP 429 propagates) unless the request is BYOK."""
     if _uses_free_tier(cfg_settings, credentials):
-        free_tier_rate_limiter.check_and_record(
+        return free_tier_rate_limiter.check_and_record(
             bucket=bucket,
             subject=usage_subject(identity, request),
             limit_per_hour=limit_per_hour,
         )
+    return None
 
 
 def _enforce_token_budget(
@@ -135,6 +137,7 @@ def _authorize(
 async def start_interview(
     payload: StartInterviewRequest,
     request: Request,
+    response: Response,
     service: InterviewService = Depends(get_interview_service),
     cfg_settings: Settings = Depends(get_settings),
     credentials: RequestCredentials | None = Depends(get_request_credentials),
@@ -145,8 +148,9 @@ async def start_interview(
     Cloud guests receive a signed ``guest_token`` that owns the session; signed-in users
     own it via their access token and local installs stay ownerless.
     """
+    quota = None
     if payload.demo_stage is None:
-        _enforce_free_tier(
+        quota = _enforce_free_tier(
             cfg_settings,
             credentials,
             request,
@@ -155,21 +159,24 @@ async def start_interview(
             limit_per_hour=cfg_settings.free_tier_sessions_per_hour,
         )
     owner, guest_token = guest_owner_for_start(identity, cfg_settings)
-    response = await service.astart_interview(
+    result = await service.astart_interview(
         payload.problem,
         target_belt=payload.target_belt,
         demo_stage=payload.demo_stage,
         owner=owner,
     )
     if guest_token:
-        response = response.model_copy(update={"guest_token": guest_token})
-    return response
+        result = result.model_copy(update={"guest_token": guest_token})
+    if quota is not None:
+        response.headers.update(quota.headers())
+    return result
 
 
 @router.post("/turn", response_model=TurnResponse)
 async def submit_turn(
     payload: TurnRequest,
     request: Request,
+    response: Response,
     service: InterviewService = Depends(get_interview_service),
     cfg_settings: Settings = Depends(get_settings),
     credentials: RequestCredentials | None = Depends(get_request_credentials),
@@ -183,8 +190,9 @@ async def submit_turn(
         cfg_settings=cfg_settings,
         write=True,
     )
+    quota: UsageDecision | None = None
     if not service.is_demo_session(payload.session_id):
-        _enforce_free_tier(
+        quota = _enforce_free_tier(
             cfg_settings,
             credentials,
             request,
@@ -193,9 +201,11 @@ async def submit_turn(
             limit_per_hour=cfg_settings.free_tier_turns_per_hour,
         )
         _enforce_token_budget(cfg_settings, credentials, request, identity)
-    response = await service.asubmit_turn(payload, credentials=credentials)
-    _record_turn_tokens(response, cfg_settings, credentials, request, identity)
-    return response
+    result = await service.asubmit_turn(payload, credentials=credentials)
+    _record_turn_tokens(result, cfg_settings, credentials, request, identity)
+    if quota is not None:
+        response.headers.update(quota.headers())
+    return result
 
 
 @router.post("/{session_id}/turns/stream")
@@ -223,8 +233,9 @@ async def stream_turn(
         write=True,
     )
     is_demo = service.is_demo_session(payload.session_id)
+    quota: UsageDecision | None = None
     if not is_demo:
-        _enforce_free_tier(
+        quota = _enforce_free_tier(
             cfg_settings,
             credentials,
             request,
@@ -238,11 +249,14 @@ async def stream_turn(
     token_subject: str | None = None
     if not is_demo and _uses_free_tier(cfg_settings, credentials):
         token_subject = usage_subject(identity, request)
-        quota_remaining = free_tier_rate_limiter.remaining(
-            bucket="turns",
-            subject=token_subject,
-            limit_per_hour=cfg_settings.free_tier_turns_per_hour,
-        )
+        quota_remaining = quota.remaining if quota is not None else None
+
+    stream_headers = {
+        "Cache-Control": "no-cache, no-store, no-transform",
+        "X-Accel-Buffering": "no",
+    }
+    if quota is not None:
+        stream_headers.update(quota.headers())
 
     return StreamingResponse(
         stream_turn_events(
@@ -254,10 +268,7 @@ async def stream_turn(
             usage_subject=token_subject,
         ),
         media_type="text/event-stream; charset=utf-8",
-        headers={
-            "Cache-Control": "no-cache, no-store, no-transform",
-            "X-Accel-Buffering": "no",
-        },
+        headers=stream_headers,
     )
 
 
