@@ -1,0 +1,116 @@
+{
+  "probe_id": "kata-candidate-probe-1",
+  "note": "Three of the six candidates from the #91 research report, chosen because the report marks all three 'Distinct; take it'. They are probe tuples, not a catalogue decision: #92 still owns the final six.",
+  "candidates": [
+    {
+      "problem_id": "news-feed",
+      "tuple": {
+        "tuple_id": "feed_pull_merge_green",
+        "calibrated_belt": "green",
+        "num_consistency_collisions": 1,
+        "consistency_collisions": [
+          {
+            "id": "C-1",
+            "req_a": "Read-time pull merge: fetch every followee's timeline when a page is requested",
+            "req_b": "Feed generation inside the <500ms p99 budget at 1M DAU",
+            "tension": "merging roughly one hundred followee timelines per page read multiplies the work per request, so a default-to-pull design only holds the p99 budget if timelines are precomputed or the merged page is cached"
+          }
+        ],
+        "num_completeness_categories": 4,
+        "num_assumed_basis_ticks_expected": 1,
+        "architectural_thresholds_crossed": 2,
+        "num_stakeholders": 2,
+        "realtime_and_eventual_both_required": false,
+        "canonical_architecture_survives": true,
+        "breaking_reasons": [],
+        "scale_input": {
+          "posts_per_day": 5000000,
+          "read_write_ratio": 30.0,
+          "record_bytes": 250,
+          "retention_years": 3,
+          "peak_factor": 3.0
+        },
+        "clarification_overrides": {
+          "scale": "Mid-scale social network: ~1M DAU, ~5M posts/day, ~100 average followers.",
+          "consistency": "Eventual consistency within 1-5 seconds is acceptable for followers; your own posts must land immediately."
+        }
+      }
+    },
+    {
+      "problem_id": "url-shortener",
+      "tuple": {
+        "tuple_id": "url_multi_tenant_yellow",
+        "calibrated_belt": "yellow",
+        "num_consistency_collisions": 1,
+        "consistency_collisions": [
+          {
+            "id": "C-1",
+            "req_a": "Custom aliases must be globally unique across every organisation",
+            "req_b": "Alias lookup stays scoped to the owning organisation and never leaks another tenant's links",
+            "tension": "one global uniqueness index forces every alias creation to contend on a shared namespace, while read paths must stay tenant-scoped, so a single missing org predicate turns a collision check into a cross-tenant leak"
+          }
+        ],
+        "num_completeness_categories": 4,
+        "num_assumed_basis_ticks_expected": 1,
+        "architectural_thresholds_crossed": 1,
+        "num_stakeholders": 1,
+        "realtime_and_eventual_both_required": false,
+        "canonical_architecture_survives": true,
+        "breaking_reasons": [],
+        "scale_input": {
+          "writes_per_month": 10000000,
+          "read_write_ratio": 10.0,
+          "record_bytes": 500,
+          "retention_years": 5,
+          "peak_factor": 3.0,
+          "key_alphabet_size": 62,
+          "key_length": 7
+        },
+        "clarification_overrides": {
+          "scale": "About 10M new URLs a month across several organisations, with reads outnumbering writes roughly 10 to 1.",
+          "retention": "Assume 5+ year retention with per-organisation TTL options."
+        }
+      }
+    },
+    {
+      "problem_id": "news-feed",
+      "tuple": {
+        "tuple_id": "feed_cold_cache_blue",
+        "calibrated_belt": "blue",
+        "num_consistency_collisions": 2,
+        "consistency_collisions": [
+          {
+            "id": "C-1",
+            "req_a": "A cache flush or deploy leaves roughly 100K timelines cold at once",
+            "req_b": "Origin storage sized for steady-state reads rather than a simultaneous miss storm",
+            "tension": "without single-flight merging and negative caching, the cold herd reaches the origin together and turns a cache restart into a read outage"
+          },
+          {
+            "id": "C-2",
+            "req_a": "A deleted or edited post must stop appearing immediately",
+            "req_b": "Long-lived per-follower timeline caches at the edge",
+            "tension": "cached timeline entries outlive the delete, so invalidation has to fan out to every replica holding the post or readers keep seeing content the author removed"
+          }
+        ],
+        "num_completeness_categories": 5,
+        "num_assumed_basis_ticks_expected": 2,
+        "architectural_thresholds_crossed": 3,
+        "num_stakeholders": 2,
+        "realtime_and_eventual_both_required": true,
+        "canonical_architecture_survives": true,
+        "breaking_reasons": [],
+        "scale_input": {
+          "posts_per_day": 100000000,
+          "read_write_ratio": 30.0,
+          "record_bytes": 200,
+          "retention_years": 3,
+          "peak_factor": 3.5
+        },
+        "clarification_overrides": {
+          "scale": "Growing network: ~20M DAU, ~100M posts/day, ~150 avg followers.",
+          "consistency": "Deletions must take effect immediately; follower fan-out may lag by a few seconds."
+        }
+      }
+    }
+  ]
+}

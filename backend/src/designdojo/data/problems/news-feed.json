@@ -163,6 +163,74 @@
           "scale": "The canonical production assumption: ~100M DAU, ~500M posts/day, ~200 avg follows plus 10M-follower celebrities.",
           "consistency": "Follower propagation may lag by seconds, but your own posts must appear in your feed immediately (read-your-writes)."
         }
+      },
+      {
+        "tuple_id": "feed_pull_merge_green",
+        "calibrated_belt": "green",
+        "num_consistency_collisions": 1,
+        "consistency_collisions": [
+          {
+            "id": "C-1",
+            "req_a": "Read-time pull merge: fetch every followee's timeline when a page is requested",
+            "req_b": "Feed generation inside the <500ms p99 budget at 1M DAU",
+            "tension": "merging roughly one hundred followee timelines per page read multiplies the work per request, so a default-to-pull design only holds the p99 budget if timelines are precomputed or the merged page is cached"
+          }
+        ],
+        "num_completeness_categories": 4,
+        "num_assumed_basis_ticks_expected": 1,
+        "architectural_thresholds_crossed": 2,
+        "num_stakeholders": 2,
+        "realtime_and_eventual_both_required": false,
+        "canonical_architecture_survives": true,
+        "breaking_reasons": [],
+        "scale_input": {
+          "posts_per_day": 5000000,
+          "read_write_ratio": 30.0,
+          "record_bytes": 250,
+          "retention_years": 3,
+          "peak_factor": 3.0
+        },
+        "clarification_overrides": {
+          "scale": "Mid-scale social network: ~1M DAU, ~5M posts/day, ~100 average followers.",
+          "consistency": "Eventual consistency within 1-5 seconds is acceptable for followers; your own posts must land immediately."
+        }
+      },
+      {
+        "tuple_id": "feed_cold_cache_blue",
+        "calibrated_belt": "blue",
+        "num_consistency_collisions": 2,
+        "consistency_collisions": [
+          {
+            "id": "C-1",
+            "req_a": "A cache flush or deploy leaves roughly 100K timelines cold at once",
+            "req_b": "Origin storage sized for steady-state reads rather than a simultaneous miss storm",
+            "tension": "without single-flight merging and negative caching, the cold herd reaches the origin together and turns a cache restart into a read outage"
+          },
+          {
+            "id": "C-2",
+            "req_a": "A deleted or edited post must stop appearing immediately",
+            "req_b": "Long-lived per-follower timeline caches at the edge",
+            "tension": "cached timeline entries outlive the delete, so invalidation has to fan out to every replica holding the post or readers keep seeing content the author removed"
+          }
+        ],
+        "num_completeness_categories": 5,
+        "num_assumed_basis_ticks_expected": 2,
+        "architectural_thresholds_crossed": 3,
+        "num_stakeholders": 2,
+        "realtime_and_eventual_both_required": true,
+        "canonical_architecture_survives": true,
+        "breaking_reasons": [],
+        "scale_input": {
+          "posts_per_day": 100000000,
+          "read_write_ratio": 30.0,
+          "record_bytes": 200,
+          "retention_years": 3,
+          "peak_factor": 3.5
+        },
+        "clarification_overrides": {
+          "scale": "Growing network: ~20M DAU, ~100M posts/day, ~150 avg followers.",
+          "consistency": "Deletions must take effect immediately; follower fan-out may lag by a few seconds."
+        }
       }
     ]
   },
