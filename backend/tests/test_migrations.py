@@ -92,6 +92,22 @@ def test_apply_migrations_idempotency_status_and_checksum_guard(tmp_path: Path) 
         apply_mysql_migrations(cfg, migrations_dir=mig_dir, conn_override=conn)
 
 
+def test_usage_quota_migration_defines_durable_counters() -> None:
+    """Issue #20: one row per subject/period with all three dimensions."""
+    usage = next(
+        m
+        for m in discover_migrations(DEFAULT_MIGRATIONS_DIR)
+        if m.script_name.endswith("__add_usage_quotas.sql")
+    )
+    sql = usage.sql_text
+
+    assert "CREATE TABLE IF NOT EXISTS usage_quotas" in sql
+    assert "PRIMARY KEY (subject_key, period_type, period_start)" in sql
+    for column in ("turns_used", "sessions_used", "tokens_used", "updated_at"):
+        assert column in sql
+    assert "ENGINE=InnoDB" in sql
+
+
 def test_identity_migration_defines_users_oauth_and_hashed_refresh_tokens() -> None:
     """Issue #13: identity tables plus nullable, indexed owner columns."""
     identity = next(

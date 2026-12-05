@@ -198,6 +198,7 @@ class ConfigService:
             openrouter_oauth=bool(self.settings.openrouter_oauth_enabled),
             free_tier_turns_per_hour=self.settings.free_tier_turns_per_hour,
             free_tier_sessions_per_hour=self.settings.free_tier_sessions_per_hour,
+            free_tier_tokens_per_hour=self.settings.free_tier_tokens_per_hour,
         )
 
     def get_config_status(self) -> ConfigResponse:

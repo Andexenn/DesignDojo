@@ -14,7 +14,7 @@ from designdojo.core.dependencies import (
     get_checkpointer,
     get_settings,
 )
-from designdojo.core.rate_limiter import extract_client_ip, free_tier_rate_limiter
+from designdojo.core.rate_limiter import extract_client_ip, free_tier_rate_limiter, ip_subject
 from designdojo.core.session_access import identity_from_token
 from designdojo.graph.checkpointer import InterviewCheckpointer
 from designdojo.schemas.auth import (
@@ -44,7 +44,7 @@ def _rate_limit(request: Request) -> None:
     if settings.deployment_mode == "cloud":
         free_tier_rate_limiter.check_and_record(
             bucket="auth",
-            client_ip=extract_client_ip(request),
+            subject=ip_subject(request),
             limit_per_hour=settings.auth_rate_limit_per_hour,
         )
 

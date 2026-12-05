@@ -471,6 +471,62 @@ async def test_cloud_free_tier_rate_limiter_and_byok_bypass(
 
 
 @pytest.mark.asyncio
+async def test_free_tier_user_quota_is_keyed_by_account_and_records_tokens(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Issue #20: a signed-in user's hourly budget follows the account, not the IP."""
+    free_tier_rate_limiter.reset()
+    test_app, _, _ = _make_cloud_app(
+        tmp_path,
+        free_tier_turns_per_hour=1,
+        free_tier_sessions_per_hour=5,
+    )
+
+    def fake_generate(self: UniversalLLMClient, messages, system_prompt=None, **kwargs):
+        return LLMResponse(
+            content="What is the read/write ratio?",
+            model=self.model,
+            provider=self.provider,
+            usage={"prompt_tokens": 5, "completion_tokens": 5, "total_tokens": 10},
+        )
+
+    monkeypatch.setattr(UniversalLLMClient, "generate", fake_generate)
+
+    user_headers = _user_headers("quota-user-1")
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=test_app),
+        base_url="http://test",
+        headers={**GUEST_HEADERS, **user_headers},
+    ) as client:
+        sid = (
+            await client.post(
+                "/interview/start",
+                headers={"X-Forwarded-For": "203.0.113.20"},
+                json={"problem": "url-shortener"},
+            )
+        ).json()["session_id"]
+
+        first = await client.post(
+            "/interview/turn",
+            headers={"X-Forwarded-For": "203.0.113.20"},
+            json={"session_id": sid, "user_message": "One?", "client_turn_id": "q-1"},
+        )
+        assert first.status_code == 200
+
+        # A different IP must not refresh the same account's hourly budget.
+        second = await client.post(
+            "/interview/turn",
+            headers={"X-Forwarded-For": "203.0.113.21"},
+            json={"session_id": sid, "user_message": "Two?", "client_turn_id": "q-2"},
+        )
+        assert second.status_code == 429
+
+    snap = free_tier_rate_limiter.snapshot(subject="user:quota-user-1")
+    assert snap.turns_used == 1
+    assert snap.tokens_used > 0
+
+
+@pytest.mark.asyncio
 async def test_cloud_byok_task_model_routing_and_ssrf_guards(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

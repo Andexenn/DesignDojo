@@ -18,6 +18,7 @@ from fastapi import Request
 
 from designdojo.config import settings
 from designdojo.core.credentials import RequestCredentials
+from designdojo.core.rate_limiter import free_tier_rate_limiter
 from designdojo.models.state import TurnRequest, TurnResponse
 from designdojo.services.interview_service import InterviewService
 
@@ -65,6 +66,7 @@ async def stream_turn_events(
     request: Request,
     keepalive_seconds: float = KEEPALIVE_SECONDS,
     quota_remaining: int | None = None,
+    usage_subject: str | None = None,
 ) -> AsyncIterator[str]:
     """Yields SSE frames while the turn pipeline runs in a producer task."""
     queue: asyncio.Queue[str | None] = asyncio.Queue()
@@ -100,6 +102,14 @@ async def stream_turn_events(
             else:
                 token_usage = {}
             token_usage["session_tokens_used"] = response.state.sessionTokensUsed
+            if usage_subject is not None:
+                tokens = int(token_usage.get("total_tokens") or 0)
+                if tokens > 0:
+                    free_tier_rate_limiter.record(
+                        bucket="tokens",
+                        subject=usage_subject,
+                        amount=tokens,
+                    )
 
             done_payload: dict[str, Any] = response.model_dump(mode="json")
             done_payload.update(
