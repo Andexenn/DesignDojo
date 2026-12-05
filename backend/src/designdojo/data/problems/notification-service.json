@@ -45,7 +45,7 @@
         },
         "clarification_overrides": {
           "scale": "Small product: ~25K daily active users and ~50K transactional emails/day, with no promotional blasts.",
-          "scope:channels": "Email only in v1: a single transactional stream for receipts and password resets."
+          "scope:channels": "Email only in v1 through one managed provider: a single transactional stream for receipts and password resets, with no campaigns and no cross-channel fan-out."
         }
       },
       {
@@ -81,7 +81,7 @@
             "id": "C-1",
             "req_a": "Quiet hours, per-channel opt-outs, and frequency caps are enforced on every send across push, email, and SMS",
             "req_b": "Promotional campaigns fan out to per-channel workers in parallel",
-            "tension": "preference updates during a blast are read independently by each channel worker, so one worker can still deliver after a user unsubscribes unless preferences are versioned and the version is carried on each job"
+            "tension": "preference updates during a blast are read independently by each channel worker, so one worker can still deliver after a user unsubscribes unless the send path re-checks current preferences or carries a preference version on every job"
           }
         ],
         "num_completeness_categories": 4,
