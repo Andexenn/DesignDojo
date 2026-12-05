@@ -20,6 +20,7 @@ import { ConfigModal } from "@/components/ConfigModal";
 import { ConversationSidebar } from "@/components/ConversationSidebar";
 import { DojoLobby } from "@/components/DojoLobby";
 import { MessageText } from "@/components/MessageText";
+import { MessageActions } from "@/components/MessageActions";
 import { ScorecardModal } from "@/components/ScorecardModal";
 import { TraceDrawer } from "@/components/TraceDrawer";
 import { WaitingAnswerCard } from "@/components/WaitingAnswerCard";
@@ -214,6 +215,7 @@ export default function DesignDojoApp() {
     text: string;
     action: TurnAction;
     clientTurnId: string;
+    regenerateTurn?: number;
   } | null>(null);
   const activeAbortRef = useRef<AbortController | null>(null);
   const stopRequestedRef = useRef<boolean>(false);
@@ -287,7 +289,7 @@ export default function DesignDojoApp() {
       try {
         const headers = await buildSessionAuthHeaders();
         const [res, statsRes] = await Promise.all([
-          fetch(apiUrl("/api/traces?limit=30"), { headers }),
+          fetch(apiUrl("/api/traces?limit=100"), { headers }),
           fetch(apiUrl("/api/traces/stats"), { headers }),
         ]);
         if (res.ok) {
@@ -715,6 +717,7 @@ export default function DesignDojoApp() {
           text: data.message,
           timestamp: formatTimeNow(),
           stage: st.stage || "CLARIFYING",
+          turnNumber: 1,
         },
       ]);
       setView("arena");
@@ -744,10 +747,11 @@ export default function DesignDojoApp() {
   const sendTurn = async (
     customMessage?: string,
     action: TurnAction = "chat",
-    retryClientTurnId?: string
+    retryClientTurnId?: string,
+    regenerateTurn?: number
   ) => {
     const textToSend = (customMessage ?? inputMessage).trim();
-    if (action === "chat" && !textToSend) return;
+    if (action === "chat" && !textToSend && regenerateTurn === undefined) return;
     if (!sessionId) return;
     if (isLoading) {
       // Queue follow-ups instead of dropping them; the effect below drains the
@@ -761,7 +765,7 @@ export default function DesignDojoApp() {
 
     const clientTurnId = retryClientTurnId || `web-${Date.now()}`;
     setTurnError(null);
-    lastTurnPayloadRef.current = { text: textToSend, action, clientTurnId };
+    lastTurnPayloadRef.current = { text: textToSend, action, clientTurnId, regenerateTurn };
 
     if (textToSend && !retryClientTurnId) {
       setMessages((prev) => [
@@ -771,6 +775,7 @@ export default function DesignDojoApp() {
           sender: "candidate",
           text: textToSend,
           timestamp: formatTimeNow(),
+          turnNumber: turnCount + 1,
         },
       ]);
       if (!customMessage) setInputMessage("");
@@ -805,6 +810,7 @@ export default function DesignDojoApp() {
           whiteboard: whiteboard.trim() ? whiteboard : undefined,
           client_turn_id: clientTurnId,
           action,
+          ...(regenerateTurn !== undefined ? { regenerate_turn: regenerateTurn } : {}),
         }),
       });
 
@@ -839,6 +845,7 @@ export default function DesignDojoApp() {
                 sender: streamSpeaker,
                 text: chunk,
                 timestamp: formatTimeNow(),
+                turnNumber: turnCount + 1,
               },
             ];
           }
@@ -1024,6 +1031,7 @@ export default function DesignDojoApp() {
             outputGuard: isFinal ? outputGuard : undefined,
             llmError: isFinal ? llmError : undefined,
             turnMetrics: isFinal ? turnMetrics : undefined,
+            turnNumber: data.state?.turnCount,
           });
         });
       } else {
@@ -1035,6 +1043,7 @@ export default function DesignDojoApp() {
           outputGuard,
           llmError,
           turnMetrics,
+          turnNumber: data.state?.turnCount,
         });
       }
 
@@ -1381,9 +1390,11 @@ export default function DesignDojoApp() {
       setIsWorkspaceOpen(false);
       setIsScorecardOpen(false);
 
+      let candidateTurns = 0;
       const mappedMessages: ChatMessageItem[] = (st.messages || []).map((m, idx) => {
         const sender = (m.sender ||
           (m.role === "user" ? "candidate" : "analyst")) as MessageSender;
+        if (sender === "candidate") candidateTurns += 1;
         const text =
           sender === "candidate"
             ? String(m.original_content || m.content || "")
@@ -1393,6 +1404,7 @@ export default function DesignDojoApp() {
           sender,
           text,
           timestamp: m.timestamp || "",
+          turnNumber: 1 + candidateTurns,
         };
       });
       setMessages(mappedMessages);
@@ -1441,6 +1453,42 @@ export default function DesignDojoApp() {
     STAGES.findIndex((s) => s.key === stage)
   );
   const ActiveAgentMeta = AGENTS[activeSpeaker] || AGENTS.analyst;
+
+  const lastAssistantId = [...messages]
+    .reverse()
+    .find((m) => m.sender !== "candidate" && m.sender !== "system")?.id;
+
+  const traceForTurn = (turnNumber?: number) => {
+    if (!sessionId || !turnNumber) return undefined;
+    return traces.find(
+      (trace) => trace.session_id === sessionId && trace.turn_number === turnNumber
+    );
+  };
+
+  const openTraceForMessage = (message: ChatMessageItem) => {
+    const trace = traceForTurn(message.turnNumber);
+    if (!trace) return;
+    setIsTraceOpen(true);
+    void fetchTraceDetail(trace.trace_id);
+  };
+
+  const regenerateMessage = (message: ChatMessageItem) => {
+    if (!sessionId || isLoading || message.turnNumber === undefined) return;
+    const target = message.turnNumber;
+    // Remove this turn's answers now; the regenerated reply is appended when the
+    // stream completes. The candidate message and the pre-turn state stay intact.
+    setMessages((prev) =>
+      prev.filter(
+        (item) =>
+          !(
+            item.turnNumber === target &&
+            item.sender !== "candidate" &&
+            item.sender !== "system"
+          )
+      )
+    );
+    void sendTurn("", "chat", undefined, target);
+  };
 
   const sidebarNode = (fullHeight: boolean) => (
     <ConversationSidebar
@@ -1769,10 +1817,19 @@ export default function DesignDojoApp() {
                       return (
                         <div
                           key={m.id}
-                          className="flex justify-end min-w-0 animate-dojo-fade-up"
+                          className="group flex flex-col items-end gap-1 min-w-0 animate-dojo-fade-up"
                         >
                           <div className="max-w-[82%] sm:max-w-[72%] min-w-0 px-4 py-3 rounded-2xl rounded-br-md bg-elevated/90 border border-white/[0.09] text-sm text-slate-100 leading-relaxed break-words [overflow-wrap:anywhere] overflow-hidden">
                             <MessageText text={m.text} />
+                          </div>
+                          <div className="h-6 flex items-center opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
+                            <MessageActions
+                              markdown={m.text}
+                              canRegenerate={false}
+                              canViewTrace={false}
+                              onRegenerate={() => undefined}
+                              onViewTrace={() => undefined}
+                            />
                           </div>
                         </div>
                       );
@@ -1791,7 +1848,7 @@ export default function DesignDojoApp() {
                     return (
                       <article
                         key={m.id}
-                        className="flex items-start gap-3.5 animate-dojo-fade-up"
+                        className="group flex items-start gap-3.5 animate-dojo-fade-up"
                       >
                         <div
                           className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 mt-0.5 ${agent.crestClass}`}
@@ -1825,9 +1882,25 @@ export default function DesignDojoApp() {
                                 )}
                               </span>
                             )}
-                            <span className="text-[10px] font-mono text-slate-600 ml-auto">
-                              {m.timestamp}
-                            </span>
+                            <div className="ml-auto flex items-center gap-1.5">
+                              <span className="text-[10px] font-mono text-slate-600">
+                                {m.timestamp}
+                              </span>
+                              <div className="opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
+                                <MessageActions
+                                  markdown={m.text}
+                                  canRegenerate={
+                                    !isLoading &&
+                                    !finalScorecard &&
+                                    m.id === lastAssistantId &&
+                                    (m.turnNumber ?? 0) > 1
+                                  }
+                                  canViewTrace={Boolean(traceForTurn(m.turnNumber))}
+                                  onRegenerate={() => regenerateMessage(m)}
+                                  onViewTrace={() => openTraceForMessage(m)}
+                                />
+                              </div>
+                            </div>
                           </div>
 
                           <div
@@ -1889,7 +1962,7 @@ export default function DesignDojoApp() {
                           type="button"
                           onClick={() => {
                             const last = lastTurnPayloadRef.current;
-                            if (last) sendTurn(last.text, last.action, last.clientTurnId);
+                            if (last) sendTurn(last.text, last.action, last.clientTurnId, last.regenerateTurn);
                           }}
                           className="px-3 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-white font-medium shrink-0 transition-colors"
                         >
