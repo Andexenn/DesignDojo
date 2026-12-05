@@ -136,6 +136,31 @@ class InterviewService:
             else:
                 self._async_locks[key] = (cur_lock, cur_count - 1)
 
+    def _recent_tuple_ids(
+        self, owner: SessionOwner | None, problem_id: str | None
+    ) -> list[str]:
+        """Recently served tuple ids for this owner, so rotation can skip them.
+
+        Best effort: a storage hiccup must never block starting a session.
+        """
+        if owner is None:
+            return []
+        try:
+            session_ids = self.checkpointer.list_session_ids_for_owner(owner, limit=10)
+            recent: list[str] = []
+            for session_id in session_ids:
+                state = self.checkpointer.get_latest_state(session_id)
+                if state is None:
+                    continue
+                if problem_id and state.problem != problem_id:
+                    continue
+                tuple_id = (state.session_params or {}).get("tuple_id")
+                if isinstance(tuple_id, str) and tuple_id:
+                    recent.append(tuple_id)
+            return recent
+        except Exception:  # noqa: BLE001 - rotation is cosmetic, never fatal
+            return []
+
     def start_interview(
         self,
         problem_id: str | None = "url-shortener",
@@ -145,10 +170,13 @@ class InterviewService:
     ) -> StartInterviewResponse:
         """Initializes a parameterized interview session and checkpoints opening state."""
         demo_template: dict[str, Any] | None = None
+        session_id = str(uuid.uuid4())
         try:
             sampled = session_sampler.sample_session(
                 problem_id=problem_id,
                 target_belt=target_belt,
+                recent_tuples=self._recent_tuple_ids(owner, problem_id),
+                seed=session_id,
             )
             if demo_stage is not None:
                 demo_template = load_demo_state(demo_stage)
@@ -157,7 +185,6 @@ class InterviewService:
 
         chosen_id = sampled.problem_id
         problem_data = sampled.problem_data
-        session_id = str(uuid.uuid4())
         opening_q = problem_data.get("prompt", "Design a scalable system for this problem.")
         prob_title = problem_data.get("title", chosen_id)
         opening_msg = (

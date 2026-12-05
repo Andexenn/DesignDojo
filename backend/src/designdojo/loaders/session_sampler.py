@@ -8,6 +8,7 @@ architecture to survive or deliberately break it.
 
 from __future__ import annotations
 
+import random
 from dataclasses import dataclass
 from typing import Any
 
@@ -86,8 +87,17 @@ class SessionSampler:
         problem_id: str | None = None,
         target_belt: str | None = None,
         recent_problems: list[str] | None = None,
+        recent_tuples: list[str] | None = None,
+        seed: str | int | None = None,
     ) -> SampledSession:
-        """Selects an eligible brief & parameter tuple hitting the requested session belt."""
+        """Selects an eligible brief & parameter tuple hitting the requested session belt.
+
+        With no ``seed`` and no ``recent_tuples`` the choice is the historical
+        deterministic one (highest surviving score at the belt). Passing a ``seed``
+        makes the choice stable for that seed, and ``recent_tuples`` rotates the pool
+        so a candidate does not meet the same tuple twice in a row. When the pool is
+        exhausted the rotation resets instead of excluding tuples forever.
+        """
         recent = set(recent_problems or [])
         norm_target = target_belt.lower().strip() if target_belt else None
         if norm_target and norm_target not in BELT_RANK:
@@ -146,7 +156,14 @@ class SessionSampler:
                     -item[2].score,
                 )
             )
-            tuple_id, chosen_params, report = pool_c[0]
+            seen_tuples = {str(t).strip() for t in (recent_tuples or []) if str(t).strip()}
+            fresh = [c for c in pool_c if c[0] not in seen_tuples]
+            selection_pool = fresh or pool_c
+            if seed is None:
+                tuple_id, chosen_params, report = selection_pool[0]
+            else:
+                rng = random.Random(f"{seed}:{chosen_id}:{effective_belt}")
+                tuple_id, chosen_params, report = rng.choice(selection_pool)
             resolved_bank, resolved_seed = resolve_frozen_bank(pdata, chosen_params)
             derived_metrics = (
                 derive_scale_metrics(chosen_params["scale_input"])
