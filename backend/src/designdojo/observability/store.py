@@ -508,6 +508,16 @@ class LocalTraceStore:
             conn.commit()
             return deleted
 
+    def clear_traces_after_turn(self, session_id: str, turn_count: int) -> int:
+        """Deletes traces for turns later than ``turn_count`` after a rewind."""
+        with self._connect() as conn:
+            deleted = conn.execute_rowcount(
+                "DELETE FROM traces WHERE session_id = ? AND turn_number > ?",
+                (session_id, turn_count),
+            )
+            conn.commit()
+            return deleted
+
     def prune_old_traces(self, keep_last_n: int | None = None, vacuum: bool = False) -> int:
         """Retains only the most recent N traces and optionally compacts SQLite storage."""
         keep_n = max(

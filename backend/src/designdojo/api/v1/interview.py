@@ -39,6 +39,7 @@ from designdojo.models.state import (
 )
 from designdojo.schemas.observability import (
     InterviewSessionResponse,
+    RewindRequest,
     SessionListResponse,
     SessionLookupRequest,
     SharedScorecardDimension,
@@ -411,6 +412,25 @@ async def get_interview_state(
         share_token=share_token,
     )
     return await service.aget_interview_session(session_id)
+
+
+@router.post("/{session_id}/rewind", response_model=InterviewSessionResponse)
+async def rewind_interview_session(
+    session_id: str,
+    payload: RewindRequest,
+    service: InterviewService = Depends(get_interview_service),
+    cfg_settings: Settings = Depends(get_settings),
+    identity: SessionOwner | None = Depends(get_session_identity),
+) -> InterviewSessionResponse:
+    """Discards turns after a chosen candidate turn and restores the state before it."""
+    _authorize(
+        service,
+        session_id,
+        owner=identity,
+        cfg_settings=cfg_settings,
+        write=True,
+    )
+    return await service.arewind_session(session_id, payload.turn_count)
 
 
 @router.post("/{session_id}/share")

@@ -1,14 +1,16 @@
 "use client";
 
 import { useState } from "react";
-import { Activity, Check, Copy, RefreshCw } from "lucide-react";
+import { Activity, Check, Copy, RefreshCw, Undo2 } from "lucide-react";
 
 interface MessageActionsProps {
   markdown: string;
   canRegenerate: boolean;
   canViewTrace: boolean;
+  canRewind?: boolean;
   onRegenerate: () => void;
   onViewTrace: () => void;
+  onRewind?: () => void;
   className?: string;
 }
 
@@ -28,8 +30,10 @@ export function MessageActions({
   markdown,
   canRegenerate,
   canViewTrace,
+  canRewind = false,
   onRegenerate,
   onViewTrace,
+  onRewind,
   className = "",
 }: MessageActionsProps) {
   const [copied, setCopied] = useState(false);
@@ -83,6 +87,19 @@ export function MessageActions({
         >
           <Activity className="w-3 h-3" />
           <span>Trace</span>
+        </button>
+      )}
+
+      {canRewind && onRewind && (
+        <button
+          type="button"
+          onClick={onRewind}
+          className={BUTTON_CLASS}
+          title="Rewind to this answer and re-answer it"
+          aria-label="Rewind to this turn"
+        >
+          <Undo2 className="w-3 h-3" />
+          <span>Rewind</span>
         </button>
       )}
     </div>

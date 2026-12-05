@@ -421,6 +421,68 @@ class InterviewService:
             state=updated_state,
         )
 
+    def rewind_session(
+        self,
+        session_id: str,
+        turn_count: int,
+    ) -> InterviewSessionResponse:
+        """Restores the checkpoint before ``turn_count`` and disowns later turns.
+
+        The candidate can then answer ``turn_count`` again; the new answer continues
+        the branch from the restored state. Later checkpoints, cached turn responses
+        and traces are deleted so the abandoned branch can never leak back in.
+        """
+        with self._turn_admission(session_id), self._session_mutex(session_id):
+            current_state = self.checkpointer.get_latest_state(session_id)
+            if current_state is None:
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"Interview session '{session_id}' not found.",
+                )
+            if turn_count < 2:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Rewind target must be a candidate turn (turn 2 or later).",
+                )
+            if turn_count == current_state.turnCount + 1:
+                # A retried rewind lands exactly on the branch tip; returning the
+                # current state keeps the endpoint idempotent instead of failing.
+                return InterviewSessionResponse(
+                    session_id=session_id,
+                    state=current_state,
+                    checkpoints=self.checkpointer.list_checkpoints(session_id),
+                )
+            if turn_count > current_state.turnCount:
+                raise HTTPException(
+                    status_code=409,
+                    detail=(
+                        f"Cannot rewind to turn {turn_count}: the session is at turn "
+                        f"{current_state.turnCount}."
+                    ),
+                )
+
+            base_state = self.checkpointer.get_state_at_turn(
+                session_id, turn_count - 1
+            )
+            if base_state is None:
+                raise HTTPException(
+                    status_code=409,
+                    detail=(
+                        f"The checkpoint before turn {turn_count} is no longer available."
+                    ),
+                )
+
+            self.checkpointer.rewind_to_turn(session_id, turn_count - 1)
+            self._resolve_trace_store().clear_traces_after_turn(
+                session_id, turn_count - 1
+            )
+
+            return InterviewSessionResponse(
+                session_id=session_id,
+                state=base_state,
+                checkpoints=self.checkpointer.list_checkpoints(session_id),
+            )
+
     def get_interview_session(self, session_id: str) -> InterviewSessionResponse:
         """Retrieves session state and history checkpoints for resumption."""
         current_state = self.checkpointer.get_latest_state(session_id)
@@ -579,6 +641,15 @@ class InterviewService:
     async def aget_interview_session(self, session_id: str) -> InterviewSessionResponse:
         """Non-blocking async wrapper for checkpoint retrieval."""
         return await asyncio.to_thread(self.get_interview_session, session_id)
+
+    async def arewind_session(
+        self, session_id: str, turn_count: int
+    ) -> InterviewSessionResponse:
+        """Non-blocking async wrapper for rewinding to a candidate turn."""
+        async with self._acquire_async_lock(session_id, reject_if_busy=True):
+            return await asyncio.to_thread(
+                self.rewind_session, session_id, turn_count
+            )
 
     async def alist_sessions(
         self,

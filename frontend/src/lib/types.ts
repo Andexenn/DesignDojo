@@ -218,6 +218,18 @@ export interface TurnResponsePayload {
   state: InterviewStatePayload;
 }
 
+export interface SessionCheckpoint {
+  turn_count: number;
+  stage: StageKey;
+  created_at: string;
+}
+
+export interface InterviewSessionPayload {
+  session_id: string;
+  state: InterviewStatePayload;
+  checkpoints?: SessionCheckpoint[];
+}
+
 export interface SessionSummaryItem {
   session_id: string;
   problem_id: string;
