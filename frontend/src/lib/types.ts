@@ -173,6 +173,21 @@ export interface SessionSummaryItem {
   message_count: number;
 }
 
+export interface UsageSnapshot {
+  free_tier: boolean;
+  exempt: boolean;
+  reset_at: number;
+  turns_limit: number;
+  turns_used: number;
+  turns_remaining: number;
+  sessions_limit: number;
+  sessions_used: number;
+  sessions_remaining: number;
+  tokens_limit: number;
+  tokens_used: number;
+  tokens_remaining: number | null;
+}
+
 export interface TraceSummary {
   trace_id: string;
   session_id: string;
