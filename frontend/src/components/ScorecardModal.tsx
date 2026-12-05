@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { Award, ChevronDown, Printer, Quote, RotateCcw, X } from "lucide-react";
 import { BELTS } from "@/lib/dojo-constants";
 import type { ScorecardResult } from "@/lib/types";
+import { MessageText } from "./MessageText";
 
 interface ScorecardModalProps {
   scorecard: ScorecardResult | null;
@@ -108,43 +109,47 @@ export function ScorecardModal({
                 const isOpenDim = expandedDim === key;
                 const pct = Math.max(10, Math.min(100, (dim.score / 5) * 100));
                 return (
-                  <button
+                  <div
                     key={key}
-                    type="button"
-                    onClick={() => setExpandedDim(isOpenDim ? null : key)}
                     style={{ animationDelay: `${idx * 45}ms` }}
-                    className="w-full text-left p-3.5 rounded-xl bg-tatami/60 hover:bg-tatami border border-white/[0.07] transition-colors animate-dojo-fade-up"
+                    className="w-full rounded-xl bg-tatami/60 hover:bg-tatami border border-white/[0.07] transition-colors animate-dojo-fade-up"
                   >
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="text-xs font-medium text-slate-200">
-                        {formatDimensionTitle(key)}
-                      </span>
-                      <div className="flex items-center gap-2.5">
-                        <span className="font-mono text-xs text-slate-300">
-                          {dim.score}
-                          <span className="text-slate-500">/5</span>
+                    <button
+                      type="button"
+                      onClick={() => setExpandedDim(isOpenDim ? null : key)}
+                      className="w-full text-left p-3.5"
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-xs font-medium text-slate-200">
+                          {formatDimensionTitle(key)}
                         </span>
-                        <ChevronDown
-                          className={`w-3.5 h-3.5 text-slate-500 transition-transform duration-150 ${
-                            isOpenDim ? "rotate-180" : ""
-                          }`}
+                        <div className="flex items-center gap-2.5">
+                          <span className="font-mono text-xs text-slate-300">
+                            {dim.score}
+                            <span className="text-slate-500">/5</span>
+                          </span>
+                          <ChevronDown
+                            className={`w-3.5 h-3.5 text-slate-500 transition-transform duration-150 ${
+                              isOpenDim ? "rotate-180" : ""
+                            }`}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="w-full h-1.5 rounded-full bg-white/[0.06] overflow-hidden mt-2.5">
+                        <div
+                          className="h-full rounded-full bg-katana transition-all duration-500"
+                          style={{ width: `${pct}%` }}
                         />
                       </div>
-                    </div>
-
-                    <div className="w-full h-1.5 rounded-full bg-white/[0.06] overflow-hidden mt-2.5">
-                      <div
-                        className="h-full rounded-full bg-katana transition-all duration-500"
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
+                    </button>
 
                     {isOpenDim && dim.feedback && (
-                      <p className="mt-2.5 text-xs text-slate-400 leading-relaxed animate-dojo-fade-in">
-                        {dim.feedback}
-                      </p>
+                      <div className="px-3.5 pb-3.5 text-xs text-slate-400 leading-relaxed animate-dojo-fade-in">
+                        <MessageText text={dim.feedback} />
+                      </div>
                     )}
-                  </button>
+                  </div>
                 );
               })}
             </div>
@@ -160,7 +165,10 @@ export function ScorecardModal({
                   </h4>
                   <ul className="space-y-1.5 text-xs text-slate-300 leading-relaxed">
                     {scorecard.strengths.map((s, i) => (
-                      <li key={i}>• {s}</li>
+                      <li key={i} className="flex gap-1.5">
+                        <span aria-hidden="true">•</span>
+                        <MessageText text={s} className="min-w-0" />
+                      </li>
                     ))}
                   </ul>
                 </div>
@@ -173,7 +181,10 @@ export function ScorecardModal({
                   </h4>
                   <ul className="space-y-1.5 text-xs text-slate-300 leading-relaxed">
                     {scorecard.weaknesses.map((w, i) => (
-                      <li key={i}>• {w}</li>
+                      <li key={i} className="flex gap-1.5">
+                        <span aria-hidden="true">•</span>
+                        <MessageText text={w} className="min-w-0" />
+                      </li>
                     ))}
                   </ul>
                 </div>
@@ -211,9 +222,9 @@ export function ScorecardModal({
                         <span>{formatDimensionTitle(ev.rubric)}</span>
                         <span>Turn {ev.turn}</span>
                       </div>
-                      <p className="font-mono text-slate-300 leading-relaxed">
-                        &ldquo;{ev.quote}&rdquo;
-                      </p>
+                      <div className="font-mono text-slate-300 leading-relaxed">
+                        <MessageText text={ev.quote} className="font-mono" />
+                      </div>
                     </div>
                   ))}
                 </div>

@@ -1736,8 +1736,8 @@ export default function DesignDojoApp() {
                           key={m.id}
                           className="flex justify-end min-w-0 animate-dojo-fade-up"
                         >
-                          <div className="max-w-[82%] sm:max-w-[72%] min-w-0 px-4 py-3 rounded-2xl rounded-br-md bg-elevated/90 border border-white/[0.09] text-sm text-slate-100 leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere] overflow-hidden">
-                            {m.text}
+                          <div className="max-w-[82%] sm:max-w-[72%] min-w-0 px-4 py-3 rounded-2xl rounded-br-md bg-elevated/90 border border-white/[0.09] text-sm text-slate-100 leading-relaxed break-words [overflow-wrap:anywhere] overflow-hidden">
+                            <MessageText text={m.text} />
                           </div>
                         </div>
                       );
@@ -1796,7 +1796,7 @@ export default function DesignDojoApp() {
                           </div>
 
                           <div
-                            className={`pl-3.5 border-l-2 ${agent.messageBorder} text-sm text-slate-200 leading-[1.7] whitespace-pre-wrap break-words [overflow-wrap:anywhere]`}
+                            className={`pl-3.5 border-l-2 ${agent.messageBorder} text-sm text-slate-200 leading-[1.7] break-words [overflow-wrap:anywhere]`}
                           >
                             <MessageText text={m.text} />
                           </div>

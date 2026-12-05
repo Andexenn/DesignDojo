@@ -34,8 +34,7 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Crisp subtle white architectural grid + dual-corner ambient glows (OG card palette) */
-.bg-tatami-grid {
+/* Crisp subtle white architectural grid + dual-corner ambient glows (OG card palette) */.bg-tatami-grid {
   background-color: var(--bg-obsidian);
   background-image:
     linear-gradient(to right, rgba(255, 255, 255, 0.055) 1px, transparent 1px),
@@ -235,6 +234,76 @@ body {
   background-clip: text;
   color: transparent;
   animation: dojo-text-shimmer 2.1s linear infinite;
+}
+
+/* Markdown chat surface: math overflow and highlight.js tokens */
+.md-content .katex-display {
+  margin: 0.5rem 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.15rem 0;
+}
+
+.md-content .hljs-comment,
+.md-content .hljs-quote {
+  color: #64748b;
+  font-style: italic;
+}
+
+.md-content .hljs-keyword,
+.md-content .hljs-selector-tag,
+.md-content .hljs-literal,
+.md-content .hljs-type,
+.md-content .hljs-built_in {
+  color: #c084fc;
+}
+
+.md-content .hljs-string,
+.md-content .hljs-attr,
+.md-content .hljs-template-tag,
+.md-content .hljs-template-variable,
+.md-content .hljs-regexp {
+  color: #34d399;
+}
+
+.md-content .hljs-number,
+.md-content .hljs-symbol,
+.md-content .hljs-bullet {
+  color: #fbbf24;
+}
+
+.md-content .hljs-title,
+.md-content .hljs-section,
+.md-content .hljs-title.function_,
+.md-content .hljs-class .hljs-title,
+.md-content .hljs-title.class_ {
+  color: #38bdf8;
+}
+
+.md-content .hljs-variable,
+.md-content .hljs-params,
+.md-content .hljs-property {
+  color: #e2e8f0;
+}
+
+.md-content .hljs-meta,
+.md-content .hljs-doctag,
+.md-content .hljs-tag,
+.md-content .hljs-name {
+  color: #f472b6;
+}
+
+.md-content .hljs-operator,
+.md-content .hljs-punctuation {
+  color: #cbd5e1;
+}
+
+.md-content .hljs-emphasis {
+  font-style: italic;
+}
+
+.md-content .hljs-strong {
+  font-weight: 700;
 }
 
 @media (prefers-reduced-motion: reduce) {
