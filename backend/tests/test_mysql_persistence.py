@@ -69,7 +69,9 @@ class _FakeMySQLCursor:
                         owner_user_id TEXT,
                         guest_id TEXT,
                         share_token_hash TEXT,
-                        share_expires_at TEXT
+                        share_expires_at TEXT,
+                        display_title TEXT,
+                        pinned INTEGER NOT NULL DEFAULT 0
                     )
                 """
             if "interview_idempotency" in norm:

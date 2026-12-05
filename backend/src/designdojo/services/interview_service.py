@@ -31,6 +31,7 @@ from designdojo.models.state import (
 from designdojo.schemas.observability import (
     InterviewSessionResponse,
     SessionListResponse,
+    SessionMetadataResponse,
     SessionSummaryItem,
 )
 
@@ -516,9 +517,57 @@ class InterviewService:
             # `problem_id` is the kata slug; add the human title so a second
             # device can render the sidebar before the catalog request lands.
             row["kata"] = row["problem_id"]
-            row["title"] = self._problem_title(row["problem_id"])
+            row["title"] = row.pop("display_title", None) or self._problem_title(
+                row["problem_id"]
+            )
         return SessionListResponse(
             sessions=[SessionSummaryItem.model_validate(item) for item in rows]
+        )
+
+    def update_session_metadata(
+        self,
+        session_id: str,
+        *,
+        set_title: bool = False,
+        title: str | None = None,
+        pinned: bool | None = None,
+    ) -> SessionMetadataResponse:
+        """Renames or pins one session; returns the resolved title for the sidebar."""
+        if not set_title and pinned is None:
+            raise HTTPException(
+                status_code=400,
+                detail="Provide a new title or a pinned value.",
+            )
+
+        clean_title = (title or "").strip() if set_title else None
+        updated = self.checkpointer.update_session_metadata(
+            session_id,
+            display_title=clean_title or None,
+            reset_title=set_title and not clean_title,
+            pinned=pinned,
+        )
+        if updated == 0:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Interview session '{session_id}' not found.",
+            )
+
+        # Reuse the list projection so a custom title and the kata fallback resolve
+        # exactly the way the sidebar will see them on the next refresh.
+        summaries = self.checkpointer.list_sessions(session_ids=[session_id], limit=1)
+        summary = summaries[0] if summaries else None
+        if summary is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Interview session '{session_id}' not found.",
+            )
+        resolved_title = summary.get("display_title") or self._problem_title(
+            str(summary["problem_id"])
+        )
+        return SessionMetadataResponse(
+            session_id=session_id,
+            title=str(resolved_title),
+            pinned=bool(summary["pinned"]),
         )
 
     @staticmethod
@@ -664,6 +713,23 @@ class InterviewService:
             session_ids=session_ids,
             owner=owner,
             limit=limit,
+        )
+
+    async def aupdate_session_metadata(
+        self,
+        session_id: str,
+        *,
+        set_title: bool = False,
+        title: str | None = None,
+        pinned: bool | None = None,
+    ) -> SessionMetadataResponse:
+        """Non-blocking async wrapper for renaming and pinning a session."""
+        return await asyncio.to_thread(
+            self.update_session_metadata,
+            session_id,
+            set_title=set_title,
+            title=title,
+            pinned=pinned,
         )
 
     async def acompact_session_memory(
