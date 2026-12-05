@@ -59,6 +59,7 @@ export interface ChatMessageItem {
   outputGuard?: OutputGuardSummary;
   llmError?: LlmErrorSummary;
   turnMetrics?: TurnMetricsSummary;
+  turnNumber?: number;
 }
 
 export interface RequirementsSnapshot {
