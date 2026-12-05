@@ -14,7 +14,7 @@ import re
 from collections.abc import AsyncIterator
 from typing import Any
 
-from fastapi import Request
+from fastapi import HTTPException, Request
 
 from designdojo.config import settings
 from designdojo.core.credentials import RequestCredentials
@@ -121,6 +121,15 @@ async def stream_turn_events(
                 }
             )
             await queue.put(format_sse(SseEvent.DONE, done_payload))
+        except HTTPException as exc:
+            error_payload: dict[str, Any] = {
+                "message": exc.detail if isinstance(exc.detail, str) else str(exc.detail),
+                "status": exc.status_code,
+                "retryable": exc.status_code in (409, 429, 503),
+            }
+            if exc.headers:
+                error_payload["headers"] = dict(exc.headers)
+            await queue.put(format_sse(SseEvent.ERROR, error_payload))
         except Exception as exc:  # Never surface a 500 mid-stream.
             await queue.put(format_sse(SseEvent.ERROR, {"message": str(exc)}))
         finally:

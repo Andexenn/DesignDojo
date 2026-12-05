@@ -68,10 +68,10 @@ async def test_event_loop_stays_responsive_during_slow_turn(
 
 
 @pytest.mark.asyncio
-async def test_shared_interview_service_serializes_same_session_and_evicts_lock(
+async def test_shared_interview_service_rejects_second_same_session_turn(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Two concurrent turns on the same session share one asyncio.Lock and evict it afterward."""
+    """Issue #22: a second concurrent turn on one session gets 409, never overlaps."""
     chk = InterviewCheckpointer(db_path=str(tmp_path / "lock_test.db"))
     shared_service = InterviewService(checkpointer=chk)
     test_app = create_app()
@@ -114,10 +114,12 @@ async def test_shared_interview_service_serializes_same_session_and_evicts_lock(
             ),
         )
 
-    assert r1.status_code == 200
-    assert r2.status_code == 200
-    assert max_parallel_inside == 1, "Same-session turns ran concurrently instead of serializing!"
+    assert sorted([r1.status_code, r2.status_code]) == [200, 409]
+    rejected = r1 if r1.status_code == 409 else r2
+    assert rejected.headers["Retry-After"] == "1"
+    assert max_parallel_inside == 1, "Same-session turns ran concurrently instead of rejecting!"
     assert shared_service._async_locks == {}, "Per-session asyncio.Lock was not evicted (leak)!"
+    assert shared_service._turns_in_flight == set()
 
 
 @pytest.mark.asyncio

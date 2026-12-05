@@ -31,6 +31,7 @@ from designdojo.loaders.problem_loader import ProblemLoader
 from designdojo.loaders.session_sampler import session_sampler
 from designdojo.models.state import ChatMessage, InterviewState, TurnRequest
 from designdojo.services.interview_service import InterviewService
+from fastapi import HTTPException
 
 
 class _FailingLLM:
@@ -199,15 +200,32 @@ def test_ec004_concurrent_turns_idempotency_and_conflict_guard(tmp_path: Path) -
     started = svc.start_interview("url-shortener")
     sid = started.session_id
 
-    # 1. Two concurrent turns on same session_id execute sequentially without overwriting
+    # 1. A second concurrent turn on the same session is rejected before the LLM
     req1 = TurnRequest(session_id=sid, user_message="What is the expected write volume?")
     req2 = TurnRequest(session_id=sid, user_message="What is the retention policy?")
+
+    def _attempt(req: TurnRequest):
+        try:
+            return ("ok", svc.submit_turn(req))
+        except HTTPException as exc:
+            return ("err", exc)
+
     with ThreadPoolExecutor(max_workers=2) as pool:
-        f1 = pool.submit(svc.submit_turn, req1)
-        f2 = pool.submit(svc.submit_turn, req2)
+        f1 = pool.submit(_attempt, req1)
+        f2 = pool.submit(_attempt, req2)
         r1, r2 = f1.result(), f2.result()
 
-    turns = sorted([r1.state.turnCount, r2.state.turnCount])
+    outcomes = [r1, r2]
+    successes = [outcome for kind, outcome in outcomes if kind == "ok"]
+    rejections = [outcome for kind, outcome in outcomes if kind == "err"]
+    assert len(successes) == 1
+    assert len(rejections) == 1
+    assert rejections[0].status_code == 409
+
+    # Retrying the rejected turn now succeeds sequentially.
+    rejected_req = req1 if r1[0] == "err" else req2
+    retry = svc.submit_turn(rejected_req)
+    turns = sorted([successes[0].state.turnCount, retry.state.turnCount])
     assert turns == [2, 3]
     assert len(cp.list_checkpoints(sid)) == 3
 

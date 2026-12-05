@@ -5,8 +5,8 @@ from __future__ import annotations
 import asyncio
 import threading
 import uuid
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from typing import TYPE_CHECKING, Any, cast
 
 from fastapi import HTTPException
@@ -49,24 +49,81 @@ class InterviewService:
         self.checkpointer = checkpointer
         self._trace_store = trace_store
         self._locks_guard = threading.Lock()
-        self._session_locks: dict[str, threading.RLock] = {}
+        self._session_locks: dict[str, tuple[threading.RLock, int]] = {}
+        # One in-flight turn per session: a second request is rejected before any
+        # LLM work rather than waiting in a queue (issue #22).
+        self._turn_guard = threading.Lock()
+        self._turns_in_flight: set[str] = set()
         # Reference-counted per-session asyncio.Locks keyed by (loop_id, session_id)
         # so abandoned sessions never leak memory and cross-loop tests stay isolated.
         self._async_locks: dict[tuple[int, str], tuple[asyncio.Lock, int]] = {}
 
-    def _get_session_lock(self, session_id: str) -> threading.RLock:
+    @contextmanager
+    def _session_mutex(self, session_id: str) -> Iterator[None]:
+        """Reference-counted per-session thread lock, evicted when nobody holds it."""
         with self._locks_guard:
-            lock = self._session_locks.get(session_id)
-            if lock is None:
-                lock = threading.RLock()
-                self._session_locks[session_id] = lock
-            return lock
+            lock, refcount = self._session_locks.get(
+                session_id, (threading.RLock(), 0)
+            )
+            self._session_locks[session_id] = (lock, refcount + 1)
+        try:
+            with lock:
+                yield
+        finally:
+            with self._locks_guard:
+                cur_lock, cur_count = self._session_locks.get(
+                    session_id, (lock, 1)
+                )
+                if cur_count <= 1:
+                    self._session_locks.pop(session_id, None)
+                else:
+                    self._session_locks[session_id] = (cur_lock, cur_count - 1)
+
+    @staticmethod
+    def _turn_busy_error() -> HTTPException:
+        return HTTPException(
+            status_code=409,
+            detail=(
+                "A turn is already running for this interview session. "
+                "Wait for it to finish and retry."
+            ),
+            headers={"Retry-After": "1"},
+        )
+
+    @contextmanager
+    def _turn_admission(self, session_id: str) -> Iterator[None]:
+        """Claims the single turn slot for ``session_id`` or rejects immediately.
+
+        The claim is taken before the per-session lock and before any LLM call, so a
+        second tab cannot queue behind a long turn or double-spend tokens. ``finally``
+        releases the slot on success, failure and caller cancellation.
+        """
+        with self._turn_guard:
+            if session_id in self._turns_in_flight:
+                raise self._turn_busy_error()
+            self._turns_in_flight.add(session_id)
+        try:
+            yield
+        finally:
+            with self._turn_guard:
+                self._turns_in_flight.discard(session_id)
 
     @asynccontextmanager
-    async def _acquire_async_lock(self, session_id: str) -> AsyncIterator[None]:
-        """Non-blocking per-session asyncio.Lock with automatic zero-leak eviction."""
+    async def _acquire_async_lock(
+        self,
+        session_id: str,
+        *,
+        reject_if_busy: bool = False,
+    ) -> AsyncIterator[None]:
+        """Reference-counted per-session asyncio.Lock with zero-leak eviction.
+
+        ``reject_if_busy=True`` is the early admission path for turns: a busy lock
+        raises 409 instead of waiting, so no worker thread is spawned.
+        """
         key = (id(asyncio.get_running_loop()), session_id)
         lock, refcount = self._async_locks.get(key, (asyncio.Lock(), 0))
+        if reject_if_busy and lock.locked():
+            raise self._turn_busy_error()
         self._async_locks[key] = (lock, refcount + 1)
         try:
             async with lock:
@@ -217,7 +274,11 @@ class InterviewService:
         credentials: RequestCredentials | None = None,
     ) -> TurnResponse:
         """Processes an interview turn under a per-session lock with optional idempotency."""
-        with self._get_session_lock(payload.session_id), scoped_request_credentials(credentials):
+        with (
+            self._turn_admission(payload.session_id),
+            self._session_mutex(payload.session_id),
+            scoped_request_credentials(credentials),
+        ):
             if payload.client_turn_id:
                 cached = self.checkpointer.get_idempotent_turn(
                     payload.session_id, payload.client_turn_id
@@ -465,12 +526,9 @@ class InterviewService:
 
     def delete_session(self, session_id: str) -> dict[str, object]:
         """Deletes all local checkpoints and observability traces for a session (EC-020)."""
-        with self._get_session_lock(session_id):
+        with self._session_mutex(session_id):
             cp_counts = self.checkpointer.delete_session(session_id)
             deleted_traces = self._resolve_trace_store().clear_traces(session_id=session_id)
-
-        with self._locks_guard:
-            self._session_locks.pop(session_id, None)
 
         total_deleted = (
             cp_counts["deleted_checkpoints"]
@@ -513,7 +571,9 @@ class InterviewService:
         credentials: RequestCredentials | None = None,
     ) -> TurnResponse:
         """Processes an interview turn off the event loop under an async per-session lock."""
-        async with self._acquire_async_lock(payload.session_id):
+        async with self._acquire_async_lock(
+            payload.session_id, reject_if_busy=True
+        ):
             return await asyncio.to_thread(self.submit_turn, payload, credentials=credentials)
 
     async def aget_interview_session(self, session_id: str) -> InterviewSessionResponse:
