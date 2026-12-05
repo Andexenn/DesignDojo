@@ -288,12 +288,13 @@ export default function DesignDojoApp() {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages.length, isLoading]);
 
-  // Show the Live Design Doc split pane on desktop by default; mobile keeps it closed.
+  // Show the Live Design Doc split pane when a desktop session enters the arena.
   useEffect(() => {
+    if (view !== "arena" || !sessionId) return;
     if (typeof window !== "undefined" && window.innerWidth >= 1024) {
       setIsWorkspaceOpen(true);
     }
-  }, []);
+  }, [view, sessionId]);
 
   const fetchTraceDetail = useCallback(async (traceId: string) => {
     selectedTraceIdRef.current = traceId;
