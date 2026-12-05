@@ -33,7 +33,7 @@ Introduce an explicit runtime mode in `backend/src/designdojo/config.py`:
 | **Credential Transport** | Loaded from local settings | Per-request HTTPS headers (`X-LLM-API-Key`, `X-Jev-API-Key`, etc.) |
 | **`Ollama (Local)` in Web UI** | Shown & functional (`http://127.0.0.1:11434`) | **Hidden in dropdown** + clear inline hint pointing to `uvx designdojo serve` |
 | **Outbound URL Guard** | Permits `127.0.0.1` / private LAN | **Strict HTTPS + DNS-resolved anti-SSRF blocklist** (no private/loopback/metadata IPs) |
-| **Included Free Tier Limits** | Off | Per-IP rate limiter (`20 turns/hr`, `5 sessions/hr`) + existing `max_session_tokens` / `max_session_turns` ceilings |
+| **Included Free Tier Limits** | Off | Durable per-subject limiter (`user:<id>`, else guest IP; `20 turns/hr`, `5 sessions/hr`, `200k tokens/hr`) persisted in SQLite/MySQL + existing `max_session_tokens` / `max_session_turns` ceilings |
 
 ### Auth enablement (prod vs local package)
 

@@ -1,14 +1,19 @@
-"""Lightweight per-IP sliding-window rate limiter for cloud Free Tier endpoints."""
+"""Free Tier quota and rate limiting, backed by durable counters.
+
+``UsageStore`` (``core/usage_store.py``) owns the SQLite/MySQL rows; this module
+adds the request-facing helpers: client IP extraction and the subject key that
+decides whose budget a request spends (signed-in user, or guest + IP).
+"""
 
 from __future__ import annotations
 
-import threading
-import time
-from collections import deque
+from typing import TYPE_CHECKING
 
-from fastapi import HTTPException, Request
+from designdojo.core.usage_store import UsageBucket, UsageSnapshot, UsageStore
+from fastapi import Request
 
-_WINDOW_SECONDS = 3600.0
+if TYPE_CHECKING:
+    from designdojo.core.session_access import SessionOwner
 
 
 def extract_client_ip(request: Request) -> str:
@@ -23,81 +28,90 @@ def extract_client_ip(request: Request) -> str:
     return "unknown"
 
 
-class FreeTierRateLimiter:
-    """Thread-safe in-memory sliding-window rate limiter for hosted Free Tier traffic."""
+def usage_subject(identity: SessionOwner | None, request: Request) -> str:
+    """Returns the durable quota key for a request.
 
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self._buckets: dict[tuple[str, str], deque[float]] = {}
+    Signed-in users carry their allowance across devices and IPs as
+    ``user:<id>``. Anonymous callers are charged ``guest:<ip>`` so rotating a
+    guest token does not hand out a fresh budget.
+    """
+    if identity is not None and identity.kind == "user":
+        return f"user:{identity.id}"
+    return f"guest:{extract_client_ip(request)}"
+
+
+def ip_subject(request: Request) -> str:
+    """Quota key for endpoints that run before an account identity exists."""
+    return f"ip:{extract_client_ip(request)}"
+
+
+class FreeTierRateLimiter:
+    """Durable per-subject quota guard for hosted Free Tier traffic."""
+
+    def __init__(self, store: UsageStore | None = None) -> None:
+        self.store = store or UsageStore()
 
     def reset(self) -> None:
-        """Clears all rate-limit buckets (useful for isolated tests)."""
-        with self._lock:
-            self._buckets.clear()
+        """Clears every counter (useful for isolated tests)."""
+        self.store.reset()
 
     def check_and_record(
         self,
         *,
-        bucket: str,
-        client_ip: str,
+        bucket: UsageBucket,
+        subject: str,
+        limit_per_hour: int,
+        amount: int = 1,
+    ) -> int:
+        """Records a hit or raises HTTP 429 when the hourly budget is exhausted."""
+        return self.store.check_and_record(
+            bucket=bucket,
+            subject=subject,
+            limit_per_hour=limit_per_hour,
+            amount=amount,
+        )
+
+    def record(
+        self,
+        *,
+        bucket: UsageBucket,
+        subject: str,
+        amount: int = 1,
+    ) -> None:
+        """Adds usage without enforcing a ceiling (token accounting)."""
+        self.store.record(bucket=bucket, subject=subject, amount=amount)
+
+    def check_limit(
+        self,
+        *,
+        bucket: UsageBucket,
+        subject: str,
         limit_per_hour: int,
     ) -> None:
-        """Records a free-tier hit or raises HTTP 429 if the hourly IP budget is exhausted."""
-        limit = max(1, int(limit_per_hour))
-        now = time.monotonic()
-        cutoff = now - _WINDOW_SECONDS
-        key = (bucket, client_ip)
-
-        with self._lock:
-            hits = self._buckets.get(key)
-            if hits is None:
-                hits = deque()
-                self._buckets[key] = hits
-
-            while hits and hits[0] <= cutoff:
-                hits.popleft()
-
-            if len(hits) >= limit:
-                retry_after = max(1, int(hits[0] + _WINDOW_SECONDS - now))
-                raise HTTPException(
-                    status_code=429,
-                    detail=(
-                        f"Free tier rate limit reached ({limit} {bucket}/hour per IP). "
-                        "Open Settings -> Bring Your Own Key (or Connect with OpenRouter) "
-                        "for unlimited turns with zero server key storage."
-                    ),
-                    headers={"Retry-After": str(retry_after)},
-                )
-
-            hits.append(now)
-
-            # Evict stale empty buckets opportunistically to keep memory bounded
-            if len(self._buckets) > 2048:
-                stale_keys = [
-                    k for k, q in self._buckets.items() if not q or q[-1] <= cutoff
-                ]
-                for sk in stale_keys:
-                    self._buckets.pop(sk, None)
+        """Raises HTTP 429 when a budget is already spent, without recording."""
+        self.store.check_limit(
+            bucket=bucket,
+            subject=subject,
+            limit_per_hour=limit_per_hour,
+        )
 
     def remaining(
         self,
         *,
-        bucket: str,
-        client_ip: str,
+        bucket: UsageBucket,
+        subject: str,
         limit_per_hour: int,
     ) -> int:
-        """Returns the hourly budget left for this IP without recording a hit."""
-        limit = max(1, int(limit_per_hour))
-        cutoff = time.monotonic() - _WINDOW_SECONDS
-        key = (bucket, client_ip)
+        """Returns the hourly budget left for this subject."""
+        return self.store.remaining(
+            bucket=bucket,
+            subject=subject,
+            limit_per_hour=limit_per_hour,
+        )
 
-        with self._lock:
-            hits = self._buckets.get(key)
-            if hits is None:
-                return limit
-            while hits and hits[0] <= cutoff:
-                hits.popleft()
-            return max(0, limit - len(hits))
+    def snapshot(self, *, subject: str) -> UsageSnapshot:
+        """Returns all three counters for the current period."""
+        return self.store.snapshot(subject=subject)
 
 
 free_tier_rate_limiter = FreeTierRateLimiter()

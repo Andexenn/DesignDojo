@@ -19,6 +19,7 @@ class CapabilitiesResponse(BaseModel):
     openrouter_oauth: bool = True
     free_tier_turns_per_hour: int = 20
     free_tier_sessions_per_hour: int = 5
+    free_tier_tokens_per_hour: int = 200_000
 
 
 class SshTunnelConnectRequest(BaseModel):

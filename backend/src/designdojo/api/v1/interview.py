@@ -20,7 +20,7 @@ from designdojo.core.dependencies import (
     get_settings,
     require_session_identity,
 )
-from designdojo.core.rate_limiter import extract_client_ip, free_tier_rate_limiter
+from designdojo.core.rate_limiter import free_tier_rate_limiter, usage_subject
 from designdojo.core.session_access import (
     SessionAccess,
     SessionOwner,
@@ -59,6 +59,7 @@ def _enforce_free_tier(
     cfg_settings: Settings,
     credentials: RequestCredentials | None,
     request: Request,
+    identity: SessionOwner | None,
     *,
     bucket: str,
     limit_per_hour: int,
@@ -67,8 +68,46 @@ def _enforce_free_tier(
     if _uses_free_tier(cfg_settings, credentials):
         free_tier_rate_limiter.check_and_record(
             bucket=bucket,
-            client_ip=extract_client_ip(request),
+            subject=usage_subject(identity, request),
             limit_per_hour=limit_per_hour,
+        )
+
+
+def _enforce_token_budget(
+    cfg_settings: Settings,
+    credentials: RequestCredentials | None,
+    request: Request,
+    identity: SessionOwner | None,
+) -> None:
+    """Rejects a turn when the server-funded hourly token budget is already spent."""
+    limit = int(cfg_settings.free_tier_tokens_per_hour)
+    if limit > 0 and _uses_free_tier(cfg_settings, credentials):
+        free_tier_rate_limiter.check_limit(
+            bucket="tokens",
+            subject=usage_subject(identity, request),
+            limit_per_hour=limit,
+        )
+
+
+def _record_turn_tokens(
+    response: TurnResponse,
+    cfg_settings: Settings,
+    credentials: RequestCredentials | None,
+    request: Request,
+    identity: SessionOwner | None,
+) -> None:
+    """Adds the turn's real token spend to the durable hourly counter."""
+    if not _uses_free_tier(cfg_settings, credentials):
+        return
+    metrics = (response.state.route or {}).get("turn_metrics")
+    if not isinstance(metrics, dict):
+        return
+    tokens = int(metrics.get("total_tokens") or 0)
+    if tokens > 0:
+        free_tier_rate_limiter.record(
+            bucket="tokens",
+            subject=usage_subject(identity, request),
+            amount=tokens,
         )
 
 
@@ -111,6 +150,7 @@ async def start_interview(
             cfg_settings,
             credentials,
             request,
+            identity,
             bucket="sessions",
             limit_per_hour=cfg_settings.free_tier_sessions_per_hour,
         )
@@ -148,10 +188,14 @@ async def submit_turn(
             cfg_settings,
             credentials,
             request,
+            identity,
             bucket="turns",
             limit_per_hour=cfg_settings.free_tier_turns_per_hour,
         )
-    return await service.asubmit_turn(payload, credentials=credentials)
+        _enforce_token_budget(cfg_settings, credentials, request, identity)
+    response = await service.asubmit_turn(payload, credentials=credentials)
+    _record_turn_tokens(response, cfg_settings, credentials, request, identity)
+    return response
 
 
 @router.post("/{session_id}/turns/stream")
@@ -184,15 +228,19 @@ async def stream_turn(
             cfg_settings,
             credentials,
             request,
+            identity,
             bucket="turns",
             limit_per_hour=cfg_settings.free_tier_turns_per_hour,
         )
+        _enforce_token_budget(cfg_settings, credentials, request, identity)
 
     quota_remaining: int | None = None
+    token_subject: str | None = None
     if not is_demo and _uses_free_tier(cfg_settings, credentials):
+        token_subject = usage_subject(identity, request)
         quota_remaining = free_tier_rate_limiter.remaining(
             bucket="turns",
-            client_ip=extract_client_ip(request),
+            subject=token_subject,
             limit_per_hour=cfg_settings.free_tier_turns_per_hour,
         )
 
@@ -203,6 +251,7 @@ async def stream_turn(
             credentials=credentials,
             request=request,
             quota_remaining=quota_remaining,
+            usage_subject=token_subject,
         ),
         media_type="text/event-stream; charset=utf-8",
         headers={

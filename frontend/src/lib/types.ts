@@ -241,6 +241,7 @@ export interface DeploymentCapabilities {
   openrouter_oauth: boolean;
   free_tier_turns_per_hour: number;
   free_tier_sessions_per_hour: number;
+  free_tier_tokens_per_hour: number;
 }
 
 export interface SshTunnelStatus {

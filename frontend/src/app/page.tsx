@@ -115,6 +115,7 @@ const DEFAULT_CAPABILITIES: DeploymentCapabilities = {
   openrouter_oauth: true,
   free_tier_turns_per_hour: 20,
   free_tier_sessions_per_hour: 5,
+  free_tier_tokens_per_hour: 200000,
 };
 
 const EMPTY_REQUIREMENTS: RequirementsSnapshot = {

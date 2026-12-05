@@ -187,6 +187,7 @@ class Settings(BaseSettings):
     openrouter_oauth_enabled: bool = True
     free_tier_turns_per_hour: int = 20
     free_tier_sessions_per_hour: int = 5
+    free_tier_tokens_per_hour: int = 200_000
     trusted_private_hosts: str = ""
 
     # Accounts are cloud-only. The packaged local app has no login; AUTH_ENABLED
