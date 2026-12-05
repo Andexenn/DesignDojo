@@ -2,7 +2,7 @@
   "id": "notification-service",
   "title": "Design a Notification Service",
   "belt_range": {
-    "floor": "yellow",
+    "floor": "white",
     "ceiling": "blue"
   },
   "prompt": "Design a notification service that delivers transactional and promotional notifications across push, email, and SMS channels.",
@@ -25,6 +25,30 @@
     ],
     "parameter_tuples": [
       {
+        "tuple_id": "notif_single_channel_white",
+        "calibrated_belt": "white",
+        "num_consistency_collisions": 0,
+        "consistency_collisions": [],
+        "num_completeness_categories": 2,
+        "num_assumed_basis_ticks_expected": 0,
+        "architectural_thresholds_crossed": 0,
+        "num_stakeholders": 1,
+        "realtime_and_eventual_both_required": false,
+        "canonical_architecture_survives": true,
+        "breaking_reasons": [],
+        "scale_input": {
+          "writes_per_day": 50000,
+          "read_write_ratio": 1.0,
+          "record_bytes": 400,
+          "retention_years": 1,
+          "peak_factor": 2.0
+        },
+        "clarification_overrides": {
+          "scale": "Small product: ~25K daily active users and ~50K transactional emails/day, with no promotional blasts.",
+          "scope:channels": "Email only in v1 through one managed provider: a single transactional stream for receipts and password resets, with no campaigns and no cross-channel fan-out."
+        }
+      },
+      {
         "tuple_id": "notif_transactional_yellow",
         "calibrated_belt": "yellow",
         "num_consistency_collisions": 0,
@@ -46,6 +70,37 @@
         "clarification_overrides": {
           "scale": "About 100K daily active users with ~2 transactional notifications per user/day (~200K/day).",
           "scope:channels": "Email and Push only for v1; single queue worker pool suffices."
+        }
+      },
+      {
+        "tuple_id": "notif_preference_green",
+        "calibrated_belt": "green",
+        "num_consistency_collisions": 1,
+        "consistency_collisions": [
+          {
+            "id": "C-1",
+            "req_a": "Quiet hours, per-channel opt-outs, and frequency caps are enforced on every send across push, email, and SMS",
+            "req_b": "Promotional campaigns fan out to per-channel workers in parallel",
+            "tension": "preference updates during a blast are read independently by each channel worker, so one worker can still deliver after a user unsubscribes unless the send path re-checks current preferences or carries a preference version on every job"
+          }
+        ],
+        "num_completeness_categories": 4,
+        "num_assumed_basis_ticks_expected": 1,
+        "architectural_thresholds_crossed": 2,
+        "num_stakeholders": 2,
+        "realtime_and_eventual_both_required": false,
+        "canonical_architecture_survives": true,
+        "breaking_reasons": [],
+        "scale_input": {
+          "writes_per_day": 10000000,
+          "read_write_ratio": 1.0,
+          "record_bytes": 400,
+          "retention_years": 3,
+          "peak_factor": 3.0
+        },
+        "clarification_overrides": {
+          "scale": "About 2M daily active users averaging 5 notifications/day (~10M/day), with 3x promotional spikes.",
+          "scope:channels": "Push, Email, and SMS in v1, each honoring per-channel opt-in, quiet hours, and a daily frequency cap."
         }
       },
       {

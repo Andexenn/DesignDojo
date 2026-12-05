@@ -51,7 +51,12 @@ def test_registry_validator_passes_all_problems_and_catches_all_6_defects() -> N
 
     # Defect 3: count-only collisions mismatch
     d_col = copy.deepcopy(base)
-    d_col["structural_metadata"]["parameter_tuples"][2]["consistency_collisions"] = []
+    col_target = next(
+        t
+        for t in d_col["structural_metadata"]["parameter_tuples"]
+        if t["tuple_id"] == "url_prod_green"
+    )
+    col_target["consistency_collisions"] = []
     errs_col = validate_bank_entry(d_col, entry_name="col.json")
     assert any("num_consistency_collisions=2" in e for e in errs_col)
 

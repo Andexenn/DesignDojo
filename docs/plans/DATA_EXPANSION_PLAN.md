@@ -9,12 +9,12 @@
 
 Before scaling volume, an audit of `data/problems/*.json` and `backend/src/designdojo/` established three baseline facts that adjust our sequencing:
 
-1. **Actual session count today is `14`, not `~1,000`:**
-   - Each kata currently holds a static hand-authored `structural_metadata.parameter_tuples` list (1 tuple per belt): `url-shortener` (`3`), `notification-service` (`3`), `news-feed` (`4`), `vietnam-toll-network` (`4`).
-   - `SessionSampler.sample_session()` (`backend/src/designdojo/loaders/session_sampler.py`) currently selects `pool_c[0]` deterministically with no seed, no rotation window, and no user-facing variant name.
-2. **Beginner (`white` belt) rotation is bottlenecked on 1 template:**
-   - `url-shortener`: `white → green` *(only White-belt kata today)*
-   - `notification-service`: `yellow → blue`
+1. **Actual session count today is `20`, not `~1,000`:**
+   - Each kata holds a static hand-authored `structural_metadata.parameter_tuples` list, covering every belt in its `belt_range` and sometimes holding two tuples at the same belt: `url-shortener` (`4`), `notification-service` (`5`), `news-feed` (`6`), `vietnam-toll-network` (`5`).
+   - `SessionSampler.sample_session()` (`backend/src/designdojo/loaders/session_sampler.py`) accepts `seed` and `recent_tuples`, so the pool rotates per owner instead of always selecting `pool_c[0]`; a tuple is only repeated once the belt's fresh pool is exhausted (#44). Named variants are still post-submission (#43).
+2. **Beginner (`white` belt) rotation has 2 templates:**
+   - `url-shortener`: `white → green`
+   - `notification-service`: `white → blue` *(single-channel transactional emailer floor)*
    - `news-feed`: `yellow → black`
    - `vietnam-toll-network`: `yellow → black`
 3. **Hardcoded `problem_id` & domain leaks must be decoupled first (Phase 0):**
@@ -31,14 +31,14 @@ Decouple runtime logic from literal `problem_id` values so new Path A skins requ
 - Refactor `extractor.py`, `workflow.py`, `analyst.py`, `fact_checker.py`, and `bank_math.py` to resolve rules via `template_id`, `scale_input`, `derived_scale_metrics`, and optional per-skin `completeness_cues`.
 - Add regression tests verifying an unseen Path A skin (e.g., `smart-airport-parking` using `edge_sync_sla`, `pastebin-vault` using `kv_redirect`) inherits detectors and scale math with zero Python branches.
 
-### Phase 1 — Constrained Axis Enumerator (`14` → `~80–120` High-Signal Tuples on 4 Templates)
+### Phase 1 — Constrained Axis Enumerator (`20` → `~80–120` High-Signal Tuples on 4 Templates)
 Instead of naive Cartesian `3^5 = 243` expansion (which creates contradictory combos and cosmetic duplicates like `3yr` vs `5yr` retention), define **architecturally distinct axes** where each axis flips a real system-design decision (single-DB vs. sharded, sync vs. async, strong vs. eventual, push vs. hybrid pull, local edge vs. cloud):
 - Target **`15–30` validated, architecturally distinct tuples per template** (`~80–120` high-signal sessions across the existing 4 templates).
 - Build `scripts/enumerate_variants.py` with:
   1. Declarative `parameter_axes` + explicit incompatibility rules (`forbid` predicates).
   2. Automatic `derive_scale_metrics()` + `compute_difficulty_score()` belt partitioning across `[floor, ceiling]`.
   3. Automatic `scripts/validate_bank_entry.py` verification (`C5` renderability, zero fact conflicts, enumerated `consistency_collisions`).
-- Add a `white`-belt floor variant to `notification-service` (*Simple Transactional Emailer*) or prioritize `kv_redirect` skins first so beginners have immediate rotation variety.
+- ✅ Done (#92): `notification-service` now floors at `white` with `notif_single_channel_white` (*Simple Transactional Emailer*), giving beginners a second white-belt template.
 
 ### Phase 2 — Presentation & Daily Retention UX (Same 4 Templates, Zero "Rerun" Feel)
 Surface the tuple space directly as product UX:

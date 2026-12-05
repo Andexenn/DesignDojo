@@ -120,6 +120,44 @@
         }
       },
       {
+        "tuple_id": "toll_ledger_blue",
+        "calibrated_belt": "blue",
+        "num_consistency_collisions": 2,
+        "consistency_collisions": [
+          {
+            "id": "C-1",
+            "req_a": "Toll gate must never block bridge traffic (<100ms local edge decision)",
+            "req_b": "Fee calculated by synchronous external third-party API call at the gate",
+            "tension": "blocking physical lanes on an external 150ms-2,000ms fee call breaks non-stop throughput"
+          },
+          {
+            "id": "C-2",
+            "req_a": "Every passage is appended once to an immutable transaction ledger",
+            "req_b": "Operators query history by vehicle, owner, plaza, and time window with seconds-level freshness",
+            "tension": "append-optimized writes and multi-dimensional read indexes compete for the same store unless the ledger is split from a read-optimized projection"
+          }
+        ],
+        "num_completeness_categories": 4,
+        "num_assumed_basis_ticks_expected": 2,
+        "architectural_thresholds_crossed": 3,
+        "num_stakeholders": 2,
+        "realtime_and_eventual_both_required": true,
+        "canonical_architecture_survives": true,
+        "breaking_reasons": [],
+        "scale_input": {
+          "vehicles_per_day": 2000000,
+          "bridges": 20,
+          "read_write_ratio": 2.0,
+          "record_bytes": 200,
+          "retention_years": 7,
+          "peak_factor": 4.0
+        },
+        "clarification_overrides": {
+          "scale": "Regional operator: 2M vehicle passages/day across 20 toll bridges (~23.1/sec average, 4x peak, 200B per transaction).",
+          "third_party_sla": "External toll-fee API averages 150ms p50, spikes to 2,000ms p99, and returns ambiguous timeouts."
+        }
+      },
+      {
         "tuple_id": "toll_tet_black",
         "calibrated_belt": "black",
         "num_consistency_collisions": 3,
