@@ -13,12 +13,13 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from designdojo.api.router import api_router
 from designdojo.config import Settings, settings
 from designdojo.core.ssh_tunnel import SshTunnelConfig, ssh_tunnel_manager
+from designdojo.core.usage_store import QuotaExceeded
 from designdojo.graph.checkpointer import checkpointer
 from designdojo.llm.http_pool import shutdown_http_pools, startup_http_pools
 from designdojo.services.interview_service import InterviewService
@@ -74,6 +75,17 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
         lifespan=lifespan,
     )
     application.state.interview_service = InterviewService(checkpointer=checkpointer)
+
+    @application.exception_handler(QuotaExceeded)
+    async def _quota_exceeded_handler(
+        request: Request, exc: QuotaExceeded
+    ) -> JSONResponse:
+        """Return the standard 429 headers plus a machine-readable quota body."""
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"detail": exc.detail, **exc.payload},
+            headers=exc.headers,
+        )
 
     # CORS configuration (never pair wildcard '*' with allow_credentials=True per Fetch/CORS spec)
     cors_origins = cfg.cors_origins_list or ["*"]
