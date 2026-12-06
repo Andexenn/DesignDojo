@@ -13,6 +13,8 @@ from designdojo.core.auth import (
     verify_password,
 )
 from designdojo.core.dependencies import get_auth_service
+from designdojo.core.rate_limiter import free_tier_rate_limiter
+from designdojo.core.usage_store import UsageStore
 from designdojo.main import app
 from designdojo.services.auth_service import AuthError, AuthService
 from designdojo.services.auth_store import AuthStore
@@ -86,6 +88,50 @@ def test_logout_revokes_refresh_token(tmp_path: Path, monkeypatch: pytest.Monkey
     service.logout(pair.refresh_token)
     with pytest.raises(AuthError):
         service.refresh(pair.refresh_token)
+
+
+def test_cloud_auth_rate_limit_allows_flow_and_returns_429(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Cloud ``/auth/*`` must price attempts via the durable store, not 500 on it."""
+    service = _service(tmp_path, monkeypatch)
+    monkeypatch.setattr(settings, "deployment_mode", "cloud")
+    monkeypatch.setattr(settings, "auth_rate_limit_per_hour", 3)
+    monkeypatch.setattr(
+        free_tier_rate_limiter,
+        "store",
+        UsageStore(db_path=tmp_path / "usage.db"),
+    )
+    app.dependency_overrides[get_auth_service] = lambda: service
+    credentials = {"email": "cloud@y.com", "password": "password123"}
+    try:
+        with TestClient(app) as client:
+            signup = client.post("/auth/signup", json=credentials)
+            assert signup.status_code == 201
+
+            login = client.post("/auth/login", json=credentials)
+            assert login.status_code == 200
+
+            refreshed = client.post(
+                "/auth/refresh",
+                json={"refresh_token": login.json()["refresh_token"]},
+            )
+            assert refreshed.status_code == 200
+
+            limited = client.post("/auth/login", json=credentials)
+            assert limited.status_code == 429
+            assert limited.headers["X-RateLimit-Limit"] == "3"
+            assert limited.headers["X-RateLimit-Remaining"] == "0"
+            assert "Retry-After" in limited.headers
+            body = limited.json()
+            assert body["code"] == "RATE_LIMITED"
+            assert body["dimension"] == "auth"
+            assert "Bring Your Own Key" not in body["detail"]
+    finally:
+        app.dependency_overrides.clear()
+
+    # Auth attempts live under their own period key, so interview counters stay at 0.
+    assert free_tier_rate_limiter.snapshot(subject="ip:testclient").turns_used == 0
 
 
 def test_store_never_keeps_plaintext_secrets(

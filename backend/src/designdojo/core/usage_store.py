@@ -32,7 +32,7 @@ from designdojo.core.db import (
 )
 from fastapi import HTTPException
 
-UsageBucket = Literal["turns", "sessions", "tokens"]
+UsageBucket = Literal["turns", "sessions", "tokens", "auth"]
 
 _UPSERT_SQLITE = """
 INSERT INTO usage_quotas (
@@ -75,7 +75,18 @@ CREATE TABLE IF NOT EXISTS usage_quotas (
 """
 
 _PERIOD_TYPE = "hour"
+_AUTH_PERIOD_TYPE = "auth_hour"
 _READY_LOCK = threading.Lock()
+
+
+def _period_type(bucket: UsageBucket) -> str:
+    """Period key for a bucket.
+
+    Auth attempts share the ``usage_quotas`` table but live under their own
+    period key, so they never contaminate the Free Tier interview counters
+    stored under ``"hour"``.
+    """
+    return _AUTH_PERIOD_TYPE if bucket == "auth" else _PERIOD_TYPE
 
 
 @dataclass(frozen=True)
@@ -129,11 +140,17 @@ class QuotaExceeded(HTTPException):
         retry_after: int,
     ) -> None:
         scope = "per account" if subject.startswith("user:") else "per IP"
-        detail = (
-            f"Free tier rate limit reached ({limit} {bucket}/hour {scope}). "
-            "Open Settings -> Bring Your Own Key (or Connect with OpenRouter) "
-            "for unlimited turns with zero server key storage."
-        )
+        if bucket == "auth":
+            detail = (
+                f"Too many authentication attempts ({limit}/hour {scope}). "
+                "Please wait before trying again."
+            )
+        else:
+            detail = (
+                f"Free tier rate limit reached ({limit} {bucket}/hour {scope}). "
+                "Open Settings -> Bring Your Own Key (or Connect with OpenRouter) "
+                "for unlimited turns with zero server key storage."
+            )
         super().__init__(
             status_code=429,
             detail=detail,
@@ -144,7 +161,16 @@ class QuotaExceeded(HTTPException):
                 "X-RateLimit-Reset": str(reset_at),
             },
         )
-        self.payload: dict[str, object] = {
+        if bucket == "auth":
+            self.payload: dict[str, object] = {
+                "code": "RATE_LIMITED",
+                "dimension": "auth",
+                "limit": limit,
+                "reset_at": reset_at,
+                "retry_after": retry_after,
+            }
+            return
+        self.payload = {
             "code": "QUOTA_EXCEEDED",
             "dimension": bucket,
             "limit": limit,
@@ -260,13 +286,16 @@ class UsageStore:
         amount: int,
     ) -> None:
         amounts = {"turns": 0, "sessions": 0, "tokens": 0}
-        amounts[bucket] = max(0, int(amount))
+        col = "turns" if bucket == "auth" else bucket
+        if col not in ("turns", "sessions", "tokens"):
+            raise ValueError(f"Unknown usage bucket: {bucket!r}")
+        amounts[col] = max(0, int(amount))
         sql = _UPSERT_MYSQL if self._backend == "mysql" else _UPSERT_SQLITE
         conn.execute(
             sql,
             (
                 subject,
-                _PERIOD_TYPE,
+                _period_type(bucket),
                 period_start,
                 amounts["turns"],
                 amounts["sessions"],
@@ -324,7 +353,7 @@ class UsageStore:
                 bucket=bucket,
                 amount=amount,
             )
-            row = conn.fetchone(_SELECT_SQL, (subject, _PERIOD_TYPE, period_start))
+            row = conn.fetchone(_SELECT_SQL, (subject, _period_type(bucket), period_start))
             used = self._used_from_row(row, bucket)
             if used > limit:
                 self._raise_limit(
@@ -347,7 +376,7 @@ class UsageStore:
     def _used_from_row(row: tuple[object, ...] | None, bucket: UsageBucket) -> int:
         if not row:
             return 0
-        index = {"turns": 0, "sessions": 1, "tokens": 2}[bucket]
+        index = {"turns": 0, "sessions": 1, "tokens": 2, "auth": 0}[bucket]
         return int(row[index] or 0)
 
     def _raise_limit(
@@ -389,6 +418,13 @@ class UsageStore:
         bucket: UsageBucket,
         now: float | None = None,
     ) -> int:
+        if bucket == "auth":
+            period_start = self.period_start(now)
+            with self._connect() as conn:
+                row = conn.fetchone(
+                    _SELECT_SQL, (subject, _period_type("auth"), period_start)
+                )
+            return self._used_from_row(row, "auth")
         return self.snapshot(subject=subject, now=now).used(bucket)
 
     def remaining(

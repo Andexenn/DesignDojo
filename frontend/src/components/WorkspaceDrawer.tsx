@@ -65,7 +65,7 @@ export function WorkspaceDrawer({
 }: WorkspaceDrawerProps) {
   const [editorMode, setEditorMode] = useState<"draw" | "text">("draw");
   const [isExpanded, setIsExpanded] = useState<boolean>(false);
-  const [drawerWidth, setDrawerWidth] = useState<number>(460);
+  const [drawerWidth, setDrawerWidth] = useState<number>(480);
   const resizeRef = useRef<{ startX: number; startWidth: number } | null>(null);
   const touchStartRef = useRef<number | null>(null);
   const TABS: WorkspaceTab[] = ["doc", "whiteboard", "notes", "rubric"];
@@ -144,9 +144,9 @@ export function WorkspaceDrawer({
           }}
         />
         {/* Drawer Header */}
-        <div className="h-14 px-4 border-b border-white/[0.07] flex items-center justify-between shrink-0">
+        <div className="h-14 px-3 gap-2 border-b border-white/[0.07] flex items-center justify-between shrink-0">
           <div
-            className="flex items-center gap-1 p-1 rounded-xl bg-white/[0.03] border border-white/[0.06] overflow-x-auto max-w-[70vw]"
+            className="flex items-center gap-1 p-1 rounded-xl bg-white/[0.03] border border-white/[0.06] overflow-x-auto flex-1 min-w-0"
             onTouchStart={(event) => {
               touchStartRef.current = event.touches[0]?.clientX ?? null;
             }}
@@ -168,42 +168,42 @@ export function WorkspaceDrawer({
             <button
               type="button"
               onClick={() => onTabChange("doc")}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors shrink-0 ${
+              className={`px-2 py-1.5 rounded-lg text-[11px] font-medium flex items-center gap-1 transition-colors shrink-0 ${
                 tab === "doc"
                   ? "bg-elevated text-slate-100 shadow-sm"
                   : "text-slate-400 hover:text-slate-200"
               }`}
             >
-              <BookOpen className="w-3.5 h-3.5" />
+              <BookOpen className="w-3 h-3" />
               <span>Design Doc</span>
             </button>
 
             <button
               type="button"
               onClick={() => onTabChange("whiteboard")}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors shrink-0 ${
+              className={`px-2 py-1.5 rounded-lg text-[11px] font-medium flex items-center gap-1 transition-colors shrink-0 ${
                 tab === "whiteboard"
                   ? "bg-elevated text-slate-100 shadow-sm"
                   : "text-slate-400 hover:text-slate-200"
               }`}
             >
-              <PenTool className="w-3.5 h-3.5" />
+              <PenTool className="w-3 h-3" />
               <span>Architecture</span>
             </button>
 
             <button
               type="button"
               onClick={() => onTabChange("notes")}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors ${
+              className={`px-2 py-1.5 rounded-lg text-[11px] font-medium flex items-center gap-1 transition-colors shrink-0 ${
                 tab === "notes"
                   ? "bg-elevated text-slate-100 shadow-sm"
                   : "text-slate-400 hover:text-slate-200"
               }`}
             >
-              <ListChecks className="w-3.5 h-3.5" />
+              <ListChecks className="w-3 h-3" />
               <span>Discovered</span>
               {discoveredCount > 0 && (
-                <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-bamboo/15 text-bamboo">
+                <span className="px-1 py-0.2 rounded-full text-[10px] font-mono bg-bamboo/15 text-bamboo">
                   {discoveredCount}
                 </span>
               )}
@@ -212,13 +212,13 @@ export function WorkspaceDrawer({
             <button
               type="button"
               onClick={() => onTabChange("rubric")}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors shrink-0 ${
+              className={`px-2 py-1.5 rounded-lg text-[11px] font-medium flex items-center gap-1 transition-colors shrink-0 ${
                 tab === "rubric"
                   ? "bg-elevated text-slate-100 shadow-sm"
                   : "text-slate-400 hover:text-slate-200"
               }`}
             >
-              <Target className="w-3.5 h-3.5" />
+              <Target className="w-3 h-3" />
               <span>Rubric</span>
             </button>
           </div>
@@ -227,7 +227,7 @@ export function WorkspaceDrawer({
             type="button"
             onClick={onClose}
             aria-label="Collapse workspace"
-            className="w-8 h-8 rounded-lg hover:bg-white/[0.06] text-slate-400 hover:text-slate-200 flex items-center justify-center transition-colors"
+            className="w-8 h-8 shrink-0 rounded-lg hover:bg-white/[0.06] text-slate-400 hover:text-slate-200 flex items-center justify-center transition-colors"
             title="Collapse workspace"
           >
             <X className="w-4 h-4" />
