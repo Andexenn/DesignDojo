@@ -14,7 +14,12 @@ from designdojo.core.dependencies import (
     get_checkpointer,
     get_settings,
 )
-from designdojo.core.rate_limiter import extract_client_ip, free_tier_rate_limiter, ip_subject
+from designdojo.core.rate_limiter import (
+    PacerConfig,
+    extract_client_ip,
+    free_tier_rate_limiter,
+    ip_subject,
+)
 from designdojo.core.session_access import identity_from_token
 from designdojo.graph.checkpointer import InterviewCheckpointer
 from designdojo.schemas.auth import (
@@ -46,6 +51,10 @@ def _rate_limit(request: Request) -> None:
             bucket="auth",
             subject=ip_subject(request),
             limit_per_hour=settings.auth_rate_limit_per_hour,
+            pacer=PacerConfig(
+                burst=settings.auth_rate_limit_burst,
+                interval_seconds=settings.auth_rate_limit_interval_seconds,
+            ),
         )
 
 

@@ -465,3 +465,147 @@ async def test_usage_endpoint_marks_byok_as_exempt(
     assert body["free_tier"] is True
     assert body["exempt"] is True
     assert body["turns_remaining"] == 1
+
+
+@pytest.mark.asyncio
+async def test_turn_pacer_blocks_burst_without_consuming_hourly_quota(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app, _ = _cloud_app(
+        tmp_path,
+        monkeypatch,
+        free_tier_turns_per_hour=10,
+        free_tier_sessions_per_hour=5,
+        free_tier_turn_pacer_burst=1,
+        free_tier_turn_pacer_interval_seconds=30.0,
+    )
+    _fake_llm(monkeypatch)
+
+    byok_headers = {
+        "X-LLM-Provider": "openai",
+        "X-LLM-API-Key": "sk-user-pacer-bypass-123456",
+    }
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        sid = await _start(client)
+        first = await client.post(
+            "/interview/turn",
+            headers=_guest_headers(),
+            json={
+                "session_id": sid,
+                "user_message": "Turn 1",
+                "client_turn_id": "pacer-1",
+            },
+        )
+        assert first.status_code == 200, first.text
+        assert first.headers["X-RateLimit-Limit"] == "10"
+        assert first.headers["X-RateLimit-Remaining"] == "9"
+
+        paced = await client.post(
+            "/interview/turn",
+            headers=_guest_headers(),
+            json={
+                "session_id": sid,
+                "user_message": "Turn 2 too fast",
+                "client_turn_id": "pacer-2",
+            },
+        )
+        assert paced.status_code == 429, paced.text
+        body = paced.json()
+        assert paced.headers["X-RateLimit-Limit"] == "1"
+        assert paced.headers["X-RateLimit-Remaining"] == "0"
+        assert int(paced.headers["Retry-After"]) > 0
+        assert body["code"] == "RATE_LIMITED"
+        assert body["dimension"] == "turns"
+        assert "byok" in body["upgrade_options"]
+
+        stream_paced = await client.post(
+            f"/interview/{sid}/turns/stream",
+            headers=_guest_headers(),
+            json={
+                "session_id": sid,
+                "user_message": "Stream too fast",
+                "client_turn_id": "pacer-stream-2",
+            },
+        )
+        assert stream_paced.status_code == 429
+        assert stream_paced.json()["code"] == "RATE_LIMITED"
+
+        usage = await client.get("/interview/usage", headers=_guest_headers())
+        assert usage.status_code == 200
+        assert usage.json()["turns_used"] == 1
+        assert usage.json()["turns_remaining"] == 9
+
+        byok = await client.post(
+            "/interview/turn",
+            headers={**_guest_headers(), **byok_headers},
+            json={
+                "session_id": sid,
+                "user_message": "BYOK turn bypasses pacer",
+                "client_turn_id": "pacer-byok",
+            },
+        )
+        assert byok.status_code == 200, byok.text
+        assert "Retry-After" not in byok.headers
+
+
+@pytest.mark.asyncio
+async def test_global_llm_pacer_caps_aggregate_turns_across_users(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app, _ = _cloud_app(
+        tmp_path,
+        monkeypatch,
+        free_tier_turns_per_hour=10,
+        free_tier_sessions_per_hour=5,
+        free_tier_turn_pacer_burst=5,
+        free_tier_turn_pacer_interval_seconds=15.0,
+        global_llm_pacer_burst=1,
+        global_llm_pacer_interval_seconds=30.0,
+    )
+    _fake_llm(monkeypatch)
+
+    token_a = create_guest_token(guest_id="global-user-a", secret=TEST_SECRET, ttl_seconds=3600)
+    token_b = create_guest_token(guest_id="global-user-b", secret=TEST_SECRET, ttl_seconds=3600)
+    headers_a = {"Authorization": f"Bearer {token_a}", "X-Forwarded-For": "203.0.113.51"}
+    headers_b = {"Authorization": f"Bearer {token_b}", "X-Forwarded-For": "203.0.113.52"}
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        sid_a = (
+            await client.post(
+                "/interview/start", headers=headers_a, json={"problem": "url-shortener"}
+            )
+        ).json()["session_id"]
+        sid_b = (
+            await client.post(
+                "/interview/start", headers=headers_b, json={"problem": "url-shortener"}
+            )
+        ).json()["session_id"]
+
+        ok_a = await client.post(
+            "/interview/turn",
+            headers=headers_a,
+            json={"session_id": sid_a, "user_message": "User A turn", "client_turn_id": "ga-1"},
+        )
+        assert ok_a.status_code == 200, ok_a.text
+
+        rejected_b = await client.post(
+            "/interview/turn",
+            headers=headers_b,
+            json={"session_id": sid_b, "user_message": "User B turn", "client_turn_id": "gb-1"},
+        )
+        assert rejected_b.status_code == 429, rejected_b.text
+        body_b = rejected_b.json()
+        assert body_b["code"] == "RATE_LIMITED"
+        assert body_b["dimension"] == "global_llm"
+        assert body_b["scope"] == "global"
+        assert "byok" in body_b["upgrade_options"]
+        assert int(rejected_b.headers["Retry-After"]) > 0
+
+        usage_b = await client.get("/interview/usage", headers=headers_b)
+        assert usage_b.status_code == 200
+        assert usage_b.json()["turns_used"] == 0

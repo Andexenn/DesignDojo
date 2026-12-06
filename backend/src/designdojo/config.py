@@ -198,6 +198,16 @@ class Settings(BaseSettings):
     auth_refresh_token_days: int = 30
     auth_password_min_length: int = 8
     auth_rate_limit_per_hour: int = 30
+    # Leaky-bucket / GCRA pacing (steady-rate shaping; B=1 -> strict zero-burst, T<=0 disables).
+    auth_rate_limit_burst: int = 3
+    auth_rate_limit_interval_seconds: float = 15.0
+
+    free_tier_turn_pacer_burst: int = 3
+    free_tier_turn_pacer_interval_seconds: float = 15.0
+
+    # Optional Layer-2 app-wide global LLM pacer across all Free Tier users (0.0 disables).
+    global_llm_pacer_burst: int = 10
+    global_llm_pacer_interval_seconds: float = 0.0
     # Guests get an opaque session identity without signing up; its token lifetime
     # also bounds how long an unclaimed guest session stays reachable from a browser.
     auth_guest_token_days: int = 30
