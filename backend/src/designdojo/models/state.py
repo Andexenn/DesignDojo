@@ -4,6 +4,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from designdojo.constants.architecture import CORE_COVERAGE_TOPICS
 from designdojo.constants.interview import make_speaking_turns
 
 AgentId = Literal["moderator", "analyst", "architect", "skeptic", "hiring_manager"]
@@ -176,6 +177,11 @@ class InterviewState(BaseModel):
     activeScenario: str | None = None
     stuckCounter: int = 0
     coverage: dict[str, CoverageTopic] = Field(default_factory=dict)
+    # Canonical deep-dive checklist so the UI can show outstanding topics before
+    # wrap-up. `coverage` only records topics once they are addressed (#33).
+    coverage_topics: list[str] = Field(
+        default_factory=lambda: list(CORE_COVERAGE_TOPICS)
+    )
     toolCalls: list[ToolExecutionRecord] = Field(default_factory=list)
     speakingTurns: dict[AgentId, int] = Field(default_factory=make_speaking_turns)
     scorecardDraft: ScorecardDraft = Field(default_factory=ScorecardDraft)

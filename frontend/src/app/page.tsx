@@ -168,6 +168,7 @@ export default function DesignDojoApp() {
     useState<RequirementsSnapshot>(EMPTY_REQUIREMENTS);
   const [designDoc, setDesignDoc] = useState<DesignDoc>(EMPTY_DESIGN_DOC);
   const [coverage, setCoverage] = useState<Record<string, CoverageTopic>>({});
+  const [coverageTopics, setCoverageTopics] = useState<string[]>([]);
   const [activeScenario, setActiveScenario] = useState<string | null>(null);
   const [demoStage, setDemoStage] = useState<string | null>(null);
   const [finalScorecard, setFinalScorecard] = useState<ScorecardResult | null>(null);
@@ -666,6 +667,9 @@ export default function DesignDojoApp() {
       if (st.coverage) {
         setCoverage(st.coverage);
       }
+      if (Array.isArray(st.coverage_topics)) {
+        setCoverageTopics(st.coverage_topics);
+      }
       setActiveScenario(st.activeScenario ?? null);
       setDemoStage(st.demo_stage ?? null);
 
@@ -701,6 +705,7 @@ export default function DesignDojoApp() {
     setRequirements(EMPTY_REQUIREMENTS);
     setDesignDoc(EMPTY_DESIGN_DOC);
     setCoverage({});
+    setCoverageTopics([]);
     setActiveScenario(null);
     setFinalScorecard(null);
     setQueuedQuestions([]);
@@ -761,6 +766,8 @@ export default function DesignDojoApp() {
       setDemoStage(st.demo_stage ?? null);
       if (st.target_belt) setSelectedBelt(st.target_belt);
       setDesignDoc(st.designDoc || EMPTY_DESIGN_DOC);
+      setCoverage(st.coverage || {});
+      setCoverageTopics(Array.isArray(st.coverage_topics) ? st.coverage_topics : []);
 
       const initialMetricsRaw = st.route?.turn_metrics;
       if (initialMetricsRaw && typeof initialMetricsRaw === "object") {
@@ -1444,6 +1451,7 @@ export default function DesignDojoApp() {
     setRequirements(st.requirements || EMPTY_REQUIREMENTS);
     setDesignDoc(st.designDoc || EMPTY_DESIGN_DOC);
     setCoverage(st.coverage || {});
+    setCoverageTopics(st.coverage_topics || []);
     setActiveScenario(st.activeScenario ?? null);
     setDemoStage(st.demo_stage ?? null);
     setFinalScorecard(st.finalScorecard ?? null);
@@ -2422,6 +2430,8 @@ export default function DesignDojoApp() {
               requirements={requirements}
               designDoc={designDoc}
               coverage={coverage}
+              coverageTopics={coverageTopics}
+              stage={stage}
               activeScenario={activeScenario}
             />
           </div>

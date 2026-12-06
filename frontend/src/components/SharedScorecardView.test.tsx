@@ -29,5 +29,6 @@ describe("SharedScorecardView", () => {
     expect(screen.getByText("Solid sharding plan.")).toBeInTheDocument();
     expect(screen.getByText("Clear capacity math")).toBeInTheDocument();
     expect(screen.getByText(/We shard by short code/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /markdown/i })).toBeInTheDocument();
   });
 });

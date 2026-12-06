@@ -198,6 +198,7 @@ export interface InterviewStatePayload {
   componentsMentioned?: string[];
   activeScenario?: string | null;
   coverage?: Record<string, CoverageTopic>;
+  coverage_topics?: string[];
   speakingTurns?: Record<string, number>;
   finalScorecard?: ScorecardResult | null;
   lastSpeaker?: AgentId;
