@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { Award, Check, Quote, Sparkles } from "lucide-react";
+import { Award, Check, Download, Quote, Sparkles } from "lucide-react";
 
 import { BELTS } from "@/lib/dojo-constants";
+import { downloadScorecardMarkdown } from "@/lib/scorecard-markdown";
 import type { SharedScorecard } from "@/lib/types";
 
 import { MessageText } from "./MessageText";
@@ -28,9 +29,19 @@ export function SharedScorecardView({ scorecard }: { scorecard: SharedScorecard 
               DesignDojo · Verified Scorecard
             </span>
           </div>
-          <span className="rounded-full border border-white/[0.08] bg-white/[0.04] px-2 py-1 font-mono text-[10px] uppercase text-slate-400">
-            {scorecard.status === "provisional" ? "Provisional" : "Complete"}
-          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => downloadScorecardMarkdown(scorecard)}
+              className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.04] px-2.5 py-1 font-mono text-[10px] uppercase text-slate-300 transition-colors hover:bg-white/[0.08]"
+            >
+              <Download className="h-3 w-3" />
+              Markdown
+            </button>
+            <span className="rounded-full border border-white/[0.08] bg-white/[0.04] px-2 py-1 font-mono text-[10px] uppercase text-slate-400">
+              {scorecard.status === "provisional" ? "Provisional" : "Complete"}
+            </span>
+          </div>
         </header>
 
         <section className="rounded-2xl border border-white/[0.08] bg-tatami/90 p-5 sm:p-6">

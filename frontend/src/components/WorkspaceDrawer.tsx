@@ -8,11 +8,13 @@ import {
   ListChecks,
   Network,
   PenTool,
+  Target,
   Trash2,
   X,
 } from "lucide-react";
 import { ArchitectureCanvas } from "@/components/ArchitectureCanvas";
 import { DesignDocPanel } from "@/components/DesignDocPanel";
+import { RubricProgressPanel } from "@/components/RubricProgressPanel";
 import {
   type DiagramState,
   parseWhiteboardToDiagram,
@@ -22,10 +24,11 @@ import type {
   CoverageTopic,
   DesignDoc,
   RequirementsSnapshot,
+  StageKey,
   WhiteboardGraph,
 } from "@/lib/types";
 
-export type WorkspaceTab = "doc" | "whiteboard" | "notes";
+export type WorkspaceTab = "doc" | "whiteboard" | "notes" | "rubric";
 
 interface WorkspaceDrawerProps {
   isOpen: boolean;
@@ -39,6 +42,8 @@ interface WorkspaceDrawerProps {
   requirements: RequirementsSnapshot;
   designDoc: DesignDoc;
   coverage: Record<string, CoverageTopic>;
+  coverageTopics: string[];
+  stage: StageKey;
   activeScenario: string | null;
 }
 
@@ -54,6 +59,8 @@ export function WorkspaceDrawer({
   requirements,
   designDoc,
   coverage,
+  coverageTopics,
+  stage,
   activeScenario,
 }: WorkspaceDrawerProps) {
   const [editorMode, setEditorMode] = useState<"draw" | "text">("draw");
@@ -61,7 +68,7 @@ export function WorkspaceDrawer({
   const [drawerWidth, setDrawerWidth] = useState<number>(460);
   const resizeRef = useRef<{ startX: number; startWidth: number } | null>(null);
   const touchStartRef = useRef<number | null>(null);
-  const TABS: WorkspaceTab[] = ["doc", "whiteboard", "notes"];
+  const TABS: WorkspaceTab[] = ["doc", "whiteboard", "notes", "rubric"];
 
   const [diagram, setDiagram] = useState<DiagramState>(() =>
     parseWhiteboardToDiagram(whiteboard)
@@ -201,6 +208,19 @@ export function WorkspaceDrawer({
                 </span>
               )}
             </button>
+
+            <button
+              type="button"
+              onClick={() => onTabChange("rubric")}
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors shrink-0 ${
+                tab === "rubric"
+                  ? "bg-elevated text-slate-100 shadow-sm"
+                  : "text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              <Target className="w-3.5 h-3.5" />
+              <span>Rubric</span>
+            </button>
           </div>
 
           <button
@@ -322,6 +342,8 @@ export function WorkspaceDrawer({
               </div>
             )}
           </div>
+        ) : tab === "rubric" ? (
+          <RubricProgressPanel stage={stage} coverage={coverage} topics={coverageTopics} />
         ) : (
           /* Discovered Notes Tab (Strictly Zero Spoilers — Populated ONLY From Real State) */
           <div className="flex-1 overflow-y-auto p-4 space-y-5">

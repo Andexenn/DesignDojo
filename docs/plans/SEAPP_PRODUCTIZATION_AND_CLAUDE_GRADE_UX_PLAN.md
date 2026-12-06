@@ -3,7 +3,7 @@
 
 > **Mục tiêu:** Đưa DesignDojo từ một hệ thống AI sparring kỹ thuật mạnh thành một **ứng dụng phần mềm thương mại hoàn chỉnh (Production SaaS)** đạt chuẩn đánh giá của cuộc thi **SEApp** — hội tụ đầy đủ chiều sâu Kỹ thuật Phần mềm (Software Engineering), mô hình vận hành/kiếm tiền thực tế, bảo mật đa người dùng, và trải nghiệm hội thoại mượt mà như **Claude.ai / ChatGPT**.
 >
-> **Nền tảng hiện có đã vận hành:** Next.js + FastAPI + LangGraph 4 chặng + OCI MySQL HeatWave (versioned migrations) + OCI Vault (RAM-only secret injection) + Split-Tunnel OpenVPN (UIT GPU) + Podman (`vm-caddy` + `vm-cloudflared`) + `231` unit tests & `4` bộ Eval suites.
+> **Nền tảng hiện có đã vận hành:** Next.js + FastAPI + LangGraph 4 chặng + OCI MySQL HeatWave (versioned migrations) + OCI Vault (RAM-only secret injection) + Split-Tunnel OpenVPN (UIT GPU) + Podman (`vm-caddy` + `vm-cloudflared`) + `381` unit tests & `4` bộ Eval suites.
 
 ---
 
@@ -17,7 +17,7 @@
 | :--- | :--- | :--- |
 | **Kiến trúc nghiệp vụ** | 1 prompt dài nhồi lịch sử chat | **State Machine đa tác nhân** (Moderator -> Analyst / Architect / Skeptic / Hiring Grader), quản lý 4 chặng (`Clarify -> High-Level -> Deep Dive -> Wrap-Up`) + cấp đai (`Belt`) |
 | **Độ tin cậy dữ liệu** | Mất state khi reload, gửi trùng khi lag | **Checkpointer có Optimistic Concurrency Control**, bảng `interview_idempotency` chống gửi trùng theo `client_turn_id`, versioned MySQL migrations có kiểm checksum |
-| **Kiểm thử & Đảm bảo chất lượng** | Test bằng tay, "cảm thấy ổn" | **231 unit/integration tests**, CI tự động, **4 bộ Eval suites** (`frozen`, `dev`, `held_out`, `mq`) tách biệt dữ liệu mù để đo hồi quy hành vi AI |
+| **Kiểm thử & Đảm bảo chất lượng** | Test bằng tay, "cảm thấy ổn" | **381 unit/integration tests**, CI tự động, **4 bộ Eval suites** (`frozen`, `dev`, `held_out`, `mq`) tách biệt dữ liệu mù để đo hồi quy hành vi AI |
 | **Bảo mật & Multi-tenant** | Lưu key chung hoặc lộ trên server | **Stateless Zero-Persistence BYOK**, Anti-SSRF DNS guard, OCI Vault nạp secret chỉ trên RAM `/dev/shm`, Zero-Trust Cloudflare Tunnel |
 | **Quan sát & Vận hành (Observability)** | Không biết chậm ở đâu hay tốn bao nhiêu token | **Full-turn Trace Store** ghi latency, token, model, stage, speaker cho từng lượt -> mở rộng thành Cost & Quality Analytics |
 | **Sản phẩm & Thương mại (Cần bổ sung)** | Chưa có user, chưa có quota, chat chờ lâu | **Auth + Multi-device Sync + Persistent Quota/Rate Limit + Credit Ledger / VietQR Billing + Claude-grade Streaming & Artifacts UX** |
@@ -217,8 +217,11 @@ Tận dụng bộ migration runner đã có (`backend/src/designdojo/core/migrat
 
 ## 9. Kịch Bản Demo 5 Phút "Chốt Điểm Tính Chất Mềm" Trước Hội Đồng SEApp
 
-1. **Phút 0:00–1:00 (Zero-Friction & Claude-Grade UX):** Mở `https://designdojo.ryanandexen.qzz.io` bằng trình duyệt ẩn danh (Guest) -> vào thẳng bài *Vietnam Toll Network* -> gửi tin nhắn -> **stream từng token mượt mà + thấy rõ pipeline đa tác nhân (`Moderator -> Analyst`) + Live Design Doc bên phải tự điền thông số QPS**.
-2. **Phút 1:00–2:00 (Auth + Multi-Device + Security):** Bấm đăng nhập Google -> phiên Guest tự động gộp vào tài khoản -> mở điện thoại đăng nhập cùng tài khoản thấy ngay lịch sử vừa chat -> bấm thử **Rewind/Edit** 1 lượt cũ nhờ Checkpointer.
-3. **Phút 2:00–3:15 (Quota + Monetization thật):** Cho thấy thanh Quota giảm theo lượt, test chạm giới hạn hiện popup mượt -> bấm mua gói Credit bằng **VietQR thật (2.000đ)** -> quét điện thoại -> 3 giây sau webhook cộng credit vào `credit_ledger` và mở khoá **Pro Scorecard + Export PDF + Link chia sẻ**.
-4. **Phút 3:15–4:15 (BYOK Zero-Trust & Kiến trúc SE):** Mở tab Settings -> trình bày **Stateless BYOK** (không lưu key lên server, chống SSRF, OCI Vault trên RAM `/dev/shm`) -> mở **Trace Drawer / Admin Dashboard** cho giám khảo thấy latency, token cost, và quyết định định tuyến của từng agent.
-5. **Phút 4:15–5:00 (Chất lượng Kỹ thuật & DevOps):** Show nhanh GitHub CI/CD xanh (`231 tests` + `4 Eval suites` chống hồi quy AI), MySQL HeatWave migrations, và mô hình chi phí vận hành cực thấp nhờ Hybrid Cloud + UIT GPU Split-Tunnel VPN.
+1. **Phút 0:00–1:00 (Zero-Friction & Claude-Grade UX):** Mở `https://designdojo.ryanandexen.qzz.io` bằng trình duyệt ẩn danh (Guest) -> vào thẳng bài *Vietnam Toll Network* -> gửi tin nhắn -> **stream từng token mượt mà + thấy rõ pipeline đa tác nhân (`Moderator -> Analyst`) + Live Design Doc bên phải tự điền thông số QPS**. Mở thêm tab **Rubric** để cho thấy 4 chặng (`Clarify -> High-Level -> Deep Dive -> Wrap-Up`) và checklist coverage đang chuyển từ *Outstanding* sang *Addressed* ngay trước khi wrap-up.
+2. **Phút 1:00–2:00 (Auth + Multi-Device + Security):** Bấm **Save progress** -> đăng nhập email/password -> phiên Guest tự động gộp vào tài khoản -> mở điện thoại đăng nhập cùng tài khoản thấy ngay lịch sử vừa chat -> bấm thử **Rewind/Edit** 1 lượt cũ nhờ Checkpointer.
+3. **Phút 2:00–3:15 (Cost Governance & Output Value — không có luồng thanh toán):** Cho thấy **Usage Meter** phía trên composer giảm theo từng lượt (mặc định 20 turns/giờ; deployment demo có thể hạ `FREE_TIER_TURNS_PER_HOUR` để chạm giới hạn nhanh) -> khi cạn, server trả `429` với `X-RateLimit-*`, body `QUOTA_EXCEEDED` (`reset_at`, `upgrade_options: ["byok","pro"]`), UI hiện thẻ gọn gàng với 2 lựa chọn: **Use your own key** và **Upgrade** (hiện báo "plans coming soon" — trung thực rằng billing chưa ship) -> bấm **Use your own key** để tiếp tục ngay, tiến độ phiên không mất. Sau đó mở **Share Result** -> tải **Markdown scorecard** (rubric + evidence có số turn) để minh hoạ đầu ra có thể nộp cho giảng viên/reviewer.
+4. **Phút 3:15–4:15 (BYOK Zero-Trust & Kiến trúc SE):** Mở tab Settings -> trình bày **Stateless BYOK** (không lưu key lên server, chống SSRF, OCI Vault trên RAM `/dev/shm`) -> mở **Trace Drawer** cho giám khảo thấy latency, token cost, model và quyết định định tuyến của từng agent theo từng lượt.
+5. **Phút 4:15–5:00 (Chất lượng Kỹ thuật & DevOps):** Show nhanh GitHub CI/CD xanh (`381 tests` + `4 Eval suites` chống hồi quy AI: `frozen` 17 · `dev` 22 · `held_out` 10 · `mq` 18), MySQL HeatWave migrations, và mô hình chi phí vận hành cực thấp nhờ Hybrid Cloud + UIT GPU Split-Tunnel VPN.
+
+> **Lưu ý khi thuyết trình:** bản demo **không** cam kết thanh toán/credit thật. Phần **Quota + `429` + BYOK fallback** là cost-governance đã ship; ví credit, VietQR và webhook idempotent vẫn là roadmap (#24–#28) và nên được nói là "next" nếu giám khảo hỏi, không phải "đã có".
+
