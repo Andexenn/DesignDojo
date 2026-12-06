@@ -8,7 +8,6 @@ import {
   Award,
   Check,
   ImagePlus,
-  Network,
   PanelLeft,
   PanelRight,
   RotateCcw,
@@ -1920,23 +1919,6 @@ export default function DesignDojoApp() {
                 {hasUnreadNotes && !isWorkspaceOpen && (
                   <span className="w-1.5 h-1.5 rounded-full bg-bamboo absolute -top-0.5 -right-0.5" />
                 )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setWorkspaceTab("whiteboard");
-                  setIsWorkspaceOpen(true);
-                }}
-                className={`h-8 px-2.5 rounded-lg border text-xs flex items-center gap-1.5 transition-colors ${
-                  isWorkspaceOpen && workspaceTab === "whiteboard"
-                    ? "bg-katana/15 border-katana/40 text-katana"
-                    : "bg-transparent border-white/[0.07] text-slate-400 hover:text-slate-200 hover:bg-white/[0.04]"
-                }`}
-                title="Open the architecture diagram"
-              >
-                <Network className="w-3.5 h-3.5" />
-                <span className="hidden md:inline">Diagram</span>
               </button>
 
               <button
