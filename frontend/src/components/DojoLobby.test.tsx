@@ -26,7 +26,6 @@ describe("DojoLobby", () => {
         onSelectProblem={noop}
         onSelectBelt={noop}
         onEnterDojo={noop}
-        onStartDemo={noop}
         isStarting={false}
         conversationCount={0}
         traceCount={0}
@@ -73,7 +72,6 @@ describe("DojoLobby", () => {
         onSelectProblem={noop}
         onSelectBelt={noop}
         onEnterDojo={noop}
-        onStartDemo={noop}
         isStarting={false}
         conversationCount={0}
         traceCount={0}
@@ -110,7 +108,6 @@ describe("DojoLobby", () => {
         onSelectProblem={noop}
         onSelectBelt={noop}
         onEnterDojo={noop}
-        onStartDemo={noop}
         isStarting={false}
         conversationCount={0}
         traceCount={0}
@@ -123,5 +120,51 @@ describe("DojoLobby", () => {
     fireEvent.change(screen.getByLabelText(/search katas/i), { target: { value: "zzz" } });
     expect(screen.getByText(/no kata matches that search/i)).toBeInTheDocument();
     expect(screen.getByText("0/1 katas")).toBeInTheDocument();
+  });
+
+  it("does not render the demo seeded-session panel", () => {
+    render(
+      <DojoLobby
+        problems={problems}
+        selectedProblem="url-shortener"
+        selectedBelt=""
+        onSelectProblem={noop}
+        onSelectBelt={noop}
+        onEnterDojo={noop}
+        isStarting={false}
+        conversationCount={0}
+        traceCount={0}
+        onOpenConversations={noop}
+        onOpenConfig={noop}
+        onOpenTraces={noop}
+      />
+    );
+
+    expect(screen.queryByText(/seeded sessions, not a real candidate run/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/mid-clarification/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/wrap-ready/i)).not.toBeInTheDocument();
+  });
+
+  it("gives the kata scroll container top padding so selected cards are not clipped", () => {
+    render(
+      <DojoLobby
+        problems={problems}
+        selectedProblem="url-shortener"
+        selectedBelt=""
+        onSelectProblem={noop}
+        onSelectBelt={noop}
+        onEnterDojo={noop}
+        isStarting={false}
+        conversationCount={0}
+        traceCount={0}
+        onOpenConversations={noop}
+        onOpenConfig={noop}
+        onOpenTraces={noop}
+      />
+    );
+
+    const scroll = screen.getByTestId("kata-scroll");
+    expect(scroll.className).toMatch(/\bpt-2\b/);
+    expect(scroll.className).toMatch(/\boverflow-y-auto\b/);
   });
 });

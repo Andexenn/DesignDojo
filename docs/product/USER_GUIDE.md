@@ -115,9 +115,10 @@ The lobby is the entry point before a session starts.
 - **Target belt picker.** `Auto`, `white`, `yellow`, `green`, `blue`, `black`. `Auto` lets the
   sampler choose.
 - **Enter Dojo.** Starts a session and switches to the arena.
-- **Demo sessions.** Four seeded fixtures — `mid_clarifying`, `requirements_complete`,
-  `deep_dive`, `wrap_ready` — jump straight to a stage so a panel or scorecard can be
-  demonstrated. They are labelled as demo data and are excluded from quota accounting and
+- **Demo sessions.** The lobby has no demo or stage-shortcut buttons; every session starts from
+  **Enter Dojo**. Backend-seeded fixtures (`mid_clarifying`, `requirements_complete`,
+  `deep_dive`, `wrap_ready`) still exist via `POST /interview/start` with `demo_stage`, and a
+  session started that way is labelled as demo data and excluded from quota accounting and
   aggregate statistics.
 - **Panel strip.** Click a specialist chip to read its role and focus.
 - **Header controls.** Conversations, Traces, Settings, and the account control.
