@@ -80,7 +80,7 @@
 
 (designdojo_routes) {
 	request_body {
-		max_size 2MB
+		max_size 6MB
 	}
 	header X-Frame-Options "DENY"
 

@@ -80,6 +80,7 @@ temp/
 .cache/
 data/checkpoints/
 data/observability/
+data/uploads/
 evals/results/*.json
 infrastructure/deploy/models/
 infrastructure/deploy/backups/

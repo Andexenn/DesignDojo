@@ -5,6 +5,7 @@ from __future__ import annotations
 from designdojo.config import Settings, settings
 from designdojo.core.auth import AuthTokenError
 from designdojo.core.credentials import RequestCredentials, extract_request_credentials
+from designdojo.core.object_storage import ObjectStorage, get_object_storage
 from designdojo.core.session_access import (
     DENIED_DETAIL,
     AccessDenied,
@@ -38,6 +39,13 @@ def get_checkpointer() -> InterviewCheckpointer:
 def get_trace_store() -> LocalTraceStore:
     """Returns the local SQLite observability trace store."""
     return trace_store
+
+
+def get_object_storage_dep(
+    cfg_settings: Settings = Depends(get_settings),
+) -> ObjectStorage:
+    """Returns the configured diagram attachment store (local disk or OCI S3)."""
+    return get_object_storage(cfg_settings)
 
 
 def get_config_service(

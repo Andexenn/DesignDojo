@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 from pathlib import Path
 
 from designdojo.config import Settings
@@ -21,6 +22,7 @@ TINY_PNG = (
     "data:image/png;base64,"
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
 )
+TINY_PNG_BYTES = base64.b64decode(TINY_PNG.split(",", 1)[1])
 
 
 def _env(tmp_path: Path) -> TestClient:
@@ -29,6 +31,7 @@ def _env(tmp_path: Path) -> TestClient:
         deployment_mode="local",
         llm_provider="mock",
         jev_mode="off",
+        object_storage_local_dir=str(tmp_path / "uploads"),
     )
     chk = InterviewCheckpointer(db_path=str(tmp_path / "attachment.db"))
     traces = LocalTraceStore(db_path=str(tmp_path / "traces.db"))
@@ -74,13 +77,26 @@ def test_turn_with_image_records_attachment_metadata(tmp_path: Path) -> None:
     )
     assert res.status_code == 200, res.text
     attachments = _candidate_attachments(res.json()["state"])
-    assert attachments == [{"name": "whiteboard.png", "media_type": "image/png"}]
+    assert len(attachments) == 1
+    ref = attachments[0]
+    assert ref["name"] == "whiteboard.png"
+    assert ref["media_type"] == "image/png"
+    assert ref["attachment_id"]
+    assert ref["object_key"] == f"sessions/{session_id}/{ref['attachment_id']}"
+    assert ref["size_bytes"] == len(TINY_PNG_BYTES)
+    assert "data_url" not in ref
 
     # The bytes stay out of the checkpoint; only the reference is persisted.
     stored = client.get(f"/interview/{session_id}").json()["state"]
-    assert _candidate_attachments(stored) == [
-        {"name": "whiteboard.png", "media_type": "image/png"}
-    ]
+    assert _candidate_attachments(stored) == attachments
+
+    # ...and the stored bytes come back exactly as they were uploaded.
+    download = client.get(
+        f"/interview/{session_id}/attachments/{ref['attachment_id']}"
+    )
+    assert download.status_code == 200, download.text
+    assert download.content == TINY_PNG_BYTES
+    assert download.headers["content-type"] == "image/png"
 
 
 def test_unsupported_or_non_image_attachments_are_rejected(tmp_path: Path) -> None:

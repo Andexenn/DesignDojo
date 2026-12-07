@@ -7,7 +7,6 @@ import {
   ArrowLeft,
   Award,
   Check,
-  ImagePlus,
   PanelLeft,
   PanelRight,
   RotateCcw,
@@ -16,7 +15,9 @@ import {
   Undo2,
 } from "lucide-react";
 import { AccountMenu } from "@/components/AccountMenu";
+import { AttachmentLightbox } from "@/components/AttachmentLightbox";
 import { AuthModal } from "@/components/AuthModal";
+import { ChatAttachmentPreview } from "@/components/ChatAttachmentPreview";
 import { ChatComposer } from "@/components/ChatComposer";
 import { ConfigModal } from "@/components/ConfigModal";
 import { ConversationSidebar } from "@/components/ConversationSidebar";
@@ -72,6 +73,7 @@ import {
 import { readSseFrames, SSE_EVENTS } from "@/lib/sse";
 import type {
   AgentId,
+  AttachmentRef,
   ChatMessageItem,
   CoverageTopic,
   DeploymentCapabilities,
@@ -83,6 +85,7 @@ import type {
   OutputGuardSummary,
   LlmErrorSummary,
   ProblemMeta,
+  PreviewableImage,
   ProviderConfigState,
   ProviderModelsResult,
   DesignDoc,
@@ -112,6 +115,28 @@ function estimateTokensFromText(text: string): number {
   const trimmed = text.trim();
   if (!trimmed) return 0;
   return Math.max(1, Math.round(trimmed.length / 4));
+}
+
+/**
+ * Turns a composer preview data URL back into raw bytes for the upload route.
+ * Used when the picked `File` is gone (e.g. restored or synthesized attachments).
+ */
+function dataUrlToBlob(dataUrl: string): Blob {
+  const comma = dataUrl.indexOf(",");
+  if (comma < 0) throw new Error("Unsupported image data URL.");
+  const header = dataUrl.slice(0, comma);
+  const payload = dataUrl.slice(comma + 1);
+  const mediaType = /^data:([^;]+)/i.exec(header)?.[1] || "application/octet-stream";
+  const isBase64 = /;base64$/i.test(header);
+  if (!isBase64) {
+    return new Blob([decodeURIComponent(payload)], { type: mediaType });
+  }
+  const binary = atob(payload);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: mediaType });
 }
 
 const DEFAULT_CAPABILITIES: DeploymentCapabilities = {
@@ -159,6 +184,7 @@ export default function DesignDojoApp() {
   const [messages, setMessages] = useState<ChatMessageItem[]>([]);
   const [inputMessage, setInputMessage] = useState<string>("");
   const [pendingAttachment, setPendingAttachment] = useState<ImageAttachment | null>(null);
+  const [lightboxImage, setLightboxImage] = useState<PreviewableImage | null>(null);
   const [queuedQuestions, setQueuedQuestions] = useState<string[]>([]);
   const [whiteboard, setWhiteboard] = useState<string>("");
   const [whiteboardGraph, setWhiteboardGraph] = useState<WhiteboardGraph>(EMPTY_GRAPH);
@@ -246,6 +272,7 @@ export default function DesignDojoApp() {
     action: TurnAction;
     clientTurnId: string;
     regenerateTurn?: number;
+    attachments?: AttachmentRef[];
   } | null>(null);
   const activeAbortRef = useRef<AbortController | null>(null);
   const stopRequestedRef = useRef<boolean>(false);
@@ -473,6 +500,7 @@ export default function DesignDojoApp() {
     setMessages([]);
     setQueuedQuestions([]);
     setFinalScorecard(null);
+    setLightboxImage(null);
     setView("lobby");
     setAuthNotice("Signed out.");
     void fetchConversations();
@@ -709,6 +737,7 @@ export default function DesignDojoApp() {
     setFinalScorecard(null);
     setQueuedQuestions([]);
     setPendingAttachment(null);
+    setLightboxImage(null);
     setNeedsProvisionalConfirm(false);
     setLatestMetrics(null);
     setHasUnreadNotes(false);
@@ -827,13 +856,18 @@ export default function DesignDojoApp() {
     customMessage?: string,
     action: TurnAction = "chat",
     retryClientTurnId?: string,
-    regenerateTurn?: number
+    regenerateTurn?: number,
+    retryAttachments?: AttachmentRef[]
   ) => {
     const textToSend = (customMessage ?? inputMessage).trim();
     if (action === "chat" && !textToSend && regenerateTurn === undefined) return;
     if (!sessionId) return;
     const attachmentToSend =
-      action === "chat" && regenerateTurn === undefined ? pendingAttachment : null;
+      action === "chat" &&
+      regenerateTurn === undefined &&
+      retryAttachments === undefined
+        ? pendingAttachment
+        : null;
     if (isLoading) {
       // Queue follow-ups instead of dropping them; the effect below drains the
       // queue one turn at a time so the panel never receives overlapping turns.
@@ -844,9 +878,55 @@ export default function DesignDojoApp() {
       return;
     }
 
+    // Upload the diagram first: a stored ref lets Retry replay the turn without
+    // re-sending bytes, and lets past bubbles stream the image back later.
+    let persistedRef: AttachmentRef | undefined;
+    if (attachmentToSend) {
+      setTurnError(null);
+      try {
+        const blob =
+          attachmentToSend.file ?? dataUrlToBlob(attachmentToSend.data_url);
+        const sessionHeaders = await buildSessionAuthHeaders();
+        const uploadRes = await fetch(apiUrl(`/interview/${sessionId}/attachments`), {
+          method: "POST",
+          headers: {
+            "Content-Type": attachmentToSend.media_type,
+            "X-Attachment-Name": encodeURIComponent(attachmentToSend.name),
+            ...sessionHeaders,
+          },
+          body: blob,
+        });
+        if (!uploadRes.ok) {
+          const errData = await uploadRes.json().catch(() => ({}));
+          const detail = typeof errData.detail === "string" ? errData.detail : null;
+          setTurnError(
+            detail || `Could not upload the diagram (HTTP ${uploadRes.status}).`
+          );
+          return;
+        }
+        persistedRef = (await uploadRes.json()) as AttachmentRef;
+      } catch (err) {
+        setTurnError(
+          err instanceof Error
+            ? `Could not upload the diagram: ${err.message}`
+            : "Could not upload the diagram."
+        );
+        return;
+      }
+    }
+
+    const attachmentsForTurn =
+      retryAttachments ?? (persistedRef ? [persistedRef] : undefined);
+
     const clientTurnId = retryClientTurnId || `web-${Date.now()}`;
     setTurnError(null);
-    lastTurnPayloadRef.current = { text: textToSend, action, clientTurnId, regenerateTurn };
+    lastTurnPayloadRef.current = {
+      text: textToSend,
+      action,
+      clientTurnId,
+      regenerateTurn,
+      attachments: attachmentsForTurn,
+    };
 
     if (textToSend && !retryClientTurnId) {
       setMessages((prev) => [
@@ -857,12 +937,13 @@ export default function DesignDojoApp() {
           text: textToSend,
           timestamp: formatTimeNow(),
           turnNumber: turnCount + 1,
-          attachments: attachmentToSend
-            ? [{ name: attachmentToSend.name, media_type: attachmentToSend.media_type }]
-            : undefined,
+          attachments: attachmentsForTurn,
         },
       ]);
       if (!customMessage) setInputMessage("");
+    }
+    if (attachmentToSend) {
+      setPendingAttachment((prev) => (prev === attachmentToSend ? null : prev));
     }
 
     activeAbortRef.current?.abort();
@@ -894,7 +975,7 @@ export default function DesignDojoApp() {
           whiteboard: whiteboard.trim() ? whiteboard : undefined,
           client_turn_id: clientTurnId,
           action,
-          ...(attachmentToSend ? { attachments: [attachmentToSend] } : {}),
+          ...(attachmentsForTurn ? { attachments: attachmentsForTurn } : {}),
           ...(regenerateTurn !== undefined ? { regenerate_turn: regenerateTurn } : {}),
         }),
       });
@@ -1133,11 +1214,6 @@ export default function DesignDojoApp() {
       }
 
       setMessages((prev) => [...prev, ...nextMessages]);
-      if (attachmentToSend) {
-        setPendingAttachment((prev) =>
-          prev === attachmentToSend ? null : prev
-        );
-      }
       rememberSessionId(sessionId);
       void fetchTraces(false);
       void fetchConversations();
@@ -1147,6 +1223,11 @@ export default function DesignDojoApp() {
         return;
       }
       const isAbort = err instanceof DOMException && err.name === "AbortError";
+      if (attachmentToSend && !stopRequestedRef.current) {
+        // The diagram is safely stored but no turn consumed it yet: keep it in the
+        // composer so it is never silently dropped from the next attempt.
+        setPendingAttachment((prev) => prev ?? attachmentToSend);
+      }
       if (stopRequestedRef.current) {
         // User pressed Stop: the server still completes the turn and persists its
         // checkpoint, so drop the truncated provisional bubble and stay quiet. The
@@ -1488,6 +1569,7 @@ export default function DesignDojoApp() {
     setIsLoading(false);
     setTurnError(null);
     setPendingAttachment(null);
+    setLightboxImage(null);
     setQueuedQuestions([]);
     setResumingSessionId(targetSessionId);
 
@@ -1553,6 +1635,7 @@ export default function DesignDojoApp() {
       setRewindTarget(null);
       setInputMessage("");
       setPendingAttachment(null);
+      setLightboxImage(null);
       setQueuedQuestions([]);
       setHasUnreadNotes(false);
       void fetchTraces();
@@ -1617,6 +1700,7 @@ export default function DesignDojoApp() {
         setMessages([]);
         setQueuedQuestions([]);
         setFinalScorecard(null);
+        setLightboxImage(null);
         setView("lobby");
       }
     } catch {
@@ -1743,6 +1827,7 @@ export default function DesignDojoApp() {
         activeAbortRef.current?.abort();
         setIsLoading(false);
         setQueuedQuestions([]);
+        setLightboxImage(null);
         if (view === "lobby" || (typeof window !== "undefined" && window.innerWidth < 768)) {
           setIsConversationsOpen(false);
         }
@@ -2060,13 +2145,16 @@ export default function DesignDojoApp() {
                             {m.attachments?.length ? (
                               <div className="mb-2 flex flex-wrap gap-1.5">
                                 {m.attachments.map((file) => (
-                                  <span
-                                    key={`${file.name}-${file.media_type}`}
-                                    className="inline-flex items-center gap-1 rounded-md border border-white/[0.1] bg-white/[0.05] px-2 py-1 text-[10px] text-slate-300"
-                                  >
-                                    <ImagePlus className="w-3 h-3 text-katana" />
-                                    <span className="max-w-[180px] truncate">{file.name}</span>
-                                  </span>
+                                  <ChatAttachmentPreview
+                                    key={
+                                      file.attachment_id ??
+                                      `${file.name}-${file.media_type}`
+                                    }
+                                    sessionId={sessionId}
+                                    attachment={file}
+                                    onPreview={setLightboxImage}
+                                    authKey={authSession?.user?.user_id ?? "guest"}
+                                  />
                                 ))}
                               </div>
                             ) : null}
@@ -2222,7 +2310,15 @@ export default function DesignDojoApp() {
                           type="button"
                           onClick={() => {
                             const last = lastTurnPayloadRef.current;
-                            if (last) sendTurn(last.text, last.action, last.clientTurnId, last.regenerateTurn);
+                            if (last) {
+                              sendTurn(
+                                last.text,
+                                last.action,
+                                last.clientTurnId,
+                                last.regenerateTurn,
+                                last.attachments
+                              );
+                            }
                           }}
                           className="px-3 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-white font-medium shrink-0 transition-colors"
                         >
@@ -2391,6 +2487,7 @@ export default function DesignDojoApp() {
                     needsProvisionalConfirm={needsProvisionalConfirm}
                     attachment={pendingAttachment}
                     onAttachmentChange={setPendingAttachment}
+                    onPreviewAttachment={setLightboxImage}
                     contextTokens={latestMetrics?.context_tokens}
                     sessionTokensUsed={latestMetrics?.session_tokens_used}
                     maxSessionTokens={latestMetrics?.max_session_tokens}
@@ -2540,6 +2637,11 @@ export default function DesignDojoApp() {
           <span>{authNotice}</span>
         </div>
       )}
+
+      <AttachmentLightbox
+        image={lightboxImage}
+        onClose={() => setLightboxImage(null)}
+      />
     </>
   );
 }

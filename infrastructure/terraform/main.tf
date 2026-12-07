@@ -78,3 +78,15 @@ module "budget" {
   alert_email      = var.budget_alert_email
   budget_amount    = var.budget_amount
 }
+
+module "storage" {
+  count  = var.enable_object_storage ? 1 : 0
+  source = "./modules/storage"
+
+  tenancy_ocid     = var.tenancy_ocid
+  compartment_ocid = var.compartment_ocid
+  name_prefix      = var.vm_display_name
+  region           = var.region
+  bucket_name      = var.object_storage_bucket_name
+  retention_days   = var.object_storage_retention_days
+}

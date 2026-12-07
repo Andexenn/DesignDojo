@@ -7,6 +7,9 @@ access token or a guest token; a valid share token is accepted for reads only.
 
 from __future__ import annotations
 
+import asyncio
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 
@@ -15,10 +18,22 @@ from designdojo.core.credentials import RequestCredentials
 from designdojo.core.dependencies import (
     authorize_session_or_403,
     get_interview_service,
+    get_object_storage_dep,
     get_request_credentials,
     get_session_identity,
     get_settings,
     require_session_identity,
+)
+from designdojo.core.object_storage import (
+    ImageTooLargeError,
+    InvalidImageError,
+    ObjectStorage,
+    decode_image_data_url,
+    media_type_for_attachment_id,
+    new_attachment_id,
+    object_key_for,
+    sanitize_attachment_name,
+    validate_image_bytes,
 )
 from designdojo.core.rate_limiter import PacerConfig, free_tier_rate_limiter, usage_subject
 from designdojo.core.session_access import (
@@ -32,6 +47,8 @@ from designdojo.core.session_access import (
 from designdojo.core.usage_store import UsageDecision
 from designdojo.loaders.problem_loader import ProblemLoader
 from designdojo.models.state import (
+    ImageAttachment,
+    ImageAttachmentRef,
     StartInterviewRequest,
     StartInterviewResponse,
     TurnRequest,
@@ -51,6 +68,8 @@ from designdojo.schemas.observability import (
 )
 from designdojo.services.interview_service import InterviewService
 from designdojo.services.turn_stream import stream_turn_events
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/interview", tags=["Interview"])
 
@@ -161,6 +180,72 @@ def _authorize(
     )
 
 
+async def _materialize_turn_attachments(
+    session_id: str,
+    payload: TurnRequest,
+    storage: ObjectStorage,
+    max_bytes: int,
+) -> TurnRequest:
+    """Replaces inline data URLs with stored attachment refs before a turn runs.
+
+    Pre-uploaded ``attachment_id`` items only need their canonical key and media type
+    resolved, so the client never has to re-send image bytes with the turn.
+    """
+    if not payload.attachments:
+        return payload
+
+    materialized: list[ImageAttachment] = []
+    for item in payload.attachments:
+        if item.attachment_id:
+            try:
+                key = object_key_for(session_id, item.attachment_id)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            size_bytes = item.size_bytes
+            if size_bytes is None:
+                # Pre-uploaded refs may omit the size; the store is the source of truth.
+                stored = await asyncio.to_thread(storage.get_bytes, key)
+                size_bytes = len(stored) if stored is not None else None
+            materialized.append(
+                ImageAttachment(
+                    name=item.name,
+                    media_type=media_type_for_attachment_id(item.attachment_id),
+                    attachment_id=item.attachment_id,
+                    object_key=key,
+                    size_bytes=size_bytes,
+                    data_url=None,
+                )
+            )
+            continue
+
+        data_url = item.data_url or ""
+        try:
+            raw, media_type, ext = decode_image_data_url(data_url, max_bytes=max_bytes)
+        except ImageTooLargeError as exc:
+            raise HTTPException(status_code=413, detail=str(exc)) from exc
+        except InvalidImageError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        attachment_id = new_attachment_id(ext)
+        try:
+            key = object_key_for(session_id, attachment_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        await asyncio.to_thread(storage.put_bytes, key, raw, media_type)
+        materialized.append(
+            ImageAttachment(
+                name=sanitize_attachment_name(item.name, ext),
+                media_type=media_type,
+                attachment_id=attachment_id,
+                object_key=key,
+                size_bytes=len(raw),
+                data_url=None,
+            )
+        )
+
+    return payload.model_copy(update={"attachments": materialized})
+
+
 @router.post("/start", response_model=StartInterviewResponse)
 async def start_interview(
     payload: StartInterviewRequest,
@@ -209,6 +294,7 @@ async def submit_turn(
     cfg_settings: Settings = Depends(get_settings),
     credentials: RequestCredentials | None = Depends(get_request_credentials),
     identity: SessionOwner | None = Depends(get_session_identity),
+    storage: ObjectStorage = Depends(get_object_storage_dep),
 ) -> TurnResponse:
     """Processes a user turn off the event loop with request-scoped BYOK credentials."""
     _authorize(
@@ -217,6 +303,12 @@ async def submit_turn(
         owner=identity,
         cfg_settings=cfg_settings,
         write=True,
+    )
+    payload = await _materialize_turn_attachments(
+        payload.session_id,
+        payload,
+        storage,
+        cfg_settings.object_storage_max_bytes,
     )
     quota: UsageDecision | None = None
     if not service.is_demo_session(payload.session_id):
@@ -237,6 +329,7 @@ async def stream_turn(
     cfg_settings: Settings = Depends(get_settings),
     credentials: RequestCredentials | None = Depends(get_request_credentials),
     identity: SessionOwner | None = Depends(get_session_identity),
+    storage: ObjectStorage = Depends(get_object_storage_dep),
 ) -> StreamingResponse:
     """Streams a turn as SSE: agent status, post-guard token deltas, then done."""
     if payload.session_id != session_id:
@@ -251,6 +344,13 @@ async def stream_turn(
         owner=identity,
         cfg_settings=cfg_settings,
         write=True,
+    )
+    # Materialize attachments now, while a 400/413 is still expressible as a status.
+    payload = await _materialize_turn_attachments(
+        session_id,
+        payload,
+        storage,
+        cfg_settings.object_storage_max_bytes,
     )
     is_demo = service.is_demo_session(payload.session_id)
     quota: UsageDecision | None = None
@@ -339,6 +439,108 @@ async def get_usage(
         tokens_remaining=(
             max(0, tokens_limit - snapshot.tokens_used) if tokens_limit > 0 else None
         ),
+    )
+
+
+@router.post(
+    "/{session_id}/attachments",
+    status_code=201,
+    response_model=ImageAttachmentRef,
+)
+async def upload_attachment(
+    session_id: str,
+    request: Request,
+    service: InterviewService = Depends(get_interview_service),
+    cfg_settings: Settings = Depends(get_settings),
+    identity: SessionOwner | None = Depends(get_session_identity),
+    storage: ObjectStorage = Depends(get_object_storage_dep),
+) -> ImageAttachmentRef:
+    """Stores one raw PNG/JPEG/WebP diagram and returns its reference.
+
+    The body is the image itself; ``X-Attachment-Name`` carries the display name.
+    Bytes are validated by magic number, never by the client's content type.
+    """
+    _authorize(
+        service,
+        session_id,
+        owner=identity,
+        cfg_settings=cfg_settings,
+        write=True,
+    )
+    if service.checkpointer.get_latest_state(session_id) is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Interview session '{session_id}' not found.",
+        )
+
+    max_bytes = max(1, int(cfg_settings.object_storage_max_bytes))
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > max_bytes:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Images must be at most {max_bytes} bytes.",
+        )
+
+    raw = await request.body()
+    try:
+        media_type, ext = validate_image_bytes(raw, max_bytes=max_bytes)
+    except ImageTooLargeError as exc:
+        raise HTTPException(status_code=413, detail=str(exc)) from exc
+    except InvalidImageError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    attachment_id = new_attachment_id(ext)
+    try:
+        key = object_key_for(session_id, attachment_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await asyncio.to_thread(storage.put_bytes, key, raw, media_type)
+
+    return ImageAttachmentRef(
+        name=sanitize_attachment_name(
+            request.headers.get("x-attachment-name"), ext
+        ),
+        media_type=media_type,
+        attachment_id=attachment_id,
+        object_key=key,
+        size_bytes=len(raw),
+    )
+
+
+@router.get("/{session_id}/attachments/{attachment_id}")
+async def download_attachment(
+    session_id: str,
+    attachment_id: str,
+    share_token: str | None = Query(default=None, max_length=512),
+    service: InterviewService = Depends(get_interview_service),
+    cfg_settings: Settings = Depends(get_settings),
+    identity: SessionOwner | None = Depends(get_session_identity),
+    storage: ObjectStorage = Depends(get_object_storage_dep),
+) -> Response:
+    """Streams one stored diagram back; a valid share token grants read-only access."""
+    _authorize(
+        service,
+        session_id,
+        owner=identity,
+        cfg_settings=cfg_settings,
+        write=False,
+        share_token=share_token,
+    )
+    try:
+        key = object_key_for(session_id, attachment_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    raw = await asyncio.to_thread(storage.get_bytes, key)
+    if raw is None:
+        raise HTTPException(status_code=404, detail="Attachment not found.")
+    return Response(
+        content=raw,
+        media_type=media_type_for_attachment_id(attachment_id),
+        headers={
+            "Cache-Control": "private, max-age=300",
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 
 
@@ -544,6 +746,7 @@ async def delete_interview_session(
     service: InterviewService = Depends(get_interview_service),
     cfg_settings: Settings = Depends(get_settings),
     identity: SessionOwner | None = Depends(get_session_identity),
+    storage: ObjectStorage = Depends(get_object_storage_dep),
 ) -> dict[str, object]:
     """Permanently purges local checkpoints and observability traces for a session (EC-020)."""
     _authorize(
@@ -553,4 +756,12 @@ async def delete_interview_session(
         cfg_settings=cfg_settings,
         write=True,
     )
-    return await service.adelete_session(session_id)
+    result = await service.adelete_session(session_id)
+    # Best effort: a storage hiccup must never block deleting the session itself.
+    try:
+        await asyncio.to_thread(storage.delete_prefix, f"sessions/{session_id}/")
+    except Exception:  # noqa: BLE001 - orphaned bytes are pruned out of band
+        logger.warning(
+            "Failed to purge stored attachments for session %s", session_id, exc_info=True
+        )
+    return result
