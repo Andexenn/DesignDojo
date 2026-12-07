@@ -56,9 +56,11 @@ from designdojo.constants.interview import (
     NEXT_STAGE_MAP,
     NON_REFETCHABLE_TOOLS,
     REFETCHABLE_TOOLS,
+    RUBRIC_DIMENSION_LABELS,
     RUBRIC_WEIGHTS,
     STAGE_ORDER,
     make_speaking_turns,
+    rubric_dimension_label,
 )
 from designdojo.constants.providers import PROVIDER_DEFAULTS
 
@@ -102,6 +104,7 @@ __all__ = [
     "REFETCHABLE_TOOLS",
     "RHETORICAL_QUESTION_PATTERNS",
     "RUBRIC_CLUES",
+    "RUBRIC_DIMENSION_LABELS",
     "RUBRIC_WEIGHTS",
     "SCALE_PATTERNS",
     "SECONDS_PER_DAY",
@@ -112,4 +115,5 @@ __all__ = [
     "TECHNICAL_COMPONENTS",
     "UNARTICULATED_MARKERS",
     "make_speaking_turns",
+    "rubric_dimension_label",
 ]

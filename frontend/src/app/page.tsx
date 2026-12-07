@@ -1632,8 +1632,9 @@ export default function DesignDojoApp() {
       }
       const data: InterviewSessionPayload = await res.json();
       applyInterviewSession(sessionId, data);
+      const rewoundText = rewindTarget.text || "";
       setRewindTarget(null);
-      setInputMessage("");
+      setInputMessage(rewoundText);
       setPendingAttachment(null);
       setLightboxImage(null);
       setQueuedQuestions([]);

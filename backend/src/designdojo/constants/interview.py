@@ -50,6 +50,20 @@ RUBRIC_WEIGHTS: dict[str, int] = {
     "trade_off_articulation": 25,
 }
 
+# Human-readable display names for rubric dimensions (Title Case, hyphenated compounds)
+RUBRIC_DIMENSION_LABELS: dict[str, str] = {
+    "requirements_gathering": "Requirements Gathering",
+    "data_modeling": "Data Modeling",
+    "scalability_reasoning": "Scalability Reasoning",
+    "trade_off_articulation": "Trade-Off Articulation",
+}
+
+
+def rubric_dimension_label(dim: str) -> str:
+    """Renders a rubric dimension key as a human-readable Title Case label."""
+    return RUBRIC_DIMENSION_LABELS.get(dim, dim.replace("_", " ").title())
+
+
 # Layer-3 session difficulty function weights & belt score cutoffs
 DEFAULT_DIFFICULTY_WEIGHTS: dict[str, float] = {
     "w1_collisions": 1.0,
