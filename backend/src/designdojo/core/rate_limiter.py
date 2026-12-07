@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from designdojo.core.usage_store import (
+    PacerConfig,
     UsageBucket,
     UsageDecision,
     UsageSnapshot,
@@ -67,13 +68,37 @@ class FreeTierRateLimiter:
         subject: str,
         limit_per_hour: int,
         amount: int = 1,
+        token_limit_per_hour: int = 0,
+        pacer: PacerConfig | None = None,
+        global_pacer: PacerConfig | None = None,
     ) -> UsageDecision:
-        """Records a hit or raises HTTP 429 when the hourly budget is exhausted."""
+        """Records a hit or raises HTTP 429 when hourly quotas or GCRA pacers trip."""
         return self.store.check_and_record(
             bucket=bucket,
             subject=subject,
             limit_per_hour=limit_per_hour,
             amount=amount,
+            token_limit_per_hour=token_limit_per_hour,
+            pacer=pacer,
+            global_pacer=global_pacer,
+        )
+
+    def check_and_pace(
+        self,
+        *,
+        bucket: UsageBucket,
+        subject: str,
+        burst: int,
+        interval_seconds: float,
+        global_scope: bool = False,
+    ) -> UsageDecision | None:
+        """Applies durable GCRA pacing for ``(subject, bucket)``; returns None if disabled."""
+        return self.store.check_and_pace(
+            bucket=bucket,
+            subject=subject,
+            burst=burst,
+            interval_seconds=interval_seconds,
+            global_scope=global_scope,
         )
 
     def record(

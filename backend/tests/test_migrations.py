@@ -178,3 +178,19 @@ def test_create_migration_template_and_sqlite_cli_noop(
     rc = migrations_main(["apply"])
     assert rc == 0
     assert "skipping MySQL migrations" in capsys.readouterr().out
+
+
+def test_rate_limit_pacers_migration_defines_gcra_table() -> None:
+    """GCRA leaky-bucket pacing state table defines PRIMARY KEY and InnoDB engine."""
+    migration = next(
+        m
+        for m in discover_migrations(DEFAULT_MIGRATIONS_DIR)
+        if m.script_name.endswith("__add_rate_limit_pacers.sql")
+    )
+    sql = migration.sql_text
+
+    assert "CREATE TABLE IF NOT EXISTS rate_limit_pacers" in sql
+    assert "PRIMARY KEY (subject_key, bucket)" in sql
+    assert "tat_ms" in sql
+    assert "updated_at" in sql
+    assert "ENGINE=InnoDB" in sql

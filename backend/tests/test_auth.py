@@ -134,6 +134,39 @@ def test_cloud_auth_rate_limit_allows_flow_and_returns_429(
     assert free_tier_rate_limiter.snapshot(subject="ip:testclient").turns_used == 0
 
 
+def test_cloud_auth_pacer_limits_burst_below_hourly_cap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Auth GCRA pacer blocks bursts before hitting the larger hourly quota."""
+    service = _service(tmp_path, monkeypatch)
+    monkeypatch.setattr(settings, "deployment_mode", "cloud")
+    monkeypatch.setattr(settings, "auth_rate_limit_per_hour", 30)
+    monkeypatch.setattr(settings, "auth_rate_limit_burst", 2)
+    monkeypatch.setattr(settings, "auth_rate_limit_interval_seconds", 20.0)
+    store = UsageStore(db_path=tmp_path / "usage.db")
+    monkeypatch.setattr(free_tier_rate_limiter, "store", store)
+    app.dependency_overrides[get_auth_service] = lambda: service
+    credentials = {"email": "paced@y.com", "password": "password123"}
+    try:
+        with TestClient(app) as client:
+            assert client.post("/auth/signup", json=credentials).status_code == 201
+            assert client.post("/auth/login", json=credentials).status_code == 200
+
+            paced = client.post("/auth/login", json=credentials)
+            assert paced.status_code == 429
+            assert paced.headers["X-RateLimit-Limit"] == "2"
+            assert paced.headers["X-RateLimit-Remaining"] == "0"
+            assert int(paced.headers["Retry-After"]) > 0
+            body = paced.json()
+            assert body["code"] == "RATE_LIMITED"
+            assert body["dimension"] == "auth"
+    finally:
+        app.dependency_overrides.clear()
+
+    # Rejected paced attempt rolled back the hourly counter cleanly.
+    assert store.used(subject="ip:testclient", bucket="auth") == 2
+
+
 def test_store_never_keeps_plaintext_secrets(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

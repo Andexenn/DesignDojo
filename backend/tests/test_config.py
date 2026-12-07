@@ -328,3 +328,43 @@ def test_openrouter_and_groq_api_keys_resolve_from_env(
     )
     assert s_groq.get_provider_api_key("openrouter") == "sk-or-updated-9999"
     assert s_groq.openrouter_model == "google/gemma-4-26b-a4b-it:free"
+
+
+def test_pacer_settings_load_from_env(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Burst (B) and interval (T) pacer knobs load cleanly from env / .env files."""
+    monkeypatch.setattr(config_mod, "USER_CONFIG_PATH", tmp_path / "missing.json")
+    for name in (
+        "AUTH_RATE_LIMIT_BURST",
+        "AUTH_RATE_LIMIT_INTERVAL_SECONDS",
+        "FREE_TIER_TURN_PACER_BURST",
+        "FREE_TIER_TURN_PACER_INTERVAL_SECONDS",
+        "GLOBAL_LLM_PACER_BURST",
+        "GLOBAL_LLM_PACER_INTERVAL_SECONDS",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+    dotenv_path = tmp_path / ".env"
+    dotenv_path.write_text(
+        "\n".join(
+            [
+                "AUTH_RATE_LIMIT_BURST=1",
+                "AUTH_RATE_LIMIT_INTERVAL_SECONDS=25.5",
+                "FREE_TIER_TURN_PACER_BURST=2",
+                "FREE_TIER_TURN_PACER_INTERVAL_SECONDS=12.0",
+                "GLOBAL_LLM_PACER_BURST=8",
+                "GLOBAL_LLM_PACER_INTERVAL_SECONDS=1.5",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    loaded = Settings(_env_file=dotenv_path)
+    assert loaded.auth_rate_limit_burst == 1
+    assert loaded.auth_rate_limit_interval_seconds == 25.5
+    assert loaded.free_tier_turn_pacer_burst == 2
+    assert loaded.free_tier_turn_pacer_interval_seconds == 12.0
+    assert loaded.global_llm_pacer_burst == 8
+    assert loaded.global_llm_pacer_interval_seconds == 1.5

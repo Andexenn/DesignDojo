@@ -20,7 +20,7 @@ from designdojo.core.dependencies import (
     get_settings,
     require_session_identity,
 )
-from designdojo.core.rate_limiter import free_tier_rate_limiter, usage_subject
+from designdojo.core.rate_limiter import PacerConfig, free_tier_rate_limiter, usage_subject
 from designdojo.core.session_access import (
     SessionAccess,
     SessionOwner,
@@ -73,6 +73,9 @@ def _enforce_free_tier(
     *,
     bucket: str,
     limit_per_hour: int,
+    token_limit_per_hour: int = 0,
+    pacer: PacerConfig | None = None,
+    global_pacer: PacerConfig | None = None,
 ) -> UsageDecision | None:
     """Records a Free Tier hit (HTTP 429 propagates) unless the request is BYOK."""
     if _uses_free_tier(cfg_settings, credentials):
@@ -80,24 +83,40 @@ def _enforce_free_tier(
             bucket=bucket,
             subject=usage_subject(identity, request),
             limit_per_hour=limit_per_hour,
+            token_limit_per_hour=token_limit_per_hour,
+            pacer=pacer,
+            global_pacer=global_pacer,
         )
     return None
 
 
-def _enforce_token_budget(
+def _enforce_free_tier_turn(
     cfg_settings: Settings,
     credentials: RequestCredentials | None,
     request: Request,
     identity: SessionOwner | None,
-) -> None:
-    """Rejects a turn when the server-funded hourly token budget is already spent."""
-    limit = int(cfg_settings.free_tier_tokens_per_hour)
-    if limit > 0 and _uses_free_tier(cfg_settings, credentials):
-        free_tier_rate_limiter.check_limit(
-            bucket="tokens",
-            subject=usage_subject(identity, request),
-            limit_per_hour=limit,
-        )
+) -> UsageDecision | None:
+    """Enforces hourly turn/token budgets plus per-subject and global GCRA turn pacers."""
+    return _enforce_free_tier(
+        cfg_settings,
+        credentials,
+        request,
+        identity,
+        bucket="turns",
+        limit_per_hour=cfg_settings.free_tier_turns_per_hour,
+        token_limit_per_hour=int(cfg_settings.free_tier_tokens_per_hour),
+        pacer=PacerConfig(
+            burst=cfg_settings.free_tier_turn_pacer_burst,
+            interval_seconds=cfg_settings.free_tier_turn_pacer_interval_seconds,
+        ),
+        global_pacer=PacerConfig(
+            burst=cfg_settings.global_llm_pacer_burst,
+            interval_seconds=cfg_settings.global_llm_pacer_interval_seconds,
+            subject="global:llm",
+            bucket="turns",
+            global_scope=True,
+        ),
+    )
 
 
 def _record_turn_tokens(
@@ -201,15 +220,7 @@ async def submit_turn(
     )
     quota: UsageDecision | None = None
     if not service.is_demo_session(payload.session_id):
-        quota = _enforce_free_tier(
-            cfg_settings,
-            credentials,
-            request,
-            identity,
-            bucket="turns",
-            limit_per_hour=cfg_settings.free_tier_turns_per_hour,
-        )
-        _enforce_token_budget(cfg_settings, credentials, request, identity)
+        quota = _enforce_free_tier_turn(cfg_settings, credentials, request, identity)
     result = await service.asubmit_turn(payload, credentials=credentials)
     _record_turn_tokens(result, cfg_settings, credentials, request, identity)
     if quota is not None:
@@ -244,15 +255,7 @@ async def stream_turn(
     is_demo = service.is_demo_session(payload.session_id)
     quota: UsageDecision | None = None
     if not is_demo:
-        quota = _enforce_free_tier(
-            cfg_settings,
-            credentials,
-            request,
-            identity,
-            bucket="turns",
-            limit_per_hour=cfg_settings.free_tier_turns_per_hour,
-        )
-        _enforce_token_budget(cfg_settings, credentials, request, identity)
+        quota = _enforce_free_tier_turn(cfg_settings, credentials, request, identity)
 
     quota_remaining: int | None = None
     token_subject: str | None = None

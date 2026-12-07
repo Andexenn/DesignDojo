@@ -13,6 +13,7 @@ when the hour bucket changes.
 
 from __future__ import annotations
 
+import math
 import threading
 import time
 from collections.abc import Iterator
@@ -33,6 +34,7 @@ from designdojo.core.db import (
 from fastapi import HTTPException
 
 UsageBucket = Literal["turns", "sessions", "tokens", "auth"]
+PacerReason = Literal["quota", "pacing", "global_pacing"]
 
 _UPSERT_SQLITE = """
 INSERT INTO usage_quotas (
@@ -73,6 +75,32 @@ CREATE TABLE IF NOT EXISTS usage_quotas (
     PRIMARY KEY (subject_key, period_type, period_start)
 )
 """
+_CREATE_PACERS_SQLITE = """
+CREATE TABLE IF NOT EXISTS rate_limit_pacers (
+    subject_key TEXT NOT NULL,
+    bucket TEXT NOT NULL,
+    tat_ms INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (subject_key, bucket)
+)
+"""
+_PACER_ENSURE_SQLITE = """
+INSERT OR IGNORE INTO rate_limit_pacers (subject_key, bucket, tat_ms, updated_at)
+VALUES (?, ?, 0, ?)
+"""
+_PACER_ENSURE_MYSQL = """
+INSERT IGNORE INTO rate_limit_pacers (subject_key, bucket, tat_ms, updated_at)
+VALUES (?, ?, 0, ?)
+"""
+_PACER_SELECT_SQLITE = """
+SELECT tat_ms FROM rate_limit_pacers WHERE subject_key = ? AND bucket = ?
+"""
+_PACER_SELECT_MYSQL = """
+SELECT tat_ms FROM rate_limit_pacers WHERE subject_key = ? AND bucket = ? FOR UPDATE
+"""
+_PACER_UPDATE_SQL = """
+UPDATE rate_limit_pacers SET tat_ms = ?, updated_at = ? WHERE subject_key = ? AND bucket = ?
+"""
 
 _PERIOD_TYPE = "hour"
 _AUTH_PERIOD_TYPE = "auth_hour"
@@ -109,6 +137,21 @@ class UsageSnapshot:
 
 
 @dataclass(frozen=True)
+class PacerConfig:
+    """GCRA leaky-bucket pacer parameters (B burst, T emission interval in seconds)."""
+
+    burst: int
+    interval_seconds: float
+    subject: str | None = None
+    bucket: UsageBucket | None = None
+    global_scope: bool = False
+
+    @property
+    def enabled(self) -> bool:
+        return int(self.burst) > 0 and float(self.interval_seconds) > 0.0
+
+
+@dataclass(frozen=True)
 class UsageDecision:
     """Outcome of one quota check, carrying the standard rate-limit headers."""
 
@@ -138,19 +181,78 @@ class QuotaExceeded(HTTPException):
         subject: str,
         reset_at: int,
         retry_after: int,
+        reason: PacerReason = "quota",
     ) -> None:
         scope = "per account" if subject.startswith("user:") else "per IP"
-        if bucket == "auth":
+        scope_code = "per_account" if subject.startswith("user:") else "per_ip"
+        if reason == "pacing":
+            if bucket == "auth":
+                detail = (
+                    f"Too many authentication attempts — please wait {retry_after}s "
+                    "before trying again."
+                )
+                payload: dict[str, object] = {
+                    "code": "RATE_LIMITED",
+                    "dimension": "auth",
+                    "scope": scope_code,
+                    "limit": limit,
+                    "reset_at": reset_at,
+                    "retry_after": retry_after,
+                }
+            else:
+                detail = (
+                    f"Too many requests too quickly — please wait {retry_after}s before your "
+                    "next turn (or connect BYOK in Settings for unpaced access)."
+                )
+                payload = {
+                    "code": "RATE_LIMITED",
+                    "dimension": bucket,
+                    "scope": scope_code,
+                    "limit": limit,
+                    "reset_at": reset_at,
+                    "retry_after": retry_after,
+                    "upgrade_options": ["byok"],
+                }
+        elif reason == "global_pacing":
+            detail = (
+                f"The hosted AI panel is temporarily busy — please wait {retry_after}s "
+                "before retrying (or connect BYOK in Settings to bypass the shared queue)."
+            )
+            payload = {
+                "code": "RATE_LIMITED",
+                "dimension": "global_llm",
+                "scope": "global",
+                "limit": limit,
+                "reset_at": reset_at,
+                "retry_after": retry_after,
+                "upgrade_options": ["byok"],
+            }
+        elif bucket == "auth":
             detail = (
                 f"Too many authentication attempts ({limit}/hour {scope}). "
                 "Please wait before trying again."
             )
+            payload = {
+                "code": "RATE_LIMITED",
+                "dimension": "auth",
+                "limit": limit,
+                "reset_at": reset_at,
+                "retry_after": retry_after,
+            }
         else:
             detail = (
                 f"Free tier rate limit reached ({limit} {bucket}/hour {scope}). "
                 "Open Settings -> Bring Your Own Key (or Connect with OpenRouter) "
                 "for unlimited turns with zero server key storage."
             )
+            payload = {
+                "code": "QUOTA_EXCEEDED",
+                "dimension": bucket,
+                "limit": limit,
+                "reset_at": reset_at,
+                "retry_after": retry_after,
+                "upgrade_options": ["byok", "pro"],
+            }
         super().__init__(
             status_code=429,
             detail=detail,
@@ -161,23 +263,7 @@ class QuotaExceeded(HTTPException):
                 "X-RateLimit-Reset": str(reset_at),
             },
         )
-        if bucket == "auth":
-            self.payload: dict[str, object] = {
-                "code": "RATE_LIMITED",
-                "dimension": "auth",
-                "limit": limit,
-                "reset_at": reset_at,
-                "retry_after": retry_after,
-            }
-            return
-        self.payload = {
-            "code": "QUOTA_EXCEEDED",
-            "dimension": bucket,
-            "limit": limit,
-            "reset_at": reset_at,
-            "retry_after": retry_after,
-            "upgrade_options": ["byok", "pro"],
-        }
+        self.payload = payload
 
 
 class UsageStore:
@@ -245,6 +331,7 @@ class UsageStore:
                 sqlite_path.parent.mkdir(parents=True, exist_ok=True)
                 with open_db_connection("sqlite", db_path=sqlite_path) as conn:
                     conn.execute(_CREATE_SQLITE)
+                    conn.execute(_CREATE_PACERS_SQLITE)
                     conn.commit()
             self._ready_key = key
 
@@ -327,6 +414,86 @@ class UsageStore:
             )
             conn.commit()
 
+    def _check_and_pace_on_conn(
+        self,
+        conn: DBConnection,
+        *,
+        subject: str,
+        bucket: UsageBucket,
+        burst: int,
+        interval_seconds: float,
+        now: float | None = None,
+        global_scope: bool = False,
+    ) -> UsageDecision:
+        """Executes one integer-millisecond GCRA step on an open write transaction."""
+        timestamp = time.time() if now is None else float(now)
+        now_ms = int(round(timestamp * 1000))
+        emission_ms = max(1, int(round(float(interval_seconds) * 1000)))
+        effective_burst = max(1, int(burst))
+        burst_ms = emission_ms * effective_burst
+
+        now_iso = datetime.now(UTC).isoformat()
+        ensure_sql = _PACER_ENSURE_MYSQL if self._backend == "mysql" else _PACER_ENSURE_SQLITE
+        select_sql = _PACER_SELECT_MYSQL if self._backend == "mysql" else _PACER_SELECT_SQLITE
+        conn.execute(ensure_sql, (subject, bucket, now_iso))
+        row = conn.fetchone(select_sql, (subject, bucket))
+        existing_tat_ms = int(row[0] or 0) if row else 0
+
+        tat_ms = max(existing_tat_ms, now_ms)
+        new_tat_ms = tat_ms + emission_ms
+        allow_at_ms = new_tat_ms - burst_ms
+        if now_ms < allow_at_ms:
+            retry_after = max(1, math.ceil((allow_at_ms - now_ms) / 1000.0))
+            reset_at = max(math.ceil(allow_at_ms / 1000.0), int(timestamp) + retry_after)
+            raise QuotaExceeded(
+                bucket=bucket,
+                limit=effective_burst,
+                subject=subject,
+                reset_at=reset_at,
+                retry_after=retry_after,
+                reason="global_pacing" if global_scope else "pacing",
+            )
+
+        conn.execute(_PACER_UPDATE_SQL, (new_tat_ms, now_iso, subject, bucket))
+        remaining_ms = max(0, burst_ms - (new_tat_ms - now_ms))
+        remaining = remaining_ms // emission_ms
+        reset_at = math.ceil(new_tat_ms / 1000.0)
+        return UsageDecision(
+            bucket=bucket,
+            limit=effective_burst,
+            used=max(0, effective_burst - remaining),
+            remaining=remaining,
+            reset_at=reset_at,
+            retry_after=0,
+        )
+
+    def check_and_pace(
+        self,
+        *,
+        subject: str,
+        bucket: UsageBucket,
+        burst: int,
+        interval_seconds: float,
+        now: float | None = None,
+        global_scope: bool = False,
+    ) -> UsageDecision | None:
+        """Applies durable GCRA pacing for ``(subject, bucket)``; returns None if disabled."""
+        if int(burst) <= 0 or float(interval_seconds) <= 0.0:
+            return None
+        with self._connect() as conn:
+            conn.begin_transaction()
+            decision = self._check_and_pace_on_conn(
+                conn,
+                subject=subject,
+                bucket=bucket,
+                burst=burst,
+                interval_seconds=interval_seconds,
+                now=now,
+                global_scope=global_scope,
+            )
+            conn.commit()
+        return decision
+
     def check_and_record(
         self,
         *,
@@ -335,12 +502,15 @@ class UsageStore:
         limit_per_hour: int,
         amount: int = 1,
         now: float | None = None,
+        token_limit_per_hour: int = 0,
+        pacer: PacerConfig | None = None,
+        global_pacer: PacerConfig | None = None,
     ) -> UsageDecision:
-        """Atomically records a hit and raises HTTP 429 when the budget is spent.
+        """Atomically records a hit and enforces hourly caps plus optional GCRA pacers.
 
-        The increment and the limit check share one write transaction, so a burst
-        of concurrent requests cannot all observe the last free slot. A rejected
-        request rolls back, leaving the counter at exactly the limit.
+        The hourly upsert, token check, per-subject pacer, and optional global pacer share
+        one write transaction, so a burst of concurrent requests cannot race past any
+        guard and any HTTP 429 rolls back all mutations cleanly.
         """
         limit = max(1, int(limit_per_hour))
         period_start = self.period_start(now)
@@ -361,6 +531,35 @@ class UsageStore:
                     limit=limit,
                     subject=subject,
                     now=now,
+                )
+            if token_limit_per_hour > 0 and bucket != "auth":
+                tokens_used = self._used_from_row(row, "tokens")
+                if tokens_used >= int(token_limit_per_hour):
+                    self._raise_limit(
+                        bucket="tokens",
+                        limit=int(token_limit_per_hour),
+                        subject=subject,
+                        now=now,
+                    )
+            if pacer is not None and pacer.enabled:
+                self._check_and_pace_on_conn(
+                    conn,
+                    subject=pacer.subject or subject,
+                    bucket=pacer.bucket or bucket,
+                    burst=pacer.burst,
+                    interval_seconds=pacer.interval_seconds,
+                    now=now,
+                    global_scope=pacer.global_scope,
+                )
+            if global_pacer is not None and global_pacer.enabled:
+                self._check_and_pace_on_conn(
+                    conn,
+                    subject=global_pacer.subject or "global:llm",
+                    bucket=global_pacer.bucket or bucket,
+                    burst=global_pacer.burst,
+                    interval_seconds=global_pacer.interval_seconds,
+                    now=now,
+                    global_scope=True,
                 )
             conn.commit()
         return UsageDecision(
@@ -457,7 +656,8 @@ class UsageStore:
             self._raise_limit(bucket=bucket, limit=limit, subject=subject, now=now)
 
     def reset(self) -> None:
-        """Deletes every counter row (isolated tests and local development)."""
+        """Deletes every counter and pacer row (isolated tests and local development)."""
         with self._connect() as conn:
             conn.execute("DELETE FROM usage_quotas")
+            conn.execute("DELETE FROM rate_limit_pacers")
             conn.commit()
