@@ -121,3 +121,23 @@ def test_llm_first_match_bank_routes_semantics_with_frozen_c1_answer() -> None:
         stage="CLARIFYING",
     )
     assert stub.calls == 1
+
+
+def test_scale_patterns_keep_comma_separated_numbers_intact() -> None:
+    """Comma-formatted metrics extract whole instead of splitting on the thousands comma."""
+    worker = RequirementsExtractorWorker()
+    worker.llm = _CountingStubLLM({"scale_estimates": []}, provider="mock")
+
+    cases = {
+        "2,000ms p99": "2,000ms p99",
+        "p99 < 1,500ms": "p99 < 1,500ms",
+        "1,000 days retention": "1,000 days retention",
+    }
+    for msg, expected in cases.items():
+        st = worker.process(
+            InterviewState(problem="url-shortener", stage="CLARIFYING"), msg
+        )
+        estimates = st.requirements.scaleEstimates
+        assert expected in estimates, (msg, estimates)
+        # The leading digit group must survive; never a truncated "000ms ..." fragment.
+        assert not any(e.startswith("000") for e in estimates), (msg, estimates)

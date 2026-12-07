@@ -12,6 +12,7 @@ from designdojo.constants.guardrails import (
     NON_ENGLISH_TRANSLATED_NOTICE,
     contains_non_english_input,
 )
+from designdojo.constants.interview import rubric_dimension_label
 from designdojo.graph.analyst import analyst_node
 from designdojo.graph.moderator import moderator
 from designdojo.graph.output_guard import IMPERATIVE_HANDBACK_RE
@@ -981,7 +982,7 @@ def hiring_manager_speaker_node(gstate: InterviewGraphState) -> InterviewGraphSt
             dim: ScorecardDimension(
                 score=scores[dim],
                 weight=score_result["breakdown"][dim]["weight"],
-                feedback=f"Assessed {dim} against kata rubric anchors",
+                feedback=f"Assessed {rubric_dimension_label(dim)} against kata rubric anchors",
             )
             for dim in scores
         },

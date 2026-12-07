@@ -94,7 +94,7 @@ weaknesses, evidence[{rubric, turn, quote}]}` — never the transcript or traces
 | Method | Path | Auth | Status | Notes |
 |---|---|---|---|---|
 | `POST` | `/interview/{session_id}/attachments` | owner | `201` | Raw image body; `X-Attachment-Name` header carries the display name. Returns `ImageAttachmentRef` |
-| `GET` | `/interview/{session_id}/attachments/{attachment_id}` | identity + optional `share_token` query (max 512 chars) | `200` | Returns the stored bytes with `Cache-Control: private, max-age=300` and `X-Content-Type-Options: nosniff` |
+| `GET` | `/interview/{session_id}/attachments/{attachment_id}` | identity + optional `share_token` query (max 512 chars) | `200` | Returns the stored bytes with `Cache-Control: private, no-store`, `Vary: Authorization` and `X-Content-Type-Options: nosniff` |
 
 Upload validation, in order:
 

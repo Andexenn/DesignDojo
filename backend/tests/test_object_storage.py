@@ -551,7 +551,8 @@ def test_upload_then_download_round_trip(local_env: TestClient, tmp_path: Path) 
     assert down.status_code == 200
     assert down.content == TINY_PNG_BYTES
     assert down.headers["content-type"] == "image/png"
-    assert down.headers["cache-control"] == "private, max-age=300"
+    assert down.headers["cache-control"] == "private, no-store"
+    assert "authorization" in down.headers["vary"].lower()
     assert down.headers["x-content-type-options"] == "nosniff"
 
 

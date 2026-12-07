@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+from designdojo.constants.interview import (
+    RUBRIC_DIMENSION_LABELS,
+    RUBRIC_WEIGHTS,
+    rubric_dimension_label,
+)
 from designdojo.graph.analyst import analyst_node
 from designdojo.graph.workflow import InterviewGraphState, hiring_manager_speaker_node
 from designdojo.loaders.problem_loader import ProblemLoader
@@ -170,6 +175,58 @@ def test_hiring_manager_node_evaluates_evidence_instead_of_hardcoding():
     assert card is not None
     assert card.total_score < 60
     assert card.belt == "white"
+
+
+def test_scorecard_dimension_feedback_uses_human_readable_titles():
+    """Scorecard feedback names dimensions in Title Case, never raw snake_case keys."""
+    prob = ProblemLoader.load_problem("news-feed")
+    state = InterviewState(
+        problem="news-feed",
+        stage="WRAP_UP",
+        turnCount=10,
+        session_belt_floor="yellow",
+        session_belt_ceiling="black",
+        requirements=RequirementsState(functional=["post item", "follow user"]),
+        scorecardDraft={
+            "evidence": [
+                EvidenceItem(rubric="requirements_gathering", quote="post item", turn=2),
+                EvidenceItem(rubric="data_modeling", quote="partition key", turn=4),
+                EvidenceItem(rubric="scalability_reasoning", quote="replication", turn=6),
+                EvidenceItem(
+                    rubric="trade_off_articulation",
+                    quote="we trade consistency for latency",
+                    turn=8,
+                ),
+            ]
+        },
+    )
+    gstate = InterviewGraphState(
+        state=state,
+        user_message="Give me my final scorecard.",
+        problem_data=prob,
+    )
+    card = hiring_manager_speaker_node(gstate).state.finalScorecard
+    assert card is not None
+    assert set(card.dimensions) == set(RUBRIC_DIMENSION_LABELS)
+
+    expected = {
+        "requirements_gathering": "Requirements Gathering",
+        "data_modeling": "Data Modeling",
+        "scalability_reasoning": "Scalability Reasoning",
+        "trade_off_articulation": "Trade-Off Articulation",
+    }
+    for dim, label in expected.items():
+        feedback = card.dimensions[dim].feedback
+        assert feedback == f"Assessed {label} against kata rubric anchors"
+        assert "_" not in feedback
+
+    # Fallback renders non-canonical keys cleanly too.
+    assert rubric_dimension_label("future_dimension") == "Future Dimension"
+
+
+def test_rubric_dimension_labels_cover_every_weighted_dimension():
+    """Every weighted rubric dimension has a canonical human-readable label."""
+    assert set(RUBRIC_DIMENSION_LABELS) == set(RUBRIC_WEIGHTS)
 
 
 def test_api_start_with_target_belt_and_parameterized_analyst():

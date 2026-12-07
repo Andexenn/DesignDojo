@@ -538,7 +538,8 @@ async def download_attachment(
         content=raw,
         media_type=media_type_for_attachment_id(attachment_id),
         headers={
-            "Cache-Control": "private, max-age=300",
+            "Cache-Control": "private, no-store",
+            "Vary": "Authorization",
             "X-Content-Type-Options": "nosniff",
         },
     )

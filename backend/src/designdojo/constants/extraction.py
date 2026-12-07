@@ -20,10 +20,10 @@ SCALE_PATTERNS: tuple[str, ...] = (
     r"\b\d+[\d,.]*\s*(?:qps|rps|tps)\b",
     (
         r"\b(?:latency|p99|p95|p50|response time)\s*"
-        r"(?:<|<=|under|around|~)?\s*\d+\s*(?:ms|s|seconds?)\b"
+        r"(?:<|<=|under|around|~)?\s*\d+(?:,\d{3})*(?:\.\d+)?\s*(?:ms|s|seconds?)\b"
     ),
-    r"\b\d+\s*(?:ms|s|seconds?)\s*(?:latency|p99|p95|response time)\b",
-    r"\b\d+\s*(?:days?|months?|years?)\s*(?:retention|durability|storage)?\b",
+    r"\b\d+(?:,\d{3})*(?:\.\d+)?\s*(?:ms|s|seconds?)\s*(?:latency|p99|p95|response time)\b",
+    r"\b\d+(?:,\d{3})*(?:\.\d+)?\s*(?:days?|months?|years?)\s*(?:retention|durability|storage)?\b",
 )
 
 # Functional requirement patterns with word boundaries and negative lookaheads
