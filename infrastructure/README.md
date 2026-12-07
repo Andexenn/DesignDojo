@@ -1,6 +1,6 @@
 # DesignDojo Cloud Infrastructure (Single 24 GB Server)
 
-Production deployment, reverse proxy / TLS, split-tunnel VPN, and OCI Terraform IaC matching [docs/plans/OCI_DEPLOYMENT_PLAN.md](../docs/plans/OCI_DEPLOYMENT_PLAN.md) and [docs/plans/TRUSTED_BYOK_AND_AUTH_PLAN.md](../docs/plans/TRUSTED_BYOK_AND_AUTH_PLAN.md), sized for a **single 24 GB RAM cloud VM** (e.g., OCI Always Free `4 OCPU / 24 GB` Ampere A1 or a 24 GB Linux VPS).
+Production deployment, reverse proxy / TLS, split-tunnel VPN, and OCI Terraform IaC matching [docs/guides/DEPLOYMENT.md](../docs/guides/DEPLOYMENT.md) and [docs/architecture/SECURITY_AND_QUOTAS.md](../docs/architecture/SECURITY_AND_QUOTAS.md), sized for a **single 24 GB RAM cloud VM** (e.g., OCI Always Free `4 OCPU / 24 GB` Ampere A1 or a 24 GB Linux VPS).
 
 ---
 
@@ -36,6 +36,7 @@ infrastructure/
 │   │   ├── compute/                 # Ubuntu 24.04 ARM VM + Podman cloud-init + UFW
 │   │   ├── database/                # Optional Always Free MySQL.Free HeatWave DB
 │   │   ├── vault/                   # Standard OCI Vault + AES-256 key + Instance Principal IAM
+│   │   ├── storage/                 # Always Free OCI Object Storage bucket + 30d lifecycle
 │   │   └── budget/                  # $1 monthly Always Free billing guardrail alert
 │   └── README.md
 └── vpn/                             # Split-tunnel OpenVPN guard to private UIT GPU host

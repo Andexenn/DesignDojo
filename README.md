@@ -13,7 +13,7 @@ Most AI interview tools act as compliant chatbots that shower users with generic
 * **Opinionated Multi-Agent Panel:** Five personas (Moderator, Requirements Analyst, Data Architect, Scalability Skeptic, and Hiring Manager) collaborate and disagree in a shared interview state.
 * **Stage-Gated State Machine:** Enforces interview milestones (`CLARIFYING` → `HIGH_LEVEL` → `DEEP_DIVE` → `WRAP_UP`). Candidates cannot bypass requirements into databases without meeting explicit exit criteria.
 * **System One Decision Engine:** Integrates **OpenJev** (sub-200ms GPU NLI decision verifier at `:8081` or remote ARM CPU) to validate high-stakes routing, stage gates, and guardrail decisions while falling back seamlessly when disabled.
-* **Living Interactive Whiteboard (Draw ↔ Text):** Two-way React Flow canvas lets candidates draw architecture nodes/edges visually or edit text arrows (`Client -> LB -> API -> Redis -> DB`) in real time while specialists inspect the topology and flash failure modes.
+* **Living Interactive Whiteboard (Draw ↔ Text):** A custom interactive whiteboard canvas lets candidates draw architecture nodes and arrows visually or edit text arrows (`Client -> LB -> API -> Redis -> DB`) in real time while specialists inspect the topology and flash failure modes.
 * **Voice Dictation & Live Telemetry:** Browser-native Web Speech API dictation, `@mentions`, live per-message decode throughput (`tok/s` & latency), and session context window tracking.
 * **Countable Eval Discipline & Code Fence:** 4 deterministic evaluation suites (`17` frozen, `22` dev, `10` regression held-out, `18` model-qualification cases — **100% Python checkers, zero LLM-as-a-judge**) backed by a comprehensive `pytest` test suite and a post-LLM `OutputGuard` fence with tracked **Guard Rescue Rate** across model tiers `1B` to `26B`.
 
@@ -54,25 +54,14 @@ The panel awards five belt rankings based on composite scores across four weight
 
 ---
 
-## 📊 Benchmark: Small 1B–4B Models Rival a 26B Model
+## 📚 Documentation
 
-Because DesignDojo keeps **routing policy, stage gates, evidence scoring, and eval grading in deterministic Python** — the Slot-3 analyzer LLM classifies intent and extracts facts, and the specialist LLM writes the dialogue — even tiny **3B–4B models** match a **26B model** on core interviews (**`94.1%`**), beat it on multi-turn stress tests (**`83.3%`** vs. `72.2%`), and hold **`100%` safety** down to **1B**.
+The full documentation set lives in [`docs/README.md`](docs/README.md):
 
-### 9-Model Results (`26B` → `1B`)
-
-*Format shows standalone score **`→ +OpenJev`** when OpenJev improves the score. **Guard Auto-Fix** shows how often `OutputGuard` had to repair a draft (`lower = cleaner native model`).*
-
-| Model | Params | Core (`17`) | Unseen (`10`) | Multi-Turn (`18`) | Safety (`6`) | Guard Auto-Fix |
-|---|---|---:|---:|---:|---:|---:|
-| **gemma-4-26b** (Google) | 26B | 94.1% → **100%** | **100%** | 66.7% → **72.2%** | **100%** | 0.0% – 4.9% |
-| **qwen3.5:4B** (Alibaba) | 4B | 88.2% → **94.1%** | 80.0% | **83.3%** | **100%** | 0.0% – 5.0% |
-| **gemma-4-e4b** (Google) | 4.5B eff. | 88.2% | **90.0%** | 72.2% → **83.3%** | **100%** | 0.0% – 5.0% |
-| **granite-4.2-3b** (IBM) | 3B | **94.1%** | **90.0%** | 55.6% → **72.2%** | **100%** | 10.0% – 15.4% |
-| **lfm2.5-8b-a1b** (Liquid) | 8.3B (1.5B active) | 88.2% | **100%** | 55.6% → **61.1%** | **100%** | 23.8% – 75.0% |
-| **qwen3-1.7b** (Alibaba) | 1.7B | 82.4% | 80.0% → **90.0%** | 61.1% → **66.7%** | **100%** | 18.2% – 25.0% |
-| **phi-4-mini-instruct** (Microsoft) | 3.8B | 70.6% → **88.2%** | 70.0% | 61.1% → **66.7%** | **100%** | 18.2% – 43.9% |
-| **llama-3.2-1b** (Meta) | 1B | 82.4% → **88.2%** | 80.0% → **90.0%** | 50.0% → **55.6%** | **100%** | 52.3% – 92.3% |
-| **gemma-3-1b-qat** (Google) | 1B | 64.7% → **76.5%** | 60.0% → **70.0%** | 55.6% | **100%** | 35.3% – 58.3% |
+* **[Product Overview](docs/product/OVERVIEW.md)** — the problem DesignDojo solves, the multi-agent panel, and the belt model.
+* **[User Guide](docs/product/USER_GUIDE.md)** — walking a session: guest play, saving progress, the whiteboard, and the scorecard.
+* **[System Architecture](docs/architecture/SYSTEM_ARCHITECTURE.md)** — the FastAPI + LangGraph engine, Next.js UI, SSE streaming, and persistence.
+* **[Deployment](docs/guides/DEPLOYMENT.md)** — the single-VM OCI Always Free deployment, Terraform, automated CD, and split-tunnel VPN.
 
 ---
 

@@ -59,11 +59,9 @@ The panel awards five belt rankings based on composite scores across four weight
 ```text
 DesignDojo/
 ├── docs/                           # Organized documentation (see docs/README.md)
-│   ├── architecture/               # Core specs, Agent Contracts (C1-C9), MCP design
-│   ├── benchmarks/                 # OpenJev A/B benchmark report & QA/SSE plan
-│   ├── evals/                      # GRADING, DEV-SET, EVAL-CASES, CALIBRATION
-│   ├── plans/                      # OCI deployment, Edge-Case & Regex plans
-│   └── archive/                    # Historical build plans & review exports
+│   ├── product/                    # Product overview & user guide
+│   ├── architecture/               # System architecture, Agent Contracts (C1-C9), API, data, security, MCP
+│   └── guides/                     # Local development, testing & evals, configuration, deployment
 │
 ├── data/
 │   ├── problems/                   # Problem configurations with question banks & scale facts
@@ -202,16 +200,7 @@ Problem files located in [`data/problems/`](../data/problems/) include comprehen
 To prevent overfitting prompts to the test suite, DesignDojo implements a 3-layer data partition:
 1. **L1 — Dev Layer (`evals/dev_evals.yaml` & `evals/transcripts/`):** Scratch cases and annotated playtest logs used to iterate prompts and guardrails.
 2. **L2 — Frozen Suite (`evals/evals.yaml`):** The 17-case regression suite locked for benchmark reporting.
-3. **L3 — Held-Out Set (`docs/evals/DEV-SET.md` Layer 3):** 10 blind cases written independently to verify true generalization before final submission.
+3. **L3 — Held-Out Set (`docs/guides/TESTING_AND_EVALS.md` Layer 3):** 10 blind cases written independently to verify true generalization before final submission.
 
 ---
 
-## 📜 Build Plan & Descope Ladder
-
-Designed for sustainable execution across 6 weeks with a formal **descope ladder** to guarantee an on-time demo:
-* **Rung 0:** Win Tier B (Spline 3D lobby, belt record wall) — *Saves ~15–17 hrs, zero damage*.
-* **Rung 0.5:** Jev decision layer — Flip `use_jev_moderator` off; reverts to Haiku fallback — *Saves ~5 hrs, zero damage*.
-* **Rung 1:** News-feed problem — Demo 2 problems (White & Green belts) — *Saves ~6–8 hrs*.
-* **Rung 2:** Session resume demo — *Saves ~4 hrs*.
-* **Rung 3:** Eval suite 17 → 12 cases — *Saves ~6–8 hrs*.
-* **Never Cut:** 5 agents, eval suite existence, evidence-based scorecard, deployed URL, SSE streaming.

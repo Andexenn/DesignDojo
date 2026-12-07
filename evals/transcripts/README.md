@@ -2,7 +2,7 @@
 
 Real interviews conducted through the live DesignDojo system, captured end-to-end as JSON Lines (`.jsonl`) files. Transcripts serve three functions:
 1. **Calibrate prompts & guardrails** against real human pushback.
-2. **Anchor the calibration set** (feeding `docs/evals/CALIBRATION.md` for human vs. judge agreement and scorecard auditing).
+2. **Anchor the calibration set** (feeding [`docs/guides/TESTING_AND_EVALS.md`](../../docs/guides/TESTING_AND_EVALS.md) for human vs. checker agreement and scorecard auditing).
 3. **Produce demo and submission material** (verified real runs).
 
 ---
@@ -21,7 +21,7 @@ Examples:
 
 ## 2. Persona Definitions & Expected Transcripts Index
 
-For full turn-by-turn dialogue benchmarks, read-aloud specs, and casebook derivations, see **[`docs/evals/EXPECTED-TRANSCRIPTS.md`](../../docs/evals/EXPECTED-TRANSCRIPTS.md)**.
+For full turn-by-turn dialogue benchmarks, read-aloud specs, and casebook derivations, see **[`docs/guides/TESTING_AND_EVALS.md`](../../docs/guides/TESTING_AND_EVALS.md)**.
 
 | ID | Persona | Technical Level | What it Exercises | Dev Twins |
 |---|---|---|---|---|
