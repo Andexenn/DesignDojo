@@ -54,11 +54,24 @@ export interface ImageAttachment {
   name: string;
   media_type: string;
   data_url: string;
+  file?: File;
+  size_bytes?: number;
 }
 
 export interface AttachmentRef {
   name: string;
   media_type: string;
+  attachment_id?: string | null;
+  object_key?: string | null;
+  size_bytes?: number | null;
+}
+
+/** Any diagram that the full-resolution preview modal can open. */
+export interface PreviewableImage {
+  src: string;
+  name: string;
+  media_type: string;
+  size_bytes?: number | null;
 }
 
 export interface ChatMessageItem {

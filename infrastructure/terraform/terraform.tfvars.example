@@ -37,6 +37,8 @@ boot_volume_size_in_gbs = 47
 
 enable_mysql_heatwave = false
 enable_vault          = true
+# Always Free Standard Object Storage bucket for diagram uploads (~10 GiB Standard tier).
+enable_object_storage = true
 budget_alert_email    = "" # Set your email to enable $1 monthly OCI Budget alert
 budget_amount         = 1
 

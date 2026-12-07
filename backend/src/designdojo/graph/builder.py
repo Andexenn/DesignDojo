@@ -97,7 +97,13 @@ def process_turn(
             content=effective_message,
             original_content=raw_original_message,
             attachments=[
-                ImageAttachmentRef(name=item.name, media_type=item.media_type)
+                ImageAttachmentRef(
+                    name=item.name,
+                    media_type=item.media_type,
+                    attachment_id=item.attachment_id,
+                    object_key=item.object_key,
+                    size_bytes=item.size_bytes,
+                )
                 for item in (attachments or [])
             ],
         )

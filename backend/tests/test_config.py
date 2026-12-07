@@ -368,3 +368,70 @@ def test_pacer_settings_load_from_env(
     assert loaded.free_tier_turn_pacer_interval_seconds == 12.0
     assert loaded.global_llm_pacer_burst == 8
     assert loaded.global_llm_pacer_interval_seconds == 1.5
+
+
+def test_object_storage_settings_load_from_env(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """All nine OBJECT_STORAGE_* knobs load cleanly from `.env` and process env."""
+    monkeypatch.setattr(config_mod, "USER_CONFIG_PATH", tmp_path / "missing.json")
+    env_names = (
+        "OBJECT_STORAGE_PROVIDER",
+        "OBJECT_STORAGE_ENDPOINT",
+        "OBJECT_STORAGE_REGION",
+        "OBJECT_STORAGE_BUCKET",
+        "OBJECT_STORAGE_ACCESS_KEY_ID",
+        "OBJECT_STORAGE_SECRET_ACCESS_KEY",
+        "OBJECT_STORAGE_LOCAL_DIR",
+        "OBJECT_STORAGE_MAX_BYTES",
+        "OBJECT_STORAGE_URL_TTL_SECONDS",
+    )
+    for name in env_names:
+        monkeypatch.delenv(name, raising=False)
+
+    dotenv_path = tmp_path / ".env"
+    dotenv_path.write_text(
+        "\n".join(
+            [
+                "OBJECT_STORAGE_PROVIDER=oci_s3",
+                "OBJECT_STORAGE_ENDPOINT=https://ns.compat.objectstorage.ap-singapore-1"
+                ".oraclecloud.com",
+                "OBJECT_STORAGE_REGION=ap-singapore-1",
+                "OBJECT_STORAGE_BUCKET=dojo-uploads",
+                "OBJECT_STORAGE_ACCESS_KEY_ID=from-dotenv-key",
+                "OBJECT_STORAGE_SECRET_ACCESS_KEY=from-dotenv-secret",
+                "OBJECT_STORAGE_LOCAL_DIR=/var/lib/dojo/uploads",
+                "OBJECT_STORAGE_MAX_BYTES=2048",
+                "OBJECT_STORAGE_URL_TTL_SECONDS=120",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    loaded = Settings(_env_file=dotenv_path)
+    assert loaded.object_storage_provider == "oci_s3"
+    assert loaded.object_storage_endpoint.endswith("oraclecloud.com")
+    assert loaded.object_storage_region == "ap-singapore-1"
+    assert loaded.object_storage_bucket == "dojo-uploads"
+    assert loaded.object_storage_access_key_id == "from-dotenv-key"
+    assert loaded.object_storage_secret_access_key == "from-dotenv-secret"  # noqa: S105
+    assert loaded.object_storage_local_dir == "/var/lib/dojo/uploads"
+    assert loaded.object_storage_max_bytes == 2048
+    assert loaded.object_storage_url_ttl_seconds == 120
+
+    # Process env beats `.env`, and the safe defaults hold when nothing is configured.
+    monkeypatch.setenv("OBJECT_STORAGE_PROVIDER", "local")
+    monkeypatch.setenv("OBJECT_STORAGE_MAX_BYTES", "4194304")
+    from_env = Settings(_env_file=dotenv_path)
+    assert from_env.object_storage_provider == "local"
+    assert from_env.object_storage_max_bytes == 4194304
+
+    for name in env_names:
+        monkeypatch.delenv(name, raising=False)
+    defaults = Settings(_env_file=tmp_path / "missing.env")
+    assert defaults.object_storage_provider == "local"
+    assert defaults.object_storage_local_dir == "data/uploads"
+    assert defaults.object_storage_max_bytes == 4_194_304
+    assert defaults.object_storage_url_ttl_seconds == 300
+    assert defaults.object_storage_endpoint == ""

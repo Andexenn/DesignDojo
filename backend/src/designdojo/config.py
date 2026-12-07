@@ -384,6 +384,18 @@ class Settings(BaseSettings):
     traces_fallback_db_path: str = ""
     traces_keep_last_n: int = 200
 
+    # Diagram attachments. "local" writes under `object_storage_local_dir`;
+    # "oci_s3" targets an S3-compatible bucket (OCI Always Free Object Storage).
+    object_storage_provider: Literal["local", "oci_s3"] = "local"
+    object_storage_endpoint: str = ""
+    object_storage_region: str = ""
+    object_storage_bucket: str = ""
+    object_storage_access_key_id: str = ""
+    object_storage_secret_access_key: str = ""
+    object_storage_local_dir: str = "data/uploads"
+    object_storage_max_bytes: int = 4_194_304
+    object_storage_url_ttl_seconds: int = 300
+
     # ------------------------------------------------------------------
     # Output Guard (Contract C1/C2/C9 Fence Around LLM Renderer)
     # ------------------------------------------------------------------

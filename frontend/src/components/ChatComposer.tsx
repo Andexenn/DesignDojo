@@ -12,8 +12,9 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
+import { formatFileSize } from "@/components/AttachmentLightbox";
 import { AGENTS, MENTIONABLE_AGENTS } from "@/lib/dojo-constants";
-import type { ImageAttachment, StageKey, TurnAction } from "@/lib/types";
+import type { ImageAttachment, PreviewableImage, StageKey, TurnAction } from "@/lib/types";
 
 interface ChatComposerProps {
   value: string;
@@ -27,6 +28,7 @@ interface ChatComposerProps {
   needsProvisionalConfirm: boolean;
   attachment?: ImageAttachment | null;
   onAttachmentChange?: (attachment: ImageAttachment | null) => void;
+  onPreviewAttachment?: (image: PreviewableImage) => void;
   contextTokens?: number;
   sessionTokensUsed?: number;
   maxSessionTokens?: number;
@@ -94,6 +96,7 @@ export function ChatComposer({
   needsProvisionalConfirm,
   attachment = null,
   onAttachmentChange,
+  onPreviewAttachment,
   contextTokens,
   sessionTokensUsed,
   maxSessionTokens,
@@ -245,6 +248,8 @@ export function ChatComposer({
         name: file.name || `pasted-diagram.${extensionFor(file.type)}`,
         media_type: file.type,
         data_url: reader.result,
+        file,
+        size_bytes: file.size,
       });
       setAttachError(null);
     };
@@ -461,18 +466,37 @@ export function ChatComposer({
         {/* Attached image preview */}
         {attachment && (
           <div className="mb-2 flex items-center gap-2.5 rounded-xl border border-white/[0.1] bg-white/[0.03] p-2 animate-dojo-fade-in">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={attachment.data_url}
-              alt={attachment.name}
-              className="h-10 w-10 rounded-lg object-cover border border-white/[0.1] shrink-0"
-            />
+            <button
+              type="button"
+              aria-label={`Preview attached image ${attachment.name}`}
+              title="Open the full-resolution preview"
+              onClick={() =>
+                onPreviewAttachment?.({
+                  src: attachment.data_url,
+                  name: attachment.name,
+                  media_type: attachment.media_type,
+                  size_bytes: attachment.size_bytes ?? null,
+                })
+              }
+              className="shrink-0 rounded-lg transition-transform duration-150 hover:scale-105 focus:outline-none focus-visible:ring-2 focus-visible:ring-katana/60"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={attachment.data_url}
+                alt={attachment.name}
+                className="h-10 w-10 rounded-lg object-cover border border-white/[0.1]"
+              />
+            </button>
             <div className="min-w-0 flex-1">
               <p className="truncate text-xs font-medium text-slate-200">
                 {attachment.name}
               </p>
               <p className="text-[10px] text-slate-500">
-                {attachment.media_type} · attached for analysis
+                {attachment.media_type}
+                {formatFileSize(attachment.size_bytes ?? null)
+                  ? ` · ${formatFileSize(attachment.size_bytes ?? null)}`
+                  : ""}{" "}
+                · attached for analysis
               </p>
             </div>
             <button

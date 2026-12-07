@@ -47,3 +47,18 @@ output "vault_secret_ocids" {
   description = "Map of Terraform-managed Vault secret names to their OCIDs"
   value       = try(module.vault[0].secret_ocids, {})
 }
+
+output "object_storage_namespace" {
+  description = "Object Storage namespace (null when enable_object_storage = false)"
+  value       = try(module.storage[0].namespace, null)
+}
+
+output "object_storage_bucket_name" {
+  description = "Name of the diagram uploads bucket (null when enable_object_storage = false)"
+  value       = try(module.storage[0].bucket_name, null)
+}
+
+output "object_storage_s3_endpoint" {
+  description = "S3-compatible endpoint URL for the uploads bucket region"
+  value       = try(module.storage[0].s3_compat_endpoint, null)
+}

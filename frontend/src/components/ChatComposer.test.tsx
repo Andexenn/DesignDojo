@@ -131,4 +131,33 @@ describe("ChatComposer queueing", () => {
     );
     expect(onAttachmentChange).toHaveBeenCalledWith(null);
   });
+
+  it("opens the full-resolution preview from the attached image thumbnail", () => {
+    const onPreviewAttachment = vi.fn();
+    renderComposer({
+      busy: false,
+      attachment: {
+        name: "whiteboard.png",
+        media_type: "image/png",
+        data_url: "data:image/png;base64,AAAA",
+        size_bytes: 1_536,
+      },
+      onPreviewAttachment,
+    });
+
+    // The thumbnail keeps its alt text so the existing preview assertion still holds.
+    expect(screen.getByAltText("whiteboard.png")).toBeInTheDocument();
+    expect(screen.getByText("image/png · 1.5 KB · attached for analysis")).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /preview attached image whiteboard.png/i })
+    );
+
+    expect(onPreviewAttachment).toHaveBeenCalledWith({
+      src: "data:image/png;base64,AAAA",
+      name: "whiteboard.png",
+      media_type: "image/png",
+      size_bytes: 1536,
+    });
+  });
 });

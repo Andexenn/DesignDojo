@@ -153,6 +153,24 @@ variable "identity_domain_name" {
   default     = ""
 }
 
+variable "enable_object_storage" {
+  description = "Provision an Always Free Standard Object Storage bucket for diagram uploads"
+  type        = bool
+  default     = true
+}
+
+variable "object_storage_bucket_name" {
+  description = "Optional explicit Object Storage bucket name; empty derives `$${vm_display_name}-uploads`"
+  type        = string
+  default     = ""
+}
+
+variable "object_storage_retention_days" {
+  description = "Days to keep uploaded session objects before the lifecycle policy expires them"
+  type        = number
+  default     = 30
+}
+
 # Optional overrides used when importing an existing VCN / subnet / VNIC
 variable "vcn_cidr" {
   description = "CIDR block for the VCN"

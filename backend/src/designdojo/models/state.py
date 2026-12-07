@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from designdojo.constants.architecture import CORE_COVERAGE_TOPICS
 from designdojo.constants.interview import make_speaking_turns
@@ -129,14 +129,24 @@ class CoverageTopic(BaseModel):
 
 
 class ImageAttachmentRef(BaseModel):
+    """Persisted pointer to a stored diagram; the bytes never enter a checkpoint."""
+
     name: str = Field(default="diagram", max_length=120)
     media_type: str = Field(default="image/png", max_length=64)
+    attachment_id: str | None = Field(default=None, max_length=64)
+    object_key: str | None = Field(default=None, max_length=256)
+    size_bytes: int | None = Field(default=None, ge=0)
 
 
 class ImageAttachment(ImageAttachmentRef):
-    """One pasted/dropped image carried by a turn request, never stored in state."""
+    """One pasted/dropped image carried by a turn request.
 
-    data_url: str = Field(min_length=16, max_length=8_000_000)
+    Either carries an inline ``data_url`` that the API materializes into object
+    storage, or an ``attachment_id`` minted by the upload endpoint. Never stored
+    in checkpoint state.
+    """
+
+    data_url: str | None = Field(default=None, min_length=16, max_length=8_000_000)
 
     @field_validator("media_type")
     @classmethod
@@ -148,10 +158,18 @@ class ImageAttachment(ImageAttachmentRef):
 
     @field_validator("data_url")
     @classmethod
-    def _image_data_url(cls, value: str) -> str:
+    def _image_data_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
         if not value.startswith("data:image/"):
             raise ValueError("Attachment must be an image data URL.")
         return value
+
+    @model_validator(mode="after")
+    def _has_payload(self) -> ImageAttachment:
+        if self.data_url is None and self.attachment_id is None:
+            raise ValueError("Attachment requires either data_url or attachment_id.")
+        return self
 
 
 class ChatMessage(BaseModel):
