@@ -8,7 +8,7 @@ Run these from the repo root. They are the gates CI runs, and all pass offline.
 
 ```
 $env:LLM_PROVIDER = "mock"
-.venv\Scripts\python.exe -m pytest backend/tests -q            # 289 tests, ~12s
+.venv\Scripts\python.exe -m pytest backend/tests -q            # 420 tests, ~12s
 .venv\Scripts\python.exe -m ruff check --config backend/pyproject.toml backend scripts
 .venv\Scripts\python.exe scripts\validate_data.py
 .venv\Scripts\python.exe scripts\check_docs_claims.py
@@ -40,7 +40,8 @@ or evidence scoring.
 - **Who supplies models depends on the deployment mode.** Remote (hosted) supplies and meters the
   models behind free tier and paid plans; local (self-hosted) supplies **none** and expects the
   user to attach their own per aspect (`analyze`, `render`, `vision`, `translate`,
-  `speech to text`). Read `docs/plans/MULTIMODAL_OCR_AND_TASK_MODEL_ROUTING_PLAN.md` §4–§5 before
+  `speech to text`). Read "Model Supply & Per-Aspect Routing" in
+  `docs/guides/CONFIGURATION.md` before
   touching `get_llm_client`, `resolve_task_target`, any `ANALYZER_`/`VISION_`/`TRANSLATE_`/
   `SPEECH_TO_TEXT_` env prefix, or a new plugin aspect.
 - **The `Makefile` targets are Podman-backed** and assume a Linux shell (`:Z` volume flags,
@@ -57,12 +58,14 @@ or evidence scoring.
 
 ### Issue tracker
 
-Issues and specs live as GitHub issues on `Andexenn/DesignDojo`. See `docs/agents/issue-tracker.md`.
+Issues and specs live as GitHub issues on `Andexenn/DesignDojo`.
 
 ### Triage labels
 
-Five canonical roles, each label string equal to its name. See `docs/agents/triage-labels.md`.
+Five canonical roles, each label string equal to its name: `needs-triage`, `needs-info`,
+`ready-for-agent`, `ready-for-human`, `wontfix`.
 
 ### Domain docs
 
-Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+Single-context: the glossary at `GLOSSARY.md` and architecture decisions under `docs/adr/`, if
+present at the repo root.

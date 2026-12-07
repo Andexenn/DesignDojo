@@ -1,5 +1,5 @@
 -- DesignDojo MySQL 8.4 / OCI MySQL HeatWave Bootstrap Schema
--- Reference: docs/plans/OCI_DEPLOYMENT_PLAN.md
+-- Reference: docs/guides/DEPLOYMENT.md
 -- Canonical versioned timestamp migrations live in:
 --   backend/src/designdojo/migrations/mysql/V<YYYYMMDDHHMMSS>__<description>.sql
 -- Run them automatically via `make prod-migrate` or

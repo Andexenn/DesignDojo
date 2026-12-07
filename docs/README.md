@@ -1,76 +1,70 @@
-# DesignDojo Documentation Index
+# DesignDojo Documentation
 
-Organized documentation for competition judges, reviewers, and engineers.
+Master index for everything under `docs/`. The documentation is organized into three areas, with a record of the decisions behind them:
 
----
+- **[Product](./product/OVERVIEW.md)** — what DesignDojo is and how candidates use it.
+- **[Architecture](./architecture/SYSTEM_ARCHITECTURE.md)** — how the engine, agents, API, data, and security are built.
+- **[Guides](./guides/LOCAL_DEVELOPMENT.md)** — how to run, test, configure, and deploy it.
+- **[Architecture Decision Records](./adr/)** — the *why* behind the load-bearing design choices.
 
-## 1. Benchmarks & Quality Assurance ([`benchmarks/`](./benchmarks/))
-Start here to inspect live empirical A/B results, system QA findings, and the Async/SSE roadmap:
-- **[Comprehensive 9-Model & OpenJev A/B Benchmark Report](./benchmarks/MODEL_SWAPPING_BENCHMARK_REPORT.md)** — Complete `JEV=off` + live `JEV=active` (`ryan-a1` 4B CPU + co-located `:8081` `openjev/qwen3.5-0.8b-nli-v2s-long` GPU) 9-model, 6-family scaling study across `frozen` (17), `held_out` (10), `mq` (18), and **5-run Safety Floor (`MQ-001..006`, 30/30 runs across all 9 models)** with Guard Rescue Rate scaling (`0% → 92%`), `JEV=off` vs `active` total-time comparison, and **`142.3×` faster** GPU verifier benchmark (`147.9 ms` p50).
-- **[OpenJev Competition Benchmark Report](./benchmarks/OPENJEV_BENCHMARK_REPORT.md)** — Controlled 12-probe micro-benchmark + 49-case live end-to-end A/B evaluation (`gemma-4-26b` vs. `gemma-4-26b` + Selective OpenJev).
-- **[Strict QA Audit & Async / WHATWG SSE Plan](./benchmarks/QA_AUDIT_AND_SSE_ASYNC_PLAN.md)** — Evidence-backed full-stack software, security, AI-eval, and frontend audit plus the 6-phase Async & strict `EventSource` SSE plan.
-
----
-
-## 2. System Architecture ([`architecture/`](./architecture/))
-Core specifications and multi-agent invariants:
-- **[DesignDojo Product & Architecture Specification](./architecture/DesignDojo-Description.md)** — Multi-agent panel design, Shu-Ha-Ri belt model, and state-machine architecture.
-- **[Agent Behavioral Contracts (C1–C9)](./architecture/AGENT_CONTRACTS.md)** — Formal invariants enforced by code, `OutputGuard`, and the Supervisor.
-- **[Zero-Key MCP Host Design](./architecture/ZERO_KEY_MCP_HOST_DESIGN.md)** — Model Context Protocol integration for IDE/agent clients.
-- **[Market Landscape & Positioning](./architecture/DesignDojo-Market-Landscape.md)** — Competitive analysis against existing interview prep platforms.
-- **[OCI Architecture Diagram (draw.io)](./architecture/designdojo-oci-architecture.drawio)** — Editable deployment topology for the OCI PAYG always-free stack.
+> New to the project? Read the [Product Overview](./product/OVERVIEW.md), then [Local Development](./guides/LOCAL_DEVELOPMENT.md) to get a running app. The domain vocabulary shared by code and docs lives in the repo-root **[Glossary](../GLOSSARY.md)**.
 
 ---
 
-## 3. Evaluation System & Calibration ([`evals/`](./evals/))
-How DesignDojo defines, runs, and calibrates its 3-layer eval suites (`17` frozen · `22` dev · `10` blind held-out):
-- **[Grading Contract & Rubric](./evals/GRADING.md)** — Binary assertion rules and scoring discipline.
-- **[Three-Layer Dev/Eval Surface](./evals/DEV-SET.md)** — L1 Dev / L2 Frozen / L3 Held-Out methodology.
-- **[Behavioral Eval Casebook](./evals/EVAL-CASES.md)** — Design rationale behind core behavioral test cases.
-- **[Expected Transcripts](./evals/EXPECTED-TRANSCRIPTS.md)** — Turn-by-turn golden dialogue exemplars across personas.
-- **[Human-in-the-Loop Calibration Worksheets](./evals/CALIBRATION.md)** — Judge agreement (Worksheet A) and scorecard audit (Worksheet B).
+## Product
+
+- **[Product Overview](./product/OVERVIEW.md)** — the problem DesignDojo solves, the multi-agent interview panel, and the Shu–Ha–Ri belt model.
+- **[User Guide](./product/USER_GUIDE.md)** — walking a session: guest play, saving progress, the panel, and the scorecard.
+- **[Demo Walkthrough](./product/DEMO_WALKTHROUGH.md)** — a five-minute, step-by-step tour of a real session, from the lobby to the exported scorecard.
+
+## Architecture
+
+- **[System Architecture](./architecture/SYSTEM_ARCHITECTURE.md)** — end-to-end topology: FastAPI + LangGraph engine, Next.js UI, SSE streaming, persistence.
+- **[Agent Contracts](./architecture/AGENT_CONTRACTS.md)** — the behavioural invariants (C1–C9) enforced by code, `OutputGuard`, and the supervisor. Read before changing moderator routing, stage gates, or evidence scoring.
+- **[Prompts and Skills](./architecture/PROMPTS_AND_SKILLS.md)** — the prompt templates, skill playbooks, how a turn is composed, and the safe workflow for changing either.
+- **[Frontend Architecture](./architecture/FRONTEND_ARCHITECTURE.md)** — the Next.js export, interview state lifecycle, workspace drawer and diagrams, credential transport, and the scorecard.
+- **[Database Schema](./architecture/DATABASE_SCHEMA.md)** — the dual SQLite/MySQL backends, entity relationships, table reference, and retention/pruning.
+- **[API & Streaming](./architecture/API_AND_STREAMING.md)** — REST endpoints, the turn/SSE streaming contract, and event framing.
+- **[Data & Storage](./architecture/DATA_AND_STORAGE.md)** — problem bank and fixtures, checkpoints, traces, MySQL HeatWave, and object storage.
+- **[Security & Quotas](./architecture/SECURITY_AND_QUOTAS.md)** — auth, BYOK isolation (C-03), SSRF guards, Free Tier budgets, and GCRA pacers.
+- **[MCP Server](./architecture/MCP_SERVER.md)** — the Model Context Protocol STDIO server for Claude Desktop, Cursor, and Antigravity.
+- **[OCI Architecture Diagram](./architecture/designdojo-oci-architecture.drawio)** — editable draw.io topology of the deployment.
+
+## Guides
+
+- **[Local Development](./guides/LOCAL_DEVELOPMENT.md)** — prerequisites, dev vs packaged mode, offline mock mode, and pre-commit verification.
+- **[Testing & Evals](./guides/TESTING_AND_EVALS.md)** — the `pytest` and Vitest suites, dataset/docs checks, and the four deterministic eval suites (`frozen`, `dev`, `held_out`, `mq`).
+- **[Authoring Problem Katas](./guides/AUTHORING_KATAS.md)** — the kata schema, `parameter_tuples`, anchors and signals, and the checklist for adding a kata.
+- **[Configuration](./guides/CONFIGURATION.md)** — settings precedence, model supply and per-aspect routing, and every environment variable with its default.
+- **[Deployment](./guides/DEPLOYMENT.md)** — the single-VM OCI Always Free deployment, container build, Terraform, OCI Vault/Object Storage, automated CD, and split-tunnel VPN.
+- **[Troubleshooting](./guides/TROUBLESHOOTING.md)** — the failure modes seen in the wild: OCI diagram uploads, Vault secrets, `429`/`413`, cloud boot, and local auth.
+
+## Architecture Decision Records (adr/)
+
+Each ADR records the context, the decision, and its consequences. Read the matching record before reopening one of these choices.
+
+- **[ADR 0001 — Code decides, the LLM renders](./adr/0001-code-decides-llm-renders.md)** — routing and stage gates are deterministic; the model only phrases output.
+- **[ADR 0002 — Serve the static Next.js export from FastAPI](./adr/0002-static-nextjs-in-fastapi.md)** — one process and one origin, no Node runtime in production.
+- **[ADR 0003 — Proxy diagram uploads through the backend to OCI Object Storage](./adr/0003-backend-proxied-oci-object-storage.md)** — credentials and validation stay server-side.
+- **[ADR 0004 — Durable GCRA rate limiting with atomic hourly quotas](./adr/0004-durable-gcra-rate-limiting.md)** — per-user limits that survive restarts and multiple workers.
+- **[ADR 0005 — Dual persistence: zero-config SQLite locally, MySQL HeatWave in cloud](./adr/0005-dual-sqlite-mysql-persistence.md)** — one persistence interface, two backends.
 
 ---
 
-## 4. Engineering & Deployment Plans ([`plans/`](./plans/))
-- **[Data Bank & Daily Retention Expansion Plan](./plans/DATA_EXPANSION_PLAN.md)** — Phased `skin × tuple` scaling (`4 → 12–15 → 20–25` skins), `template_id` decoupling, constrained axis enumeration, Daily Challenge rotation, and mandatory QA shipping gates.
-- **[OCI PAYG Always Free Deployment Plan](./plans/OCI_DEPLOYMENT_PLAN.md)** — Dual-backend persistence (`sqlite3` default for `uv` users + OCI MySQL HeatWave `MySQL.Free`), BYOK CLI, OCI Terraform, and split-tunnel OpenVPN.
-- **[Trusted Multi-User BYOK & Local-Model Architecture Plan](./plans/TRUSTED_BYOK_AND_AUTH_PLAN.md)** — Zero-persistence `sessionStorage` pass-through credentials, anti-SSRF URL guards, OpenRouter OAuth PKCE, hybrid Instant Demo mode, and local-model (`uvx`) strategy.
-- **[Edge-Case Execution Plan (EC-001–EC-020)](./plans/EDGE_CASE_EXECUTION_PLAN.md)** — Hardening tracker for stall escalation, concurrency, idempotency, non-English translation, and budget ceilings.
-- **[Multimodal OCR & Per-Task Model Routing Plan](./plans/MULTIMODAL_OCR_AND_TASK_MODEL_ROUTING_PLAN.md)** — Pluggable model attachment per **aspect** (`analyze`, `render`, `vision`, `translate`, `speech to text`), the local-vs-remote supply rule (hosted mode supplies models and meters them; self-hosted mode supplies none), and OCR/VLM diagram ingestion.
-- **[Regex Replacement Plan (Phases 0–4)](./plans/REGEX_REPLACEMENT_PLAN.md)** — Completed migration from brittle regex routing to structured Slot-3 `TurnAnalysis` + explicit protocol actions.
-- **[SEApp Productization & Claude-Grade UX Plan](./plans/SEAPP_PRODUCTIZATION_AND_CLAUDE_GRADE_UX_PLAN.md)** — Commercial-SaaS hardening for the SEApp competition: multi-user security, monetization and operations, and a Claude.ai/ChatGPT-grade conversation experience.
+## Quick links
 
----
+| I want to… | Go to |
+| :--- | :--- |
+| Understand the product | [Product Overview](./product/OVERVIEW.md) |
+| See a session end to end | [Demo Walkthrough](./product/DEMO_WALKTHROUGH.md) |
+| Look up a domain term | [Glossary](../GLOSSARY.md) |
+| Run the app locally | [Local Development](./guides/LOCAL_DEVELOPMENT.md) |
+| Run the tests and eval suites | [Testing & Evals](./guides/TESTING_AND_EVALS.md) |
+| Add or edit a problem kata | [Authoring Problem Katas](./guides/AUTHORING_KATAS.md) |
+| Set an API key or model | [Configuration](./guides/CONFIGURATION.md) |
+| Deploy to a cloud VM | [Deployment](./guides/DEPLOYMENT.md) |
+| Fix a broken run or upload | [Troubleshooting](./guides/TROUBLESHOOTING.md) |
+| Change panel behaviour safely | [Agent Contracts](./architecture/AGENT_CONTRACTS.md) |
+| Understand why a design choice was made | [ADRs](./adr/) |
 
-## 5. Research Notes ([`research/`](./research/))
-- **[Kata Parameter Axes](./research/kata-parameter-axes.md)** — Map of the 14 existing `(brief, parameter tuple)` katas against the parameter axes they flip, duplicate analysis, per-brief belt coverage, and six candidate tuples ranked by cheapness (research for #91 / decision input for #92).
-
----
-
-## 6. Agent Workflow ([`agents/`](./agents/))
-Operating instructions for coding agents working in this repository:
-- **[Domain Docs](./agents/domain.md)** — How agents should find and consume `GLOSSARY.md` and ADRs.
-- **[Issue Tracker](./agents/issue-tracker.md)** — GitHub issue conventions for `Andexenn/DesignDojo`.
-- **[Triage Labels](./agents/triage-labels.md)** — Mapping between skill triage roles and repository labels.
-
----
-
-## 7. Historical Archive ([`archive/`](./archive/))
-Superseded planning milestones and exported review bundles kept for reference:
-- [`DesignDojo-Build-Plan.md`](./archive/DesignDojo-Build-Plan.md)
-- [`DesignDojo-Requirements-Master-Plan.md`](./archive/DesignDojo-Requirements-Master-Plan.md)
-- [`FOR_CLAUDE_REVIEW.md`](./archive/FOR_CLAUDE_REVIEW.md)
-
----
-
-## 8. Auth UI Screenshots ([`assets/screenshots/auth/`](./assets/screenshots/auth/))
-Captured from the #19 flow — guest → Save progress → sign-up → account menu → sign-out — at
-1440×900 desktop and 390×844 mobile.
-
-- Guest lobby: [desktop](./assets/screenshots/auth/01-guest-lobby-desktop.png) · [mobile](./assets/screenshots/auth/08-guest-lobby-mobile.png)
-- Guest arena with the single **Save progress** entry: [desktop](./assets/screenshots/auth/02-guest-arena-save-progress-desktop.png) · [mobile](./assets/screenshots/auth/09-guest-arena-save-progress-mobile.png)
-- Sign-up / sign-in modal: [desktop](./assets/screenshots/auth/03-auth-modal-signup-desktop.png) · [mobile](./assets/screenshots/auth/10-auth-modal-signup-mobile.png)
-- Signed in, progress adopted: [desktop arena](./assets/screenshots/auth/04-signed-in-arena-desktop.png) · [after a claimed turn](./assets/screenshots/auth/06-signed-in-after-turn-desktop.png)
-- Account menu: [desktop](./assets/screenshots/auth/05-signed-in-account-menu-desktop.png) · [mobile](./assets/screenshots/auth/11-signed-in-account-menu-mobile.png)
-- Signed out: [desktop lobby](./assets/screenshots/auth/07-signed-out-lobby-desktop.png)
+Repository-wide notes for coding agents live in the root `AGENTS.md`; the domain glossary is [`GLOSSARY.md`](../GLOSSARY.md) and architecture decisions are recorded in [`docs/adr/`](./adr/).

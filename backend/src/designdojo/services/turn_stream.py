@@ -2,8 +2,8 @@
 
 The panel's LLM client is non-streaming, so ``token`` frames are produced by
 chunking the *already OutputGuard-cleared* reply into word-level deltas. This is
-post-guard chunking by design (see ``docs/benchmarks/QA_AUDIT_AND_SSE_ASYNC_PLAN.md``
-Part II §2): no prompt-leak text can reach the browser before the guard clears it.
+post-guard chunking by design (see ``docs/architecture/API_AND_STREAMING.md``):
+no prompt-leak text can reach the browser before the guard clears it.
 """
 
 from __future__ import annotations
