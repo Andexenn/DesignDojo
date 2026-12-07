@@ -59,9 +59,12 @@ The panel awards five belt rankings based on composite scores across four weight
 ```text
 DesignDojo/
 ├── docs/                           # Organized documentation (see docs/README.md)
-│   ├── product/                    # Product overview & user guide
-│   ├── architecture/               # System architecture, Agent Contracts (C1-C9), API, data, security, MCP
-│   └── guides/                     # Local development, testing & evals, configuration, deployment
+│   ├── product/                    # Product overview, user guide & five-minute demo walkthrough
+│   ├── architecture/               # System architecture, Agent Contracts (C1-C9), prompts & skills, frontend, DB schema
+│   ├── guides/                     # Local development, testing & evals, authoring katas, configuration, deployment, troubleshooting
+│   └── adr/                        # Architecture Decision Records 0001-0005 (the "why" behind the design)
+│
+│   (repo root) GLOSSARY.md         # Domain glossary shared by the code and the docs
 │
 ├── data/
 │   ├── problems/                   # Problem configurations with question banks & scale facts

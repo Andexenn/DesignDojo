@@ -60,8 +60,11 @@ The full documentation set lives in [`docs/README.md`](docs/README.md):
 
 * **[Product Overview](docs/product/OVERVIEW.md)** — the problem DesignDojo solves, the multi-agent panel, and the belt model.
 * **[User Guide](docs/product/USER_GUIDE.md)** — walking a session: guest play, saving progress, the whiteboard, and the scorecard.
+* **[Demo Walkthrough](docs/product/DEMO_WALKTHROUGH.md)** — a five-minute, step-by-step tour of a real session, from the lobby to the exported scorecard.
 * **[System Architecture](docs/architecture/SYSTEM_ARCHITECTURE.md)** — the FastAPI + LangGraph engine, Next.js UI, SSE streaming, and persistence.
 * **[Deployment](docs/guides/DEPLOYMENT.md)** — the single-VM OCI Always Free deployment, Terraform, automated CD, and split-tunnel VPN.
+* **[Glossary](GLOSSARY.md)** — the domain vocabulary shared by the code and the docs: kata, belt, stage gate, parameter tuple, and the agent slots.
+* **[Architecture Decision Records](docs/adr/)** — the *why* behind the load-bearing choices (code decides / LLM renders, static Next.js in FastAPI, backend-proxied object storage, durable GCRA quotas, dual SQLite/MySQL persistence).
 
 ---
 
