@@ -8,58 +8,54 @@ interface DesignDojoLogoProps {
 
 export function DesignDojoLogo({ size = "md" }: DesignDojoLogoProps) {
   const iconBoxClass = size === "lg" ? "w-12 h-12" : "w-10 h-10 sm:w-11 sm:h-11";
-  const titleClass =
-    size === "lg" ? "text-[21px]" : "text-[17px] sm:text-[19px] lg:text-[20px]";
+  const titleClass = size === "lg" ? "text-[22px]" : "text-[18px] sm:text-[20px]";
 
   return (
     <div className="group inline-flex items-center gap-3.5 select-none">
-      {/* Minimalist Dojo Uniform (Gi + Obi Belt) Mark */}
+      {/* Double-D Monogram & Lapel Strike Mark */}
       <div
-        className={`${iconBoxClass} shrink-0 rounded-xl bg-[#121622] border border-white/[0.1] group-hover:border-torii/40 flex items-center justify-center transition-colors duration-200`}
+        className={`${iconBoxClass} shrink-0 rounded-[11px] bg-tatami border border-white/[0.12] group-hover:border-torii/45 flex items-center justify-center transition-colors duration-200`}
       >
         <svg
           viewBox="0 0 48 48"
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
           aria-hidden="true"
-          className="w-8 h-8 sm:w-9 sm:h-9"
+          className="w-full h-full"
         >
-          {/* Gi Jacket Silhouette */}
+          {/* Outer D with true negative space and 45° lapel bevel */}
           <path
-            d="M19.5 11.5L10.5 16L12.8 22.8L16.8 21.2L16.2 35.5H31.8L31.2 21.2L35.2 22.8L37.5 16L28.5 11.5"
-            stroke="#E2E8F0"
-            strokeWidth="2.1"
-            strokeLinecap="round"
-            strokeLinejoin="round"
+            d="M11.5 10H25.2C33.4 10 38.5 15.2 38.5 24C38.5 32.8 33.4 38 25.2 38H17.8V32.2H24.8C29.6 32.2 32.2 29.1 32.2 24C32.2 18.9 29.6 15.8 24.8 15.8H17.8V24.2L11.5 30.5V10Z"
+            fill="#F8FAFC"
           />
-
-          {/* Collar & Overlapping Dojo V-Lapel */}
+          {/* Bottom-left lapel tail (Torii Vermilion) */}
+          <path d="M11.5 34.4L15.4 30.5V38H11.5V34.4Z" fill="#EA580C" />
+          {/* Nested inner D core (Torii Vermilion) */}
           <path
-            d="M19.5 11.5Q24 13.5 28.5 11.5M19.5 11.5L25.5 26.5M28.5 11.5L23.1 20.5"
-            stroke="#E2E8F0"
-            strokeWidth="2.1"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-
-          {/* Obi Belt & Knot Tails (Torii Orange) */}
-          <path
-            d="M16.4 26.8H31.6M24 26.8L21.4 32.4M24 26.8L26.6 32.4"
-            stroke="#EA580C"
-            strokeWidth="2.4"
-            strokeLinecap="round"
-            strokeLinejoin="round"
+            d="M20.2 19.4H24.6C27.4 19.4 29 21.2 29 24C29 26.8 27.4 28.6 24.6 28.6H20.2V19.4Z"
+            fill="#EA580C"
           />
         </svg>
       </div>
 
-      {/* Balanced Editorial Wordmark with Clear Vertical Breathing Room */}
+      {/* Editorial Wordmark Lockup */}
       <div className="flex flex-col gap-1.5">
-        <div className={`${titleClass} font-bold tracking-tight leading-tight text-slate-100`}>
-          Design<span className="text-orange-400">Dojo</span>
+        <div className="flex items-center gap-2">
+          <span
+            className={`${titleClass} font-extrabold tracking-[-0.035em] leading-none text-slate-50`}
+          >
+            Design<span className="text-torii">Dojo</span>
+          </span>
+          <span aria-hidden="true" className="hidden sm:inline-block h-3 w-px bg-white/15" />
+          <span
+            aria-hidden="true"
+            className="hidden sm:inline font-kanji text-[11px] font-bold tracking-[0.08em] text-slate-500"
+          >
+            道場
+          </span>
         </div>
-        <span className="hidden sm:block text-[10px] font-mono tracking-[0.16em] uppercase text-slate-500 leading-none">
-          Architecture Sparring
+        <span className="hidden sm:block text-[10px] font-mono tracking-[0.04em] text-slate-500 leading-none">
+          System Design Sparring
         </span>
       </div>
     </div>
