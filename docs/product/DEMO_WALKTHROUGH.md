@@ -28,9 +28,8 @@ string rendered by the component named in brackets, so the demo can be driven fr
 3. Clear the filter, select **Design a URL Shortener**, and open the **Target** picker. It reads
    **Target: Auto**; pick **green** to fix the session belt. (Leave it on **Auto** to let the
    sampler choose.)
-4. Mention the **Demo** strip (*Seeded sessions, not a real candidate run.* — **Mid-clarification**,
-   **Requirements complete**, **Deep dive**, **Wrap-ready**). You will not use it: this is a real
-   guest run.
+4. Note that the lobby shows no demo or stage-shortcut buttons: every run starts from **Enter
+   Dojo** and is a real guest session.
 5. Click **Enter Dojo**. On the cloud build the button changes to **Starting Session...** and a
    guest session is created; the server returns a signed `guest_token` that owns it.
 

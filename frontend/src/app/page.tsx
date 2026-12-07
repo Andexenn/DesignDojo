@@ -719,8 +719,7 @@ export default function DesignDojoApp() {
 
   const startInterview = async (
     probId: string = selectedProblem,
-    targetBelt: string = selectedBelt,
-    demoStageArg: string | null = null
+    targetBelt: string = selectedBelt
   ) => {
     setIsLoading(true);
     setTurnError(null);
@@ -763,7 +762,6 @@ export default function DesignDojoApp() {
           body: JSON.stringify({
             problem: probId,
             target_belt: targetBelt || undefined,
-            ...(demoStageArg ? { demo_stage: demoStageArg } : {}),
           }),
         });
       };
@@ -1850,7 +1848,6 @@ export default function DesignDojoApp() {
               onSelectProblem={setSelectedProblem}
               onSelectBelt={setSelectedBelt}
               onEnterDojo={(probId, belt) => startInterview(probId, belt)}
-              onStartDemo={(stage) => startInterview(selectedProblem, selectedBelt, stage)}
               isStarting={isLoading}
               isConversationsOpen={isConversationsOpen}
               conversationCount={conversations.length}

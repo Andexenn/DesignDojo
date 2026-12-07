@@ -52,14 +52,14 @@ Runtime dependencies (from `frontend/package.json`): `next`, `react`, `react-dom
 ## 2. Interview state lifecycle (`src/app/page.tsx`)
 
 `DesignDojoApp` is a single client component that owns the whole interview. It has two views:
-`"lobby"` (`<DojoLobby>`, kata and belt selection, demo entry, conversation list) and
+`"lobby"` (`<DojoLobby>`, kata and belt selection, conversation list) and
 `"arena"` (top bar, stage pipeline, transcript, composer, workspace drawer).
 
 ### Session creation and resumption
 
-- **Creation** — `startInterview(probId, targetBelt, demoStage?)` resets every session-scoped
+- **Creation** — `startInterview(probId, targetBelt)` resets every session-scoped
   piece of state, aborts any in-flight request, and issues `POST /interview/start` with
-  `{ problem, target_belt, demo_stage }`. A 90 s `AbortController` timeout bounds the call.
+  `{ problem, target_belt }`. A 90 s `AbortController` timeout bounds the call.
   A `401` while a stored guest token exists drops the token and retries once. The response's
   `state` hydrates stage, turn count, speaker, design doc, coverage and `route.turn_metrics`,
   and `guest_token` (cloud only) is stored by `rememberGuestToken`.
@@ -116,7 +116,8 @@ carry `outputGuard`, `llmError` and `turnMetrics` metadata rendered under the me
   (`context_tokens`, `context_estimated`, `session_tokens_used`, `max_session_tokens`,
   `context_messages`, `compaction_count`) and shows `compacted ×N` when the engine has
   summarised older dialogue.
-- A `demo_stage` banner marks fixture-seeded sessions as "DEMO — not a real candidate run";
+- A `demo_stage` banner marks fixture-seeded sessions (started via the API's `demo_stage`
+  parameter; the lobby has no demo buttons) as "DEMO — not a real candidate run";
   `activeScenario` renders the Skeptic chaos-drill banner.
 - Usage meter: `fetchUsage` polls `GET /interview/usage` on entering the arena, after each
   completed turn, and when credentials change. When `free_tier` and not exempt, the composer
