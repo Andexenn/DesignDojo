@@ -106,14 +106,16 @@ def test_phase0_explicit_advance_stage_enforces_pure_code_c6_gates() -> None:
     assert spk == "analyst"
     assert st_held.stage == "CLARIFYING"
 
-    # 2. CLARIFYING with scale + functional -> advances to HIGH_LEVEL
+    # 2. CLARIFYING with the documented gate (2 functional, 2 scale, 1 non-functional)
+    #    -> advances to HIGH_LEVEL
     st_clar_ready = InterviewState(
         problem="url-shortener",
         stage="CLARIFYING",
         turnCount=3,
         requirements=RequirementsState(
-            functional=["URL shortening"],
-            scaleEstimates=["100M URLs/month"],
+            functional=["URL shortening", "URL redirection"],
+            scaleEstimates=["100M URLs/month", "10:1 ratio"],
+            nonFunctional=["p99 latency < 50ms"],
         ),
     )
     spk_hl, _, st_hl = process_turn(st_clar_ready, user_message="", action="advance_stage")
@@ -296,8 +298,9 @@ def test_phase2_moderator_routes_paraphrased_live_intents_without_regex_keywords
         stage="CLARIFYING",
         turnCount=3,
         requirements=RequirementsState(
-            functional=["URL shortening"],
-            scaleEstimates=["100M URLs/month"],
+            functional=["URL shortening", "URL redirection"],
+            scaleEstimates=["100M URLs/month", "10:1 read-to-write ratio"],
+            nonFunctional=["p99 latency < 50ms"],
         ),
     )
     dec_adv_ok = mod.decide(

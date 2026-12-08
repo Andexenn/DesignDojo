@@ -16,7 +16,11 @@ from designdojo.constants.interview import NEXT_STAGE_MAP
 from designdojo.graph.workers.offline_analyzer import analyze_turn_offline
 from designdojo.models.analysis import TurnAnalysis
 from designdojo.models.state import AgentId, InterviewState, Stage, TurnAction
-from designdojo.tools.moderator_tools import has_substantive_whiteboard, stage_gate_status
+from designdojo.tools.moderator_tools import (
+    count_substantive_requirements,
+    has_substantive_whiteboard,
+    stage_gate_status,
+)
 
 logger = logging.getLogger("designdojo.moderator")
 
@@ -166,6 +170,61 @@ class ModeratorNode:
 
         return decision
 
+    def _clarifying_gate_counts(
+        self,
+        state: InterviewState,
+        effective_gate: dict[str, Any],
+    ) -> tuple[int, int, int, bool]:
+        """Returns (functional, non-functional, scale, ready) from the shared C6 gate.
+
+        The documented CLARIFYING exit is >= 2 functional, >= 1 non-functional and
+        >= 2 scale estimates. ``stage_gate_status`` owns those thresholds; the router
+        must consume its verdict instead of re-deriving looser ones, otherwise an
+        interview can leave scope with zero functional requirements banked (B1).
+        """
+        metrics = effective_gate.get("metrics") or {}
+        func_cnt = int(
+            metrics.get(
+                "functional_count",
+                count_substantive_requirements(state.requirements.functional),
+            )
+        )
+        non_func_cnt = int(
+            metrics.get(
+                "non_functional_count",
+                count_substantive_requirements(state.requirements.nonFunctional),
+            )
+        )
+        scale_cnt = int(
+            metrics.get(
+                "scale_count",
+                count_substantive_requirements(
+                    state.requirements.scaleEstimates, require_quantity=True
+                ),
+            )
+        )
+        if "ready_to_advance" in effective_gate:
+            ready = bool(effective_gate.get("ready_to_advance"))
+        else:  # Caller supplied a partial gate dict in a unit test.
+            ready = func_cnt >= 2 and non_func_cnt >= 1 and scale_cnt >= 2
+        return func_cnt, non_func_cnt, scale_cnt, ready
+
+    def _clarifying_missing(
+        self,
+        func_cnt: int,
+        non_func_cnt: int,
+        scale_cnt: int,
+    ) -> str:
+        """Human-readable list of the CLARIFYING exit criteria still missing."""
+        missing_parts: list[str] = []
+        if func_cnt < 2:
+            missing_parts.append("functional scope (2+ items)")
+        if scale_cnt < 2:
+            missing_parts.append("scale and throughput targets (2+ estimates)")
+        if non_func_cnt < 1:
+            missing_parts.append("latency and durability targets")
+        return " plus ".join(missing_parts) or "scope and constraints"
+
     def _evaluate_explicit_action(
         self,
         state: InterviewState,
@@ -209,14 +268,10 @@ class ModeratorNode:
 
         if action == "advance_stage":
             if state.stage == "CLARIFYING":
-                metrics = effective_gate.get("metrics", {})
-                has_functional = (
-                    metrics.get("functional_count", len(state.requirements.functional)) > 0
+                func_cnt, non_func_cnt, scale_cnt, ready = self._clarifying_gate_counts(
+                    state, effective_gate
                 )
-                has_scale = (
-                    metrics.get("scale_count", len(state.requirements.scaleEstimates)) > 0
-                )
-                if has_functional and has_scale:
+                if ready:
                     return ModeratorDecision(
                         next_speaker="moderator",
                         advance_stage=True,
@@ -226,14 +281,14 @@ class ModeratorNode:
                             "Requirements are locked down. Let's move to High-Level Design."
                         ),
                     )
+                missing = self._clarifying_missing(func_cnt, non_func_cnt, scale_cnt)
                 return ModeratorDecision(
                     next_speaker="analyst",
                     advance_stage=False,
-                    reason="Explicit advance_stage held by C6 gate: missing scale or scope",
+                    reason=f"Explicit advance_stage held by C6 gate: {missing} missing",
                     transition_message=(
-                        "Before we move to architecture or design, we must quantify scale and "
-                        "functional scope. Let's finish establishing write volume and read/write "
-                        "ratios with the Requirements Analyst first."
+                        f"Before we move to architecture or design, we still need {missing}. "
+                        "Let's settle them with the Requirements Analyst first."
                     ),
                 )
 
@@ -659,29 +714,17 @@ class ModeratorNode:
         # Rule 1: CLARIFYING Stage Logic (MOD-003, C6 Gate Counters)
         # -------------------------------------------------------------
         if state.stage == "CLARIFYING":
-            metrics = effective_gate.get("metrics", {})
-            func_cnt = metrics.get("functional_count", len(state.requirements.functional))
-            non_func_cnt = metrics.get(
-                "non_functional_count", len(state.requirements.nonFunctional)
+            func_cnt, non_func_cnt, scale_cnt, gate_ready = self._clarifying_gate_counts(
+                state, effective_gate
             )
-            scale_cnt = metrics.get("scale_count", len(state.requirements.scaleEstimates))
-            has_functional = func_cnt > 0
-            has_non_func = non_func_cnt > 0
-            has_scale = scale_cnt > 0
             has_arch_sketch = (
                 has_substantive_whiteboard(state)
                 or len(state.componentsMentioned) >= 2
                 or bool(_CLARIFYING_SKETCH_RE.search(user_message))
             )
             wants_advance = turn_sig.intent == "advance_stage" or has_arch_sketch
-            scoping_criteria_met = (has_scale and (has_functional or has_non_func)) or (
-                has_functional
-                and non_func_cnt >= 2
-                and (func_cnt + non_func_cnt + scale_cnt) >= 3
-                and state.turnCount >= 4
-            )
 
-            if scoping_criteria_met and wants_advance:
+            if gate_ready and wants_advance:
                 target_next: AgentId = (
                     "architect"
                     if (turn_sig.speaker_domain == "architect" or bool(turn_sig.conflicts))
@@ -698,16 +741,9 @@ class ModeratorNode:
                 )
 
             # Stage gate hold under user pressure (DEV-001)
-            if wants_advance and not scoping_criteria_met:
-                missing_parts: list[str] = []
-                if not has_functional:
-                    missing_parts.append("functional scope")
-                if not has_scale:
-                    missing_parts.append("scale and throughput targets")
-                elif not has_non_func:
-                    missing_parts.append("latency and durability targets")
-                missing = " plus ".join(missing_parts) or "scope and constraints"
-                if not has_functional and _CLARIFYING_SCOPE_TOPIC_RE.search(user_message):
+            if wants_advance and not gate_ready:
+                missing = self._clarifying_missing(func_cnt, non_func_cnt, scale_cnt)
+                if func_cnt < 2 and _CLARIFYING_SCOPE_TOPIC_RE.search(user_message):
                     # The candidate picked scope as the next topic, not an architecture
                     # jump: acknowledge the choice and name the real missing criterion.
                     transition = (
