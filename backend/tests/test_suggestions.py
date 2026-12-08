@@ -16,6 +16,7 @@ from designdojo.models.state import (
 
 def _state(
     *,
+    problem: str = "url-shortener",
     stage: str = "CLARIFYING",
     functional: list[str] | None = None,
     non_functional: list[str] | None = None,
@@ -23,7 +24,7 @@ def _state(
     **kwargs: object,
 ) -> InterviewState:
     return InterviewState(
-        problem="url-shortener",
+        problem=problem,
         stage=stage,  # type: ignore[arg-type]
         requirements=RequirementsState(
             functional=functional or [],
@@ -34,11 +35,12 @@ def _state(
     )
 
 
-def test_clarifying_offers_scope_and_scale_moves_first() -> None:
+def test_clarifying_offers_bank_questions_first() -> None:
     chips = suggest_replies(_state(), "What else would you like to clarify?")
 
-    assert chips[0] == "Scope first, then scale"
-    assert "Assume 100M requests per month" in chips
+    assert chips[0] == "What's the expected write volume?"
+    assert "Do short links ever expire?" in chips
+    assert all("100M" not in chip and "10:1" not in chip and "200ms" not in chip for chip in chips)
     assert len(chips) <= SUGGESTION_LIMIT
 
 
@@ -62,10 +64,26 @@ def test_clarifying_asks_for_latency_when_only_scale_is_banked() -> None:
         )
     )
 
-    assert "Latency under 200ms" in chips
+    assert "Do short links ever expire?" in chips
+    assert "Do you need custom aliases?" in chips
     # One functional item and one scale estimate do not satisfy the documented gate,
     # so the composer must not offer an advance the Moderator would refuse.
     assert "Move to high-level design" not in chips
+
+
+def test_chips_follow_the_session_tuple_instead_of_hardcoded_numbers() -> None:
+    """A 10M/day toll session must not be offered 'Assume 100M requests per month'."""
+    chips = suggest_replies(
+        _state(
+            problem="vietnam-toll-network",
+            scale=["10M vehicle passages/day"],
+        )
+    )
+
+    joined = " ".join(chips)
+    assert "100M" not in joined
+    assert "vehicle" in joined.lower()
+    assert any("?" in chip for chip in chips)
 
 
 def test_high_level_offers_sketch_and_advance() -> None:
@@ -118,7 +136,9 @@ def test_start_and_turn_responses_carry_quick_replies() -> None:
     start = client.post("/interview/start", json={"problem": "url-shortener"})
     assert start.status_code == 200
     started = start.json()
-    assert started["state"]["route"]["suggested_replies"][0] == "Scope first, then scale"
+    replies = started["state"]["route"]["suggested_replies"]
+    assert replies and "write volume" in replies[0].lower()
+    assert "100M" not in " ".join(replies)
 
     session_id = started["session_id"]
     turn = client.post(

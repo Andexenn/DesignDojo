@@ -157,9 +157,10 @@ Type a message and press **Enter** (Shift+Enter for a newline). While a turn is 
 composer accepts queued follow-ups, sent one at a time when the current answer finishes.
 
 Above the composer the panel offers 2–4 **quick replies** derived from the current stage and the
-requirements you have already banked (for example *Scope first, then scale* or *Move to deep
-dive*). Click one to send it. The chips hide while a turn is running, as soon as you start
-typing, and on replayed demo sessions.
+requirements you have already banked (for example *What's the expected write volume?* or *Move to
+deep dive*). Click one to send it. The chips hide while a turn is running, as soon as you start
+typing, and on replayed demo sessions. Questions come from the kata's clarification bank, so a
+chip never suggests numbers that contradict your session's scale tuple.
 
 The transcript renders each speaker with its own crest and accent. Below a message you may
 see:
