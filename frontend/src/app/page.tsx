@@ -1053,6 +1053,11 @@ export default function DesignDojoApp() {
           if (payload.step === "speaking" && typeof payload.speaker === "string") {
             streamSpeaker = payload.speaker as AgentId;
             setActiveSpeaker(streamSpeaker);
+          } else if (
+            (payload.step === "routing" || payload.step === "rendering") &&
+            typeof payload.speaker === "string"
+          ) {
+            setActiveSpeaker(payload.speaker as AgentId);
           }
         } else if (frame.event === SSE_EVENTS.TOKEN) {
           const delta = typeof payload.delta === "string" ? payload.delta : "";

@@ -421,3 +421,17 @@ def test_prompt_injection_refusal_still_renders_a_moderator_bubble() -> None:
     turn_messages = (updated.route or {}).get("turn_messages") or []
     senders = [m["sender"] for m in turn_messages]
     assert "moderator" in senders
+
+
+def test_early_skeptic_mention_stays_at_the_scope_level() -> None:
+    """A CLARIFYING @skeptic cameo must not assume a multi-region topology."""
+    from designdojo.graph.builder import process_turn
+
+    state = InterviewState(problem="vietnam-toll-network", stage="CLARIFYING", turnCount=3)
+
+    speaker, reply, updated = process_turn(state, "@skeptic what breaks at 100x?")
+
+    assert speaker == "skeptic"
+    assert updated.stage == "CLARIFYING"
+    assert "region model" in reply.lower()
+    assert "multi-region" not in reply.lower()

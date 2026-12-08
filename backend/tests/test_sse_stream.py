@@ -60,10 +60,12 @@ def test_stream_headers_and_frame_order():
     names = [name for name, _ in events]
 
     assert names[0] == "agent_status"
-    assert names[1] == "agent_status"
     assert events[0][1]["step"] == "analyzing"
-    assert events[1][1]["step"] == "speaking"
-    assert events[1][1]["speaker"]
+    steps = [data.get("step") for name, data in events if name == "agent_status"]
+    assert "routing" in steps
+    assert "rendering" in steps
+    assert steps[-1] == "speaking"
+    assert events[[i for i, (n, _) in enumerate(events) if n == "agent_status"][-1]][1]["speaker"]
 
     first_token = names.index("token")
     assert names.index("agent_status") < first_token
@@ -103,7 +105,7 @@ def test_stream_forwards_client_turn_id(monkeypatch):
     service = app.state.interview_service
     original = service.asubmit_turn
 
-    async def fake_submit(payload, *, credentials=None):
+    async def fake_submit(payload, *, credentials=None, progress=None):
         captured["client_turn_id"] = payload.client_turn_id
         return TurnResponse(
             session_id=payload.session_id,
@@ -136,7 +138,7 @@ def test_stream_emits_error_event_instead_of_500(monkeypatch):
     service = app.state.interview_service
     original = service.asubmit_turn
 
-    async def boom(payload, *, credentials=None):
+    async def boom(payload, *, credentials=None, progress=None):
         raise RuntimeError("pipeline exploded")
 
     monkeypatch.setattr(service, "asubmit_turn", boom)
@@ -176,7 +178,7 @@ def test_stream_emits_keepalive_while_turn_is_slow():
     from designdojo.services.turn_stream import stream_turn_events
 
     class SlowService:
-        async def asubmit_turn(self, payload, *, credentials=None):
+        async def asubmit_turn(self, payload, *, credentials=None, progress=None):
             await asyncio.sleep(0.05)
             return TurnResponse(
                 session_id="session-keepalive",

@@ -55,6 +55,35 @@ from designdojo.tools.hiring_tools import (
 from designdojo.tools.moderator_tools import stage_gate_status
 from designdojo.tools.skeptic_tools import simulate_load
 
+_AGENT_LABELS = {
+    "moderator": "Moderator",
+    "analyst": "Requirements Analyst",
+    "architect": "Data Architect",
+    "skeptic": "Scalability Skeptic",
+    "hiring_manager": "Hiring Manager",
+}
+
+
+def _emit_progress(
+    gstate: InterviewGraphState,
+    step: str,
+    detail: str,
+    speaker: str | None = None,
+) -> None:
+    """Publishes a live status update to the SSE producer (best effort, never fatal)."""
+    callback = (gstate.meta or {}).get("progress")
+    if callback is None:
+        return
+    try:
+        callback(step, detail, speaker)
+    except TypeError:
+        try:
+            callback(step, detail)
+        except Exception:  # noqa: BLE001 - progress is cosmetic
+            pass
+    except Exception:  # noqa: BLE001 - progress is cosmetic
+        pass
+
 
 def _derive_session_qps_args(state: InterviewState, user_message: str) -> tuple[float, str] | None:
     """Derives `(volume, period)` for `estimate_qps` from session scale_input or URL-shortener."""
@@ -300,6 +329,16 @@ def moderator_supervisor_node(gstate: InterviewGraphState) -> InterviewGraphStat
         action=gstate.action,
         turn_analysis=gstate.turn_analysis,
     )
+    if decision.next_speaker == "moderator":
+        _emit_progress(gstate, "routing", "Writing the moderator note…")
+    else:
+        label = _AGENT_LABELS.get(decision.next_speaker, decision.next_speaker)
+        _emit_progress(
+            gstate,
+            "routing",
+            f"Routing to the {label}…",
+            decision.next_speaker,
+        )
 
     jev_meta = gstate.meta.get("jev") or {}
     st.route = {
@@ -799,6 +838,13 @@ def skeptic_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
         turn_idx = max(0, st.speakingTurns.get("skeptic", 1) - 1)
         intent_draft = q_bank[turn_idx % len(q_bank)] if q_bank else fallback_q
 
+    if st.stage == "CLARIFYING":
+        # Early @mention cameo: do not assume a topology the candidate has not set yet.
+        intent_draft = (
+            "I'm joining early while scope is still open, so I won't assume a topology. "
+            "Before I stress-test 100x, what region model and failure budget should I hold you to?"
+        )
+
     _, _, skep_arbitration = _arbitrate_detected_skills(detected, SKEPTIC_SKILL_PRIORITY)
     requires_floor = "?" in intent_draft or bool(IMPERATIVE_HANDBACK_RE.search(intent_draft))
     specialist_text, skep_meta = panel_renderer.render_speaker(
@@ -1099,6 +1145,17 @@ def _timed_node(
     """Records wall-clock milliseconds for a graph node inside `gstate.meta['timings_ms']`."""
 
     def _wrapped(gstate: InterviewGraphState) -> InterviewGraphState:
+        if metric_key == "moderator_ms":
+            _emit_progress(gstate, "routing", "Deciding who speaks next…")
+        elif metric_key == "speaker_ms":
+            speaker = str(gstate.active_speaker or "analyst")
+            label = _AGENT_LABELS.get(speaker, speaker)
+            _emit_progress(
+                gstate,
+                "rendering",
+                f"{label} is drafting a reply…",
+                speaker,
+            )
         t0 = time.perf_counter()
         out = fn(gstate)
         elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
