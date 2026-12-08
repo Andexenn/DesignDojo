@@ -55,7 +55,8 @@ def test_moderator_never_uses_llm_for_routing_or_stage_gating(
         turnCount=3,
         requirements=RequirementsState(
             functional=["URL shortening", "URL redirection"],
-            scaleEstimates=["100M URLs/month"],
+            scaleEstimates=["100M URLs/month", "10:1 read-to-write ratio"],
+            nonFunctional=["p99 latency < 50ms"],
         ),
     )
     decision = mod.decide(state, "Requirements are locked down. Let's move to high-level design.")

@@ -14,6 +14,7 @@ reloaded session all carry the same list.
 from __future__ import annotations
 
 from designdojo.models.state import InterviewState
+from designdojo.tools.moderator_tools import stage_gate_status
 
 SUGGESTION_LIMIT = 4
 MAX_SUGGESTION_CHARS = 48
@@ -38,21 +39,23 @@ def _clean(chips: list[str], *, limit: int = SUGGESTION_LIMIT) -> list[str]:
 
 
 def _clarifying_chips(state: InterviewState) -> list[str]:
-    reqs = state.requirements
-    has_functional = bool(reqs.functional)
-    has_non_functional = bool(reqs.nonFunctional)
-    has_scale = bool(reqs.scaleEstimates)
+    gate = stage_gate_status(state)
+    metrics = gate.get("metrics") or {}
+    func_cnt = int(metrics.get("functional_count", 0))
+    scale_cnt = int(metrics.get("scale_count", 0))
+    non_func_cnt = int(metrics.get("non_functional_count", 0))
 
     chips: list[str] = []
-    if not has_functional:
+    if func_cnt < 2:
         chips.append("Scope first, then scale")
-    if not has_scale:
+    if scale_cnt < 2:
         chips.append("Assume 100M requests per month")
         chips.append("Read/write ratio 10:1")
-    elif not has_non_functional:
+    if non_func_cnt < 1:
         chips.append("Latency under 200ms")
         chips.append("Strong consistency for writes")
-    if has_scale and (has_functional or has_non_functional):
+    # Offer the advance chip only when the shared C6 gate actually allows it.
+    if gate.get("ready_to_advance"):
         chips.append("Move to high-level design")
     if not chips:
         chips.append("Scope first, then scale")

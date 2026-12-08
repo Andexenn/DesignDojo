@@ -208,6 +208,7 @@ def test_moderator_stage_announce_on_requirements_complete(problem_data):
         requirements=RequirementsState(
             functional=["URL shortening", "URL redirection"],
             scaleEstimates=["100M URLs/month", "10:1 ratio"],
+            nonFunctional=["p99 latency < 50ms"],
         ),
     )
     moderator = ModeratorNode()

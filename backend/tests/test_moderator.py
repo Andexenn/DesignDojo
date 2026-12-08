@@ -259,7 +259,12 @@ def test_dev_001_generic_hold_names_only_the_missing_criterion(
         problem="url-shortener",
         stage="CLARIFYING",
         turnCount=4,
-        requirements=RequirementsState(functional=["Shorten a long URL"]),
+        requirements=RequirementsState(
+            functional=[
+                "Shorten a long URL into a unique short code",
+                "Redirect a short code to the original URL",
+            ]
+        ),
     )
 
     decision = moderator.decide(
@@ -275,3 +280,110 @@ def test_dev_001_generic_hold_names_only_the_missing_criterion(
     message = decision.transition_message or ""
     assert "scale and throughput targets" in message
     assert "functional scope" not in message
+
+
+def test_clarifying_gate_requires_two_functional_requirements(
+    moderator: ModeratorNode,
+) -> None:
+    """B1: scale + non-functional alone must not leave scope with 0-1 functional items."""
+    from designdojo.models.analysis import TurnAnalysis
+    from designdojo.models.state import RequirementsState
+    from designdojo.tools.moderator_tools import stage_gate_status
+
+    state = InterviewState(
+        problem="url-shortener",
+        stage="CLARIFYING",
+        turnCount=5,
+        requirements=RequirementsState(
+            functional=["Shorten a long URL"],
+            scaleEstimates=["100M new URLs per month", "10:1 read-to-write ratio"],
+            nonFunctional=["p99 latency < 50ms"],
+        ),
+        componentsMentioned=["Load Balancer", "API Service", "Redis", "DynamoDB"],
+    )
+
+    gate = stage_gate_status(state)
+    assert gate["ready_to_advance"] is False
+
+    decision = moderator.decide(
+        state,
+        "Here's my sketch: client -> load balancer -> API -> Redis -> DynamoDB.",
+        turn_analysis=TurnAnalysis(intent="normal", speaker_domain="neutral", source="llm"),
+    )
+    assert decision.advance_stage is False
+    assert decision.next_speaker == "analyst"
+    assert "functional scope" in (decision.transition_message or "")
+
+
+def test_clarifying_gate_requires_two_scale_estimates(moderator: ModeratorNode) -> None:
+    from designdojo.models.analysis import TurnAnalysis
+    from designdojo.models.state import RequirementsState
+    from designdojo.tools.moderator_tools import stage_gate_status
+
+    state = InterviewState(
+        problem="url-shortener",
+        stage="CLARIFYING",
+        turnCount=5,
+        requirements=RequirementsState(
+            functional=["Shorten a long URL", "Redirect a short code"],
+            scaleEstimates=["100M new URLs per month"],
+            nonFunctional=["p99 latency < 50ms"],
+        ),
+    )
+    assert stage_gate_status(state)["ready_to_advance"] is False
+
+    decision = moderator.decide(
+        state,
+        "Requirements are settled, start designing.",
+        turn_analysis=TurnAnalysis(intent="advance_stage", speaker_domain="neutral", source="llm"),
+    )
+    assert decision.advance_stage is False
+    assert "scale and throughput targets" in (decision.transition_message or "")
+
+
+def test_clarifying_gate_met_advances_and_matches_stage_gate_status(
+    moderator: ModeratorNode,
+) -> None:
+    from designdojo.models.analysis import TurnAnalysis
+    from designdojo.models.state import RequirementsState
+    from designdojo.tools.moderator_tools import stage_gate_status
+
+    state = InterviewState(
+        problem="url-shortener",
+        stage="CLARIFYING",
+        turnCount=5,
+        requirements=RequirementsState(
+            functional=["Shorten a long URL", "Redirect a short code"],
+            scaleEstimates=["100M new URLs per month", "10:1 read-to-write ratio"],
+            nonFunctional=["p99 latency < 50ms"],
+        ),
+    )
+    assert stage_gate_status(state)["ready_to_advance"] is True
+
+    decision = moderator.decide(
+        state,
+        "Requirements are settled, start designing.",
+        turn_analysis=TurnAnalysis(intent="advance_stage", speaker_domain="neutral", source="llm"),
+    )
+    assert decision.advance_stage is True
+    assert decision.new_stage == "HIGH_LEVEL"
+
+
+def test_explicit_advance_action_uses_the_documented_gate(moderator: ModeratorNode) -> None:
+    from designdojo.models.state import RequirementsState
+
+    state = InterviewState(
+        problem="url-shortener",
+        stage="CLARIFYING",
+        turnCount=5,
+        requirements=RequirementsState(
+            functional=["Shorten a long URL"],
+            scaleEstimates=["100M new URLs per month", "10:1 read-to-write ratio"],
+            nonFunctional=["p99 latency < 50ms"],
+        ),
+    )
+
+    decision = moderator.decide(state, "", action="advance_stage")
+    assert decision.advance_stage is False
+    assert decision.next_speaker == "analyst"
+    assert "functional scope" in (decision.transition_message or "")

@@ -45,8 +45,8 @@ def test_clarifying_offers_scope_and_scale_moves_first() -> None:
 def test_clarifying_switches_to_advance_once_the_gate_is_met() -> None:
     chips = suggest_replies(
         _state(
-            functional=["Shorten a long URL"],
-            scale=["100M new URLs per month, 10:1 read/write"],
+            functional=["Shorten a long URL", "Redirect a short code"],
+            scale=["100M new URLs per month", "10:1 read/write"],
             non_functional=["10-year retention"],
         )
     )
@@ -63,8 +63,9 @@ def test_clarifying_asks_for_latency_when_only_scale_is_banked() -> None:
     )
 
     assert "Latency under 200ms" in chips
-    # Scale + functional already satisfy the C6 gate, so advancing stays legal.
-    assert "Move to high-level design" in chips
+    # One functional item and one scale estimate do not satisfy the documented gate,
+    # so the composer must not offer an advance the Moderator would refuse.
+    assert "Move to high-level design" not in chips
 
 
 def test_high_level_offers_sketch_and_advance() -> None:

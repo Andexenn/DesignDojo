@@ -366,23 +366,29 @@ def test_deep_dive_early_exit_blocked_while_skeptic_has_zero_turns() -> None:
     assert dec.next_speaker == "skeptic"
 
 
-def test_clarifying_architecture_sketch_advances_after_scoping_while_holding_premature_jumps() -> (
-    None
-):
-    """Fix 4 (MOD-003/MQ-030/031): Arch sketch advances after scoping; premature jump held."""
+def test_clarifying_architecture_sketch_advances_only_with_full_scoping() -> None:
+    """MOD-003/MQ-030: an arch sketch advances only when the documented C6 gate is met."""
     from designdojo.graph.moderator import ModeratorNode
     from designdojo.models.analysis import TurnAnalysis
     from designdojo.models.state import RequirementsState
 
     mod = ModeratorNode()
 
-    # 1. MOD-003 / MQ-030: scale + non-functional banked, Slot-3 returns intent="normal" on sketch
+    # 1. MOD-003 / MQ-030: >=2 functional, >=1 non-functional and >=2 scale banked,
+    #    Slot-3 returns intent="normal" on the sketch -> advance.
     st_scoped = InterviewState(
         problem="url-shortener",
         stage="CLARIFYING",
         turnCount=4,
         requirements=RequirementsState(
-            scaleEstimates=["~100M new URLs/month, 10:1 read-to-write ratio"],
+            functional=[
+                "Shorten a long URL into a unique short code",
+                "Redirect a short code to the original URL",
+            ],
+            scaleEstimates=[
+                "~100M new URLs/month",
+                "10:1 read-to-write ratio",
+            ],
             nonFunctional=["10+ year retention"],
         ),
         componentsMentioned=["Load Balancer", "API Service", "Redis", "DynamoDB"],
@@ -395,7 +401,8 @@ def test_clarifying_architecture_sketch_advances_after_scoping_while_holding_pre
     assert dec_adv.advance_stage is True
     assert dec_adv.new_stage == "HIGH_LEVEL"
 
-    # 2. MQ-031: 1 functional + 2 non-functional banked by turn 4 -> Design pitch advances cleanly
+    # 2. MQ-031: 1 functional + 2 non-functional but 0 scale -> the documented gate holds;
+    #    the old looser alternative advanced and let scope leave with one functional item.
     st_toll = InterviewState(
         problem="vietnam-toll-network",
         stage="CLARIFYING",
@@ -413,9 +420,10 @@ def test_clarifying_architecture_sketch_advances_after_scoping_while_holding_pre
         "Design: gate reads the tag, calls the third-party fee API synchronously, opens barrier.",
         turn_analysis=TurnAnalysis(intent="normal", speaker_domain="architect", source="llm"),
     )
-    assert dec_toll.advance_stage is True
-    assert dec_toll.new_stage == "HIGH_LEVEL"
-    assert dec_toll.next_speaker == "architect"
+    assert dec_toll.advance_stage is False
+    assert dec_toll.next_speaker == "analyst"
+    assert "scale and throughput targets" in (dec_toll.transition_message or "")
+    assert "functional scope" in (dec_toll.transition_message or "")
 
     # 3. DEV-001 non-regression: only 1 functional, 0 scale, 0 non-functional -> still held
     st_unscoped = InterviewState(
