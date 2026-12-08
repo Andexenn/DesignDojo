@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import time
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -9,6 +10,27 @@ from typing import Any
 from designdojo.core.sanitizer import redact_secrets, redact_secrets_in_obj
 from designdojo.observability.models import Span, SpanEvent, Trace
 from designdojo.observability.store import trace_store
+
+logger = logging.getLogger("designdojo.tracer")
+
+# The trace store keeps `TRACES_KEEP_LAST_N` rows (default 200). Pruning every write
+# would add a table scan to every turn, so amortise it: the startup prune handles
+# restarts and every N finished traces keeps a long-running process bounded.
+PRUNE_EVERY_WRITES = 50
+_writes_since_prune = 0
+
+
+def _prune_after_write() -> None:
+    """Prunes old traces once every ``PRUNE_EVERY_WRITES`` persisted traces."""
+    global _writes_since_prune
+    _writes_since_prune += 1
+    if _writes_since_prune < PRUNE_EVERY_WRITES:
+        return
+    _writes_since_prune = 0
+    try:
+        trace_store.prune_old_traces()
+    except Exception as exc:  # noqa: BLE001 - retention must never break a turn
+        logger.warning("Trace prune failed (continuing): %s", exc)
 
 
 class ActiveSpan:
@@ -139,6 +161,7 @@ class ActiveTrace:
         # waterfall always starts with the parent `turn` span.
         self.trace.spans.sort(key=lambda span: span.start_time)
         trace_store.save_trace(self.trace)
+        _prune_after_write()
         return self.trace
 
 

@@ -213,9 +213,10 @@ filtering and aggregation. Secrets are redacted before a span attribute or messa
 Every LLM credential is scrubbed by `redact_secrets` / `redact_secrets_in_obj`.
 
 Retention uses `LocalTraceStore.prune_old_traces(keep_last_n=None, vacuum=False)`, which keeps
-the newest `TRACES_KEEP_LAST_N` (default 200) traces and can `VACUUM` afterwards. It is an
-explicit maintenance call (tests cover both backends); `DELETE /api/traces` clears everything,
-or only one session.
+the newest `TRACES_KEEP_LAST_N` (default 200) traces and can `VACUUM` afterwards. It runs
+automatically at application startup and every `PRUNE_EVERY_WRITES` (50) finished traces, so a
+long-running process stays bounded without scanning the table on every turn. `DELETE /api/traces`
+clears everything, or only one session.
 
 Demo-seeded sessions are flagged so that aggregate statistics can exclude them.
 

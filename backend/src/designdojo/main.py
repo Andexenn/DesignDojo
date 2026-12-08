@@ -6,6 +6,7 @@ and serves static web UI assets.
 
 from __future__ import annotations
 
+import asyncio
 import html
 import logging
 from contextlib import asynccontextmanager
@@ -22,6 +23,7 @@ from designdojo.core.ssh_tunnel import SshTunnelConfig, ssh_tunnel_manager
 from designdojo.core.usage_store import QuotaExceeded
 from designdojo.graph.checkpointer import checkpointer
 from designdojo.llm.http_pool import shutdown_http_pools, startup_http_pools
+from designdojo.observability.store import trace_store
 from designdojo.services.interview_service import InterviewService
 
 logger = logging.getLogger("designdojo.main")
@@ -38,6 +40,12 @@ async def lifespan(application: FastAPI):
     """Manages shared HTTP pools, optional local SSH tunnel, and app-scoped singletons."""
     await startup_http_pools()
     application.state.interview_service = InterviewService(checkpointer=checkpointer)
+    # Enforce TRACES_KEEP_LAST_N on boot; the tracer also prunes every N writes so a
+    # long-running process stays bounded without scanning the table on every turn.
+    try:
+        await asyncio.to_thread(trace_store.prune_old_traces)
+    except Exception as exc:  # noqa: BLE001 - retention must never block startup
+        logger.warning("Startup trace prune failed (continuing): %s", exc)
     if (
         settings.deployment_mode == "local"
         and settings.ssh_tunnel_enabled
