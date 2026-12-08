@@ -67,7 +67,6 @@ import {
 } from "@/lib/session-auth";
 import {
   forgetSessionId,
-  loadKnownSessionIds,
   rememberSessionId,
 } from "@/lib/session-storage";
 import { readSseFrames, SSE_EVENTS } from "@/lib/sse";
@@ -260,6 +259,8 @@ export default function DesignDojoApp() {
 
   // Account state (cloud / AUTH_ENABLED deployments only)
   const [authSession, setAuthSession] = useState<AuthSession | null>(null);
+  // History surfaces (session list + traces) are account-only in auth deployments.
+  const canViewHistory = !capabilities.auth_enabled || Boolean(authSession);
   const [isAuthOpen, setIsAuthOpen] = useState<boolean>(false);
   const [authMode, setAuthMode] = useState<AuthMode>("login");
   const [authNotice, setAuthNotice] = useState<string | null>(null);
@@ -354,6 +355,11 @@ export default function DesignDojoApp() {
   const fetchTraces = useCallback(
     async (loadFirstDetail: boolean = false) => {
       try {
+        if (capabilities.auth_enabled && !loadAuthSession()) {
+          setTraces([]);
+          setTraceStats(null);
+          return;
+        }
         const headers = await buildSessionAuthHeaders();
         const [res, statsRes] = await Promise.all([
           fetch(apiUrl("/api/traces?limit=100"), { headers }),
@@ -374,65 +380,31 @@ export default function DesignDojoApp() {
         // Non-fatal
       }
     },
-    [fetchTraceDetail]
+    [fetchTraceDetail, capabilities.auth_enabled]
   );
 
   const fetchConversations = useCallback(
     async (modeOverride?: "local" | "cloud", authEnabledOverride?: boolean) => {
-      const mode = modeOverride ?? capabilities.mode;
       const authEnabled = authEnabledOverride ?? capabilities.auth_enabled;
-      setIsConversationsRefreshing(true);
+      void modeOverride;      setIsConversationsRefreshing(true);
       try {
-        const authHeaders = await buildSessionAuthHeaders();
-        const hasIdentity = Boolean(loadAuthSession() || loadGuestToken());
-        if (authEnabled && !hasIdentity) {
+        // History is account-only: guests may run an interview but cannot browse
+        // past sessions or traces (a lost guest token must not expose old runs).
+        if (authEnabled && !loadAuthSession()) {
           setConversations([]);
           return;
         }
-        if (mode === "cloud") {
-          const signedIn = Boolean(loadAuthSession());
-          const hasGuestToken = Boolean(loadGuestToken());
-          if (!signedIn && !hasGuestToken) {
-            setConversations([]);
-            return;
-          }
-          // Both account holders and guests read the owner-scoped server list, so a
-          // guest sees every session behind their token immediately (not only ids
-          // this browser happens to remember). Lookup stays as a fallback when an
-          // older/expired token is rejected but the browser still knows the ids.
-          let res = await fetch(apiUrl("/interview/sessions?limit=50"), {
-            headers: authHeaders,
-          });
-          if (!res.ok && !signedIn && (res.status === 401 || res.status === 403)) {
-            const ids = loadKnownSessionIds();
-            if (ids.length > 0) {
-              res = await fetch(apiUrl("/interview/sessions/lookup"), {
-                method: "POST",
-                headers: {
-                  "Content-Type": "application/json",
-                  ...authHeaders,
-                },
-                body: JSON.stringify({ session_ids: ids }),
-              });
-            }
-          }
-          if (res.ok) {
-            const data = await res.json();
-            const list: SessionSummaryItem[] = data.sessions || [];
-            setConversations(list);
-            list.forEach((item) => rememberSessionId(item.session_id));
-          } else if (res.status === 403 || res.status === 401) {
-            setConversations([]);
-          }
-        } else {
-          const res = await fetch(apiUrl("/interview/sessions?limit=50"), {
-            headers: authHeaders,
-          });
-          if (res.ok) {
-            const data = await res.json();
-            const list: SessionSummaryItem[] = data.sessions || [];
-            setConversations(list);
-          }
+        const authHeaders = await buildSessionAuthHeaders();
+        const res = await fetch(apiUrl("/interview/sessions?limit=50"), {
+          headers: authHeaders,
+        });
+        if (res.ok) {
+          const data = await res.json();
+          const list: SessionSummaryItem[] = data.sessions || [];
+          setConversations(list);
+          list.forEach((item) => rememberSessionId(item.session_id));
+        } else if (res.status === 403 || res.status === 401) {
+          setConversations([]);
         }
       } catch {
         // Non-fatal
@@ -440,7 +412,7 @@ export default function DesignDojoApp() {
         setIsConversationsRefreshing(false);
       }
     },
-    [capabilities.mode, capabilities.auth_enabled]
+    [capabilities.auth_enabled]
   );
 
   const fetchUsage = useCallback(async () => {
@@ -512,6 +484,11 @@ export default function DesignDojoApp() {
     setFinalScorecard(null);
     setLightboxImage(null);
     setSuggestedReplies([]);
+    setConversations([]);
+    setTraces([]);
+    setTraceStats(null);
+    setIsConversationsOpen(false);
+    setIsTraceOpen(false);
     setView("lobby");
     setAuthNotice("Signed out.");
     void fetchConversations();
@@ -544,9 +521,8 @@ export default function DesignDojoApp() {
         setCapabilities(nextCaps);
       }
       void fetchConversations(nextCaps.mode, nextCaps.auth_enabled);
-      // Traces are session-scoped once auth is enabled; without an identity the call
-      // would only produce a 403, so wait until a guest or account token exists.
-      if (!nextCaps.auth_enabled || loadAuthSession() || loadGuestToken()) {
+      // History and traces are account-only; guests only see the live session.
+      if (!nextCaps.auth_enabled || loadAuthSession()) {
         void fetchTraces(false);
       }
 
@@ -1867,6 +1843,7 @@ export default function DesignDojoApp() {
               isConversationsOpen={isConversationsOpen}
               conversationCount={conversations.length}
               traceCount={traces.length}
+              canViewHistory={canViewHistory}
               onOpenConversations={() => {
                 setIsConversationsOpen((prev) => {
                   const next = !prev;
@@ -1898,25 +1875,27 @@ export default function DesignDojoApp() {
           <header className="h-14 px-4 sm:px-6 border-b border-white/[0.07] bg-obsidian/90 backdrop-blur-md flex items-center justify-between gap-4 shrink-0 z-20">
             {/* Left: Conversations + Back + Challenge Title + Quiet Belt Pill */}
             <div className="flex items-center gap-2 min-w-0">
-              <button
-                type="button"
-                onClick={() => {
-                  setIsConversationsOpen((prev) => {
-                    const next = !prev;
-                    if (next) void fetchConversations();
-                    return next;
-                  });
-                }}
-                aria-label="Toggle Conversations"
-                className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 transition-colors ${
-                  isConversationsOpen
-                    ? "bg-white/[0.08] border-white/[0.16] text-white"
-                    : "bg-transparent border-white/[0.07] text-slate-400 hover:text-slate-200 hover:bg-white/[0.04]"
-                }`}
-                title="Toggle Conversations"
-              >
-                <PanelLeft className="w-4 h-4" />
-              </button>
+              {canViewHistory && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsConversationsOpen((prev) => {
+                      const next = !prev;
+                      if (next) void fetchConversations();
+                      return next;
+                    });
+                  }}
+                  aria-label="Toggle Conversations"
+                  className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 transition-colors ${
+                    isConversationsOpen
+                      ? "bg-white/[0.08] border-white/[0.16] text-white"
+                      : "bg-transparent border-white/[0.07] text-slate-400 hover:text-slate-200 hover:bg-white/[0.04]"
+                  }`}
+                  title="Toggle Conversations"
+                >
+                  <PanelLeft className="w-4 h-4" />
+                </button>
+              )}
 
               <button
                 type="button"
@@ -2019,17 +1998,19 @@ export default function DesignDojoApp() {
                 )}
               </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setIsTraceOpen(true);
-                  void fetchTraces(true);
-                }}
-                className="w-8 h-8 rounded-lg border border-white/[0.07] hover:bg-white/[0.05] text-slate-400 hover:text-slate-200 flex items-center justify-center transition-colors"
-                title="Execution Traces"
-              >
-                <Activity className="w-3.5 h-3.5" />
-              </button>
+              {canViewHistory && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsTraceOpen(true);
+                    void fetchTraces(true);
+                  }}
+                  className="w-8 h-8 rounded-lg border border-white/[0.07] hover:bg-white/[0.05] text-slate-400 hover:text-slate-200 flex items-center justify-center transition-colors"
+                  title="Execution Traces"
+                >
+                  <Activity className="w-3.5 h-3.5" />
+                </button>
+              )}
 
               <button
                 type="button"

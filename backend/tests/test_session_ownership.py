@@ -595,3 +595,28 @@ def test_capabilities_advertise_whether_accounts_are_enabled(tmp_path: Path) -> 
     ).get_capabilities()
     assert cloud_caps.auth_enabled is True
     assert local_caps.auth_enabled is False
+
+
+def test_guest_cannot_browse_history_or_traces(cloud: _Env) -> None:
+    """History and traces are account-only; a guest token is not enough."""
+    started = _start(cloud)
+    guest = {"Authorization": f"Bearer {started['guest_token']}"}
+
+    assert cloud.client.get("/interview/sessions", headers=guest).status_code == 403
+    assert (
+        cloud.client.post(
+            "/interview/sessions/lookup",
+            json={"session_ids": [started["session_id"]]},
+            headers=guest,
+        ).status_code
+        == 403
+    )
+    assert cloud.client.get("/api/traces", headers=guest).status_code == 403
+    assert cloud.client.get("/api/traces/stats", headers=guest).status_code == 403
+
+    user = _user("user-history")
+    own = _start(cloud, headers=user)
+    listed = cloud.client.get("/interview/sessions", headers=user)
+    assert listed.status_code == 200
+    assert own["session_id"] in {item["session_id"] for item in listed.json()["sessions"]}
+    assert cloud.client.get("/api/traces", headers=user).status_code == 200
