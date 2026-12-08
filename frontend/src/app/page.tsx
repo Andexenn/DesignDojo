@@ -104,6 +104,7 @@ import type {
   WhiteboardGraph,
 } from "@/lib/types";
 import { readSuggestedReplies } from "@/lib/suggestions";
+import { loadDiagnosticsEnabled, saveDiagnosticsEnabled } from "@/lib/diagnostics";
 
 function formatCompactTokens(tokens: number): string {
   if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1)}M`;
@@ -261,6 +262,8 @@ export default function DesignDojoApp() {
   const [authSession, setAuthSession] = useState<AuthSession | null>(null);
   // History surfaces (session list + traces) are account-only in auth deployments.
   const canViewHistory = !capabilities.auth_enabled || Boolean(authSession);
+  const [diagnosticsEnabled, setDiagnosticsEnabled] = useState(false);
+  const canViewTraces = canViewHistory && diagnosticsEnabled;
   const [isAuthOpen, setIsAuthOpen] = useState<boolean>(false);
   const [authMode, setAuthMode] = useState<AuthMode>("login");
   const [authNotice, setAuthNotice] = useState<string | null>(null);
@@ -291,6 +294,7 @@ export default function DesignDojoApp() {
   // Hydrate the stored account and stay in sync if a background token refresh fails.
   useEffect(() => {
     setAuthSession(loadAuthSession());
+    setDiagnosticsEnabled(loadDiagnosticsEnabled());
     const syncAuth = () => setAuthSession(loadAuthSession());
     window.addEventListener(AUTH_CHANGED_EVENT, syncAuth);
     return () => window.removeEventListener(AUTH_CHANGED_EVENT, syncAuth);
@@ -355,7 +359,10 @@ export default function DesignDojoApp() {
   const fetchTraces = useCallback(
     async (loadFirstDetail: boolean = false) => {
       try {
-        if (capabilities.auth_enabled && !loadAuthSession()) {
+        if (
+          !diagnosticsEnabled ||
+          (capabilities.auth_enabled && !loadAuthSession())
+        ) {
           setTraces([]);
           setTraceStats(null);
           return;
@@ -380,8 +387,18 @@ export default function DesignDojoApp() {
         // Non-fatal
       }
     },
-    [fetchTraceDetail, capabilities.auth_enabled]
+    [fetchTraceDetail, capabilities.auth_enabled, diagnosticsEnabled]
   );
+
+  const handleDiagnosticsChange = useCallback((next: boolean) => {
+    setDiagnosticsEnabled(next);
+    saveDiagnosticsEnabled(next);
+    if (!next) {
+      setIsTraceOpen(false);
+      setTraces([]);
+      setTraceStats(null);
+    }
+  }, []);
 
   const fetchConversations = useCallback(
     async (modeOverride?: "local" | "cloud", authEnabledOverride?: boolean) => {
@@ -1844,6 +1861,7 @@ export default function DesignDojoApp() {
               conversationCount={conversations.length}
               traceCount={traces.length}
               canViewHistory={canViewHistory}
+              canViewTraces={canViewTraces}
               onOpenConversations={() => {
                 setIsConversationsOpen((prev) => {
                   const next = !prev;
@@ -1998,7 +2016,7 @@ export default function DesignDojoApp() {
                 )}
               </button>
 
-              {canViewHistory && (
+              {canViewTraces && (
                 <button
                   type="button"
                   onClick={() => {
@@ -2507,6 +2525,12 @@ export default function DesignDojoApp() {
               coverageTopics={coverageTopics}
               stage={stage}
               activeScenario={activeScenario}
+              onAttachDiagram={(image) => {
+                setPendingAttachment(image);
+                setInputMessage((prev) =>
+                  prev.trim() ? prev : "Here's my architecture diagram — please review it."
+                );
+              }}
             />
           </div>
         </div>
@@ -2589,6 +2613,8 @@ export default function DesignDojoApp() {
         saved={configSaved}
         errorMessage={configError}
         pkceNotice={pkceNotice}
+        diagnosticsEnabled={diagnosticsEnabled}
+        onDiagnosticsChange={handleDiagnosticsChange}
       />
 
       <TraceDrawer

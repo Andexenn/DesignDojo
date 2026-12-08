@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeftRight,
   ArrowRight,
@@ -15,6 +15,7 @@ import {
   Layers,
   LayoutGrid,
   Maximize2,
+  MessageSquarePlus,
   Minimize2,
   MousePointer2,
   Plus,
@@ -43,11 +44,17 @@ import {
 import {
   downloadDiagramPng,
   downloadDiagramSvg,
+  renderDiagramPngDataUrl,
 } from "@/lib/diagram-export";
+import type { ImageAttachment } from "@/lib/types";
 
 interface ArchitectureCanvasProps {
   diagram: DiagramState;
   onChangeDiagram: (next: DiagramState) => void;
+  /** Called on pointer-up so the parent can flush a coalesced whiteboard sync. */
+  onCommitDiagram?: () => void;
+  /** Attaches the rendered diagram to the composer as an image message. */
+  onAttachDiagram?: (image: ImageAttachment) => void;
   activeScenario?: string | null;
   isExpanded?: boolean;
   onToggleExpand?: () => void;
@@ -82,9 +89,11 @@ function CategoryIcon({
   }
 }
 
-export function ArchitectureCanvas({
+export function ArchitectureCanvasBase({
   diagram,
   onChangeDiagram,
+  onCommitDiagram,
+  onAttachDiagram,
   activeScenario,
   isExpanded = false,
   onToggleExpand,
@@ -105,6 +114,7 @@ export function ArchitectureCanvas({
   // Export menu state
   const [showExport, setShowExport] = useState(false);
   const [exporting, setExporting] = useState<"svg" | "png" | null>(null);
+  const [attaching, setAttaching] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
 
   // Active pointer interactions
@@ -333,6 +343,28 @@ export function ArchitectureCanvas({
     [activeScenario, diagram]
   );
 
+  const handleAttachToChat = useCallback(async () => {
+    if (!onAttachDiagram) return;
+    setAttaching(true);
+    setExportError(null);
+    try {
+      const rendered = await renderDiagramPngDataUrl(diagram, { activeScenario });
+      const base64 = rendered.dataUrl.slice(rendered.dataUrl.indexOf(",") + 1);
+      onAttachDiagram({
+        name: "architecture-diagram.png",
+        media_type: "image/png",
+        data_url: rendered.dataUrl,
+        size_bytes: Math.round(base64.length * 0.75),
+      });
+    } catch (err) {
+      setExportError(
+        err instanceof Error ? err.message : "Could not attach the diagram."
+      );
+    } finally {
+      setAttaching(false);
+    }
+  }, [activeScenario, diagram, onAttachDiagram]);
+
   // Keyboard shortcuts: Delete selected node/edge, Ctrl+Z undo, Escape cancel connect
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -427,6 +459,7 @@ export function ArchitectureCanvas({
     if (panDragRef.current) {
       panDragRef.current = null;
     }
+    onCommitDiagram?.();
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
@@ -541,6 +574,18 @@ export function ArchitectureCanvas({
         </div>
 
         <div className="flex items-center gap-1">
+          {onAttachDiagram && (
+            <button
+              type="button"
+              onClick={() => void handleAttachToChat()}
+              disabled={attaching || diagram.nodes.length === 0}
+              className="h-7 px-2 rounded-lg bg-white/[0.03] hover:bg-white/[0.08] disabled:opacity-35 border border-white/[0.07] text-[11px] text-slate-300 flex items-center gap-1 transition-colors"
+              title="Attach this diagram to your next message"
+            >
+              <MessageSquarePlus className="w-3 h-3" />
+              <span className="hidden sm:inline">{attaching ? "Attaching…" : "Attach"}</span>
+            </button>
+          )}
           <div className="relative">
             <button
               type="button"
@@ -1036,3 +1081,11 @@ export function ArchitectureCanvas({
     </div>
   );
 }
+
+ArchitectureCanvasBase.displayName = "ArchitectureCanvas";
+
+/**
+ * Memoized so chat/turn updates in the arena do not re-render the whole diagram.
+ * Props are memoized by the WorkspaceDrawer; internal state keeps pan/zoom local.
+ */
+export const ArchitectureCanvas = memo(ArchitectureCanvasBase);

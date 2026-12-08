@@ -211,3 +211,44 @@ export async function downloadDiagramPng(
 
   return rendered;
 }
+
+/**
+ * Rasterizes the diagram to an inline PNG data URL for the composer attachment
+ * flow (no download). Mirrors `downloadDiagramPng`'s scale and styling.
+ */
+export async function renderDiagramPngDataUrl(
+  diagram: DiagramState,
+  options: DiagramSvgOptions & { scale?: number } = {}
+): Promise<{ dataUrl: string; width: number; height: number }> {
+  const { scale = 2, ...svgOptions } = options;
+  const rendered = renderDiagramSvg(diagram, svgOptions);
+  const svgBlob = new Blob([rendered.svg], {
+    type: "image/svg+xml;charset=utf-8",
+  });
+  const svgUrl = URL.createObjectURL(svgBlob);
+
+  try {
+    const image = new Image();
+    image.decoding = "sync";
+    await new Promise<void>((resolve, reject) => {
+      image.onload = () => resolve();
+      image.onerror = () => reject(new Error("Could not rasterize the diagram."));
+      image.src = svgUrl;
+    });
+
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(rendered.width * scale);
+    canvas.height = Math.round(rendered.height * scale);
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Canvas rendering is not supported.");
+    context.scale(scale, scale);
+    context.drawImage(image, 0, 0);
+    return {
+      dataUrl: canvas.toDataURL("image/png"),
+      width: rendered.width,
+      height: rendered.height,
+    };
+  } finally {
+    URL.revokeObjectURL(svgUrl);
+  }
+}

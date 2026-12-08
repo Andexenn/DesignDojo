@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
+  Activity,
   AlertCircle,
   Check,
   ChevronDown,
@@ -39,7 +40,7 @@ import type {
 } from "@/lib/types";
 
 type EditableTaskRole = "analyzer" | "interviewer";
-type SettingsTab = "provider" | "routing" | "integrations";
+type SettingsTab = "provider" | "routing" | "integrations" | "diagnostics";
 
 const TASK_ROLE_META: ReadonlyArray<{
   role: EditableTaskRole;
@@ -172,6 +173,9 @@ interface ConfigModalProps {
   saved: boolean;
   errorMessage: string | null;
   pkceNotice: string | null;
+  /** Local-only preference: show the Execution Traces surface. */
+  diagnosticsEnabled?: boolean;
+  onDiagnosticsChange?: (enabled: boolean) => void;
 }
 
 export function ConfigModal({
@@ -193,6 +197,8 @@ export function ConfigModal({
   saved,
   errorMessage,
   pkceNotice,
+  diagnosticsEnabled = false,
+  onDiagnosticsChange,
 }: ConfigModalProps) {
   const [activeTab, setActiveTab] = useState<SettingsTab>("provider");
   const [showApiKey, setShowApiKey] = useState(false);
@@ -581,6 +587,11 @@ export function ConfigModal({
       label: capabilities.ssh_tunnel_supported ? "Verifier & SSH" : "Verifier",
       activeDot: configData.jevEnabled || Boolean(sshStatus?.connected),
       errorDot: integrationsHasError,
+    },
+    {
+      id: "diagnostics",
+      label: "Diagnostics",
+      activeDot: diagnosticsEnabled,
     },
   ];
 
@@ -1832,6 +1843,52 @@ export function ConfigModal({
                   )}
                 </div>
               )}
+            </div>
+          )}
+
+          {/* TAB 4: DIAGNOSTICS */}
+          {activeTab === "diagnostics" && (
+            <div className="space-y-4 text-xs animate-dojo-fade-in">
+              <div className="p-4 rounded-2xl bg-white/[0.025] border border-white/[0.08] space-y-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <Activity
+                        className={`w-4 h-4 ${
+                          diagnosticsEnabled ? "text-bamboo" : "text-slate-500"
+                        }`}
+                      />
+                      <span className="font-medium text-slate-100">Execution Traces</span>
+                    </div>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      Show the trace inspector: routing decisions, stage timings, token usage and
+                      OutputGuard repairs. Traces include prompt and internal-reasoning metadata,
+                      so they stay hidden until you enable them.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={diagnosticsEnabled}
+                    aria-label="Toggle execution traces"
+                    disabled={!onDiagnosticsChange}
+                    onClick={() => onDiagnosticsChange?.(!diagnosticsEnabled)}
+                    className={`relative w-10 h-6 rounded-full transition-colors duration-200 shrink-0 focus:outline-none disabled:opacity-40 ${
+                      diagnosticsEnabled ? "bg-bamboo" : "bg-white/[0.12]"
+                    }`}
+                  >
+                    <span
+                      className={`block w-4 h-4 rounded-full bg-white shadow transition-transform duration-200 ${
+                        diagnosticsEnabled ? "translate-x-5" : "translate-x-1"
+                      }`}
+                    />
+                  </button>
+                </div>
+                <p className="text-[10px] text-slate-500 leading-relaxed">
+                  Available to signed-in accounts only. Guests never see conversation history or
+                  traces, and turning this off hides the Traces button immediately.
+                </p>
+              </div>
             </div>
           )}
 

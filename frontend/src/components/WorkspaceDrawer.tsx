@@ -23,6 +23,7 @@ import {
 import type {
   CoverageTopic,
   DesignDoc,
+  ImageAttachment,
   RequirementsSnapshot,
   StageKey,
   WhiteboardGraph,
@@ -37,6 +38,8 @@ interface WorkspaceDrawerProps {
   onTabChange: (tab: WorkspaceTab) => void;
   whiteboard: string;
   onChangeWhiteboard: (val: string) => void;
+  /** Sends the rendered diagram to the composer as an image attachment. */
+  onAttachDiagram?: (image: ImageAttachment) => void;
   whiteboardGraph: WhiteboardGraph;
   componentsMentioned: string[];
   requirements: RequirementsSnapshot;
@@ -54,6 +57,7 @@ export function WorkspaceDrawer({
   onTabChange,
   whiteboard,
   onChangeWhiteboard,
+  onAttachDiagram,
   whiteboardGraph,
   componentsMentioned,
   requirements,
@@ -74,11 +78,29 @@ export function WorkspaceDrawer({
     parseWhiteboardToDiagram(whiteboard)
   );
   const lastSerializedRef = useRef<string>(whiteboard);
+  const pendingSerializedRef = useRef<string | null>(null);
+  const flushTimerRef = useRef<number | null>(null);
+
+  /** Pushes the latest diagram text to the session, coalescing drag frames. */
+  const flushWhiteboard = useCallback(() => {
+    if (flushTimerRef.current !== null) {
+      window.clearTimeout(flushTimerRef.current);
+      flushTimerRef.current = null;
+    }
+    const pending = pendingSerializedRef.current;
+    pendingSerializedRef.current = null;
+    if (pending !== null) onChangeWhiteboard(pending);
+  }, [onChangeWhiteboard]);
 
   // Sync external whiteboard changes (Text tab edits, session reset) into canvas without losing node positions
   useEffect(() => {
     if (whiteboard === lastSerializedRef.current) return;
     lastSerializedRef.current = whiteboard;
+    pendingSerializedRef.current = null;
+    if (flushTimerRef.current !== null) {
+      window.clearTimeout(flushTimerRef.current);
+      flushTimerRef.current = null;
+    }
     setDiagram((prev) => parseWhiteboardToDiagram(whiteboard, prev.nodes));
   }, [whiteboard]);
 
@@ -100,9 +122,32 @@ export function WorkspaceDrawer({
       setDiagram(next);
       const serialized = serializeDiagramToWhiteboard(next);
       lastSerializedRef.current = serialized;
-      onChangeWhiteboard(serialized);
+      pendingSerializedRef.current = serialized;
+      // Dragging fires per pointermove; coalesce into ~8 updates/sec so the page
+      // transcript does not re-render on every frame. `flushWhiteboard` runs on
+      // pointer-up, unmount and external resets so no edit is ever lost.
+      if (flushTimerRef.current === null) {
+        flushTimerRef.current = window.setTimeout(() => {
+          flushTimerRef.current = null;
+          const pending = pendingSerializedRef.current;
+          pendingSerializedRef.current = null;
+          if (pending !== null) onChangeWhiteboard(pending);
+        }, 120);
+      }
     },
     [onChangeWhiteboard]
+  );
+
+  useEffect(() => () => flushWhiteboard(), [flushWhiteboard]);
+
+  const expandCanvas = useCallback(() => setIsExpanded(true), []);
+  const collapseCanvas = useCallback(() => setIsExpanded(false), []);
+  const handleAttachDiagram = useCallback(
+    (image: ImageAttachment) => {
+      onAttachDiagram?.(image);
+      setIsExpanded(false);
+    },
+    [onAttachDiagram]
   );
 
   if (!isOpen) return null;
@@ -276,13 +321,21 @@ export function WorkspaceDrawer({
             </div>
 
             {editorMode === "draw" ? (
-              <ArchitectureCanvas
-                diagram={diagram}
-                onChangeDiagram={handleDiagramChange}
-                activeScenario={activeScenario}
-                isExpanded={false}
-                onToggleExpand={() => setIsExpanded(true)}
-              />
+              isExpanded ? (
+                <div className="flex-1 flex items-center justify-center text-[11px] text-slate-500">
+                  Editing in the expanded whiteboard…
+                </div>
+              ) : (
+                <ArchitectureCanvas
+                  diagram={diagram}
+                  onChangeDiagram={handleDiagramChange}
+                  onCommitDiagram={flushWhiteboard}
+                  onAttachDiagram={handleAttachDiagram}
+                  activeScenario={activeScenario}
+                  isExpanded={false}
+                  onToggleExpand={expandCanvas}
+                />
+              )
             ) : (
               <div className="flex-1 flex flex-col min-h-0">
                 <div className="flex items-center justify-between mb-2">
@@ -479,7 +532,9 @@ export function WorkspaceDrawer({
               onChangeDiagram={handleDiagramChange}
               activeScenario={activeScenario}
               isExpanded={true}
-              onToggleExpand={() => setIsExpanded(false)}
+              onToggleExpand={collapseCanvas}
+              onCommitDiagram={flushWhiteboard}
+              onAttachDiagram={handleAttachDiagram}
             />
           </div>
         </div>
