@@ -414,5 +414,8 @@ session; share links never grant trace access.
 explicit `METHOD /path` pairs, database/storage nodes from the whiteboard, and
 covered trade-offs); it never invents content, so sections stay empty until the
 interview establishes them. `Discovered` lists the verified requirements and
-coverage notes the engine has banked. Cache/CDN nodes are architecture, not data
-entities, so they no longer appear under Data Model.
+coverage notes the engine has banked. A topic is covered only by an **asserted
+decision** in DEEP_DIVE — asking "can we cache fees?" is not evidence. Bank quotes
+are stored whole (clipped only at word boundaries if very long), so figures such
+as `2,000ms` are never cut. Cache/CDN nodes are architecture, not data entities,
+so they no longer appear under Data Model.

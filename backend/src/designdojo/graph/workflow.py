@@ -1043,8 +1043,12 @@ def post_turn_workers_node(gstate: InterviewGraphState) -> InterviewGraphState:
     st = gstate.state
     msg = gstate.user_message
 
-    # 1. Topic coverage tracking
-    st = coverage_worker.process(st, msg)
+    # 1. Topic coverage tracking (assertions only, DEEP_DIVE only)
+    st = coverage_worker.process(
+        st,
+        msg,
+        intent=(gstate.turn_analysis.intent if gstate.turn_analysis else None),
+    )
 
     # 2. Evidence recording (semantic live TurnAnalysis + pure-code verify_quote gate)
     st = evidence_worker.process(st, msg, turn_analysis=gstate.turn_analysis)

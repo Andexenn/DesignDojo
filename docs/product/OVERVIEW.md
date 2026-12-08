@@ -159,9 +159,10 @@ holiday surge.
 ### Deep-dive coverage topics
 
 The deep-dive checklist is fixed in code, not per-kata: `sharding`, `caching`,
-`failure_resilience`, and `replication_consistency`. Each topic is covered when its cue
-phrases appear in a turn; the checklist is exposed as `coverage_topics` so the UI can show
-what is still outstanding before wrap-up.
+`failure_resilience`, and `replication_consistency`. A topic is covered only when the
+candidate **asserts** a decision about it during `DEEP_DIVE`; questions ("can we cache
+fees?") never count, and the evidence quote is the assertion sentence. The checklist is
+exposed as `coverage_topics` so the UI can show what is still outstanding before wrap-up.
 
 ---
 
