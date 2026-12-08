@@ -409,3 +409,10 @@ session; share links never grant trace access.
 | Save fails with HTTP 403 in cloud | `POST /api/config` is intentionally disabled server-side in cloud mode; use BYOK in the browser instead. |
 | Ollama rejected in cloud | Local models cannot be reached from the hosted service (HTTP 422). Run `uvx designdojo serve` locally instead. |
 | Share link says "invalid or has expired" | The link was revoked, or the 30-day window elapsed. |
+
+`Design Doc` is a merge-only projection of engine state (requirements, capacity,
+explicit `METHOD /path` pairs, database/storage nodes from the whiteboard, and
+covered trade-offs); it never invents content, so sections stay empty until the
+interview establishes them. `Discovered` lists the verified requirements and
+coverage notes the engine has banked. Cache/CDN nodes are architecture, not data
+entities, so they no longer appear under Data Model.

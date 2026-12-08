@@ -110,6 +110,7 @@ The Socratic gatekeeper of scope, throughput, and operational constraints. Ensur
   - Formulate exactly one probing question per turn under 100 words.
 - **MUST NOT:**
   - Never design the architecture, select databases, or propose schemas.
+  - Never claim "the brief states…" (or invent provenance numbers) unless a real bank disclosure was supplied for that turn; the OutputGuard rejects unverified brief citations.
   - Never accept vague claims ("standard web scale", "it must be fast") without probing.
   - Never invent user statements or inject numbers into state that the candidate did not utter.
 

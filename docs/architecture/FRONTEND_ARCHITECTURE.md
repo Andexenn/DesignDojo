@@ -91,7 +91,9 @@ is removed and the guarded final message(s) are appended from `state.route.turn_
 
 If the user submits while a turn is running, the text is pushed onto `queuedQuestions` and an
 effect drains the queue one turn at a time once the request settles. Each assistant bubble can
-carry `outputGuard`, `llmError` and `turnMetrics` metadata rendered under the message.
+carry `outputGuard`, `llmError` and `turnMetrics` metadata rendered under the message. The
+OutputGuard badge is diagnostics-only: it appears when the local Diagnostics preference is
+enabled; the transcript otherwise shows just the panel message.
 
 ### Turn submission and abort
 
