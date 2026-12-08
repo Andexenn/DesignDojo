@@ -7,7 +7,6 @@ import {
   EyeOff,
   Loader2,
   LogIn,
-  ShieldCheck,
   UserPlus,
   X,
 } from "lucide-react";
@@ -124,7 +123,7 @@ export function AuthModal({
         aria-labelledby="auth-modal-title"
         className="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-2xl border border-white/[0.1] bg-[#0d111a] shadow-[0_28px_90px_rgba(0,0,0,0.65)] animate-dojo-scale-in"
       >
-        <div className="p-5 sm:p-6">
+        <div className="px-5 pt-6 pb-4 sm:px-6 sm:pt-7 sm:pb-4">
           <div className="flex items-start justify-between gap-4">
             <div className="flex items-start gap-3 min-w-0">
               <div className="w-9 h-9 rounded-xl bg-torii/15 border border-torii/35 text-torii flex items-center justify-center shrink-0">
@@ -141,7 +140,7 @@ export function AuthModal({
                 >
                   {copy.title}
                 </h2>
-                <p className="text-xs text-slate-400 mt-1 leading-relaxed">{copy.subtitle}</p>
+                <p className="text-xs text-slate-400 mt-1.5 leading-relaxed">{copy.subtitle}</p>
               </div>
             </div>
             <button
@@ -155,7 +154,7 @@ export function AuthModal({
             </button>
           </div>
 
-          <div className="mt-5 grid grid-cols-2 gap-1 p-1 rounded-xl bg-tatami border border-white/[0.07]">
+          <div className="mt-6 grid grid-cols-2 gap-1 p-1 rounded-xl bg-tatami border border-white/[0.07]">
             {(["login", "signup"] as const).map((option) => {
               const active = mode === option;
               return (
@@ -164,7 +163,7 @@ export function AuthModal({
                   type="button"
                   onClick={() => switchMode(option)}
                   aria-pressed={active}
-                  className={`h-8 rounded-lg text-xs font-medium transition-colors ${
+                  className={`h-9 rounded-lg text-xs font-medium transition-colors ${
                     active
                       ? "bg-white/[0.09] text-white shadow-sm"
                       : "text-slate-400 hover:text-slate-200"
@@ -176,10 +175,10 @@ export function AuthModal({
             })}
           </div>
 
-          <form onSubmit={handleSubmit} className="mt-4 space-y-3.5">
+          <form onSubmit={handleSubmit} className="mt-5 space-y-4">
             {mode === "signup" && (
               <label className="block">
-                <span className="block text-[11px] font-medium text-slate-400 mb-1.5">
+                <span className="block text-[11px] font-medium text-slate-400 mb-2">
                   Display name <span className="text-slate-600">(optional)</span>
                 </span>
                 <input
@@ -189,13 +188,13 @@ export function AuthModal({
                   maxLength={120}
                   autoComplete="nickname"
                   placeholder="How should the panel address you?"
-                  className="w-full h-10 px-3 rounded-lg bg-obsidian/80 border border-white/[0.09] focus:border-torii/50 focus:ring-1 focus:ring-torii/30 text-sm text-slate-100 placeholder:text-slate-600 outline-none transition-colors"
+                  className="w-full h-11 px-3.5 rounded-lg bg-obsidian/80 border border-white/[0.09] focus:border-torii/50 focus:ring-1 focus:ring-torii/30 text-sm text-slate-100 placeholder:text-slate-600 outline-none transition-colors"
                 />
               </label>
             )}
 
             <label className="block">
-              <span className="block text-[11px] font-medium text-slate-400 mb-1.5">Email</span>
+              <span className="block text-[11px] font-medium text-slate-400 mb-2">Email</span>
               <input
                 type="email"
                 value={email}
@@ -205,12 +204,12 @@ export function AuthModal({
                 autoComplete="email"
                 inputMode="email"
                 placeholder="you@example.com"
-                className="w-full h-10 px-3 rounded-lg bg-obsidian/80 border border-white/[0.09] focus:border-torii/50 focus:ring-1 focus:ring-torii/30 text-sm text-slate-100 placeholder:text-slate-600 outline-none transition-colors"
+                className="w-full h-11 px-3.5 rounded-lg bg-obsidian/80 border border-white/[0.09] focus:border-torii/50 focus:ring-1 focus:ring-torii/30 text-sm text-slate-100 placeholder:text-slate-600 outline-none transition-colors"
               />
             </label>
 
             <label className="block">
-              <span className="block text-[11px] font-medium text-slate-400 mb-1.5">
+              <span className="block text-[11px] font-medium text-slate-400 mb-2">
                 Password
               </span>
               <div className="relative">
@@ -222,13 +221,13 @@ export function AuthModal({
                   minLength={mode === "signup" ? 8 : 1}
                   autoComplete={mode === "signup" ? "new-password" : "current-password"}
                   placeholder={mode === "signup" ? "At least 8 characters" : "Your password"}
-                  className="w-full h-10 pl-3 pr-10 rounded-lg bg-obsidian/80 border border-white/[0.09] focus:border-torii/50 focus:ring-1 focus:ring-torii/30 text-sm text-slate-100 placeholder:text-slate-600 outline-none transition-colors"
+                  className="w-full h-11 pl-3.5 pr-10 rounded-lg bg-obsidian/80 border border-white/[0.09] focus:border-torii/50 focus:ring-1 focus:ring-torii/30 text-sm text-slate-100 placeholder:text-slate-600 outline-none transition-colors"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((prev) => !prev)}
                   aria-label={showPassword ? "Hide password" : "Show password"}
-                  className="absolute right-1 top-1 w-8 h-8 rounded-md text-slate-500 hover:text-slate-200 flex items-center justify-center"
+                  className="absolute right-1 top-1.5 w-8 h-8 rounded-md text-slate-500 hover:text-slate-200 flex items-center justify-center"
                 >
                   {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                 </button>
@@ -248,7 +247,7 @@ export function AuthModal({
             <button
               type="submit"
               disabled={isSubmitting}
-              className="w-full h-10 rounded-lg bg-torii hover:bg-orange-500 disabled:opacity-60 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors shadow-[0_8px_24px_rgba(234,88,12,0.22)]"
+              className="w-full h-11 rounded-lg bg-torii hover:bg-orange-500 disabled:opacity-60 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors shadow-[0_8px_24px_rgba(234,88,12,0.22)]"
             >
               {isSubmitting ? (
                 <>
@@ -261,15 +260,7 @@ export function AuthModal({
             </button>
           </form>
 
-          <div className="mt-4 flex items-center gap-2 text-[10px] text-slate-500 leading-relaxed">
-            <ShieldCheck className="w-3.5 h-3.5 text-bamboo/80 shrink-0" />
-            <span>
-              Passwords are stored as salted scrypt hashes. Interviews stay linked to this
-              account.
-            </span>
-          </div>
-
-          <p className="mt-3 text-center text-[11px] text-slate-500">
+          <p className="mt-5 text-center text-[11px] text-slate-500">
             {mode === "login" ? (
               <>
                 New to DesignDojo?{" "}

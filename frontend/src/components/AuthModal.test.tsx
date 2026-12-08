@@ -88,6 +88,15 @@ describe("AuthModal", () => {
     expect(onAuthenticated).not.toHaveBeenCalled();
   });
 
+  it("drops the retired security note and trims the bottom padding", () => {
+    render(<AuthModal isOpen onClose={vi.fn()} onAuthenticated={vi.fn()} />);
+
+    expect(screen.queryByText(/salted scrypt/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/new to designdojo/i)).toBeInTheDocument();
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.firstElementChild).toHaveClass("pt-6", "pb-4");
+  });
+
   it("surfaces server errors and stays open", async () => {
     mockedAuthenticate.mockRejectedValue(new Error("An account with this email already exists."));
     const onAuthenticated = vi.fn();
