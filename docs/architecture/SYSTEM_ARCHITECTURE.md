@@ -162,7 +162,7 @@ fired, scores, applied vs. proposed changes, latency) in `meta["jev"]`.
 | `FactCheckerWorker` | `workers/fact_checker.py` | Checks claims against canon facts and classified consistency references; detects scale and magnitude mismatches |
 | `ModeratorNode` | `graph/moderator.py` | `decide()` — stage gates, panel balance, stall escalation, meta intents, mention precedence, next speaker |
 | `HiringManager` | `graph/workflow.py` + `tools/hiring_tools.py` | Deterministic rubric scoring, evidence verification, belt computation and clamping |
-| `CoverageTrackerWorker` | `workers/coverage_tracker.py` | Marks deep-dive coverage topics |
+| `CoverageTrackerWorker` | `workers/coverage_tracker.py` | Marks deep-dive coverage only from candidate **assertions** in `DEEP_DIVE` (questions and clarifying turns never count) |
 | `EvidenceRecorderWorker` | `workers/evidence_recorder.py` | Records rubric evidence only after the quote passes `verify_quote` |
 | `DesignDocWorker` | `workers/design_doc.py` | Merge-only projection of state into the live Design Doc |
 | `MemoryCompactor` | `workers/memory_compactor.py` | Clears stale refetchable tool outputs and folds older dialogue into a deterministic summary |

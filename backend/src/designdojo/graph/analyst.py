@@ -22,6 +22,24 @@ _PROBLEM_VERB_PREFIX_RE = re.compile(
     re.IGNORECASE,
 )
 
+DEFAULT_BANK_ANSWER_LIMIT = 240
+
+
+def _clip_bank_answer(text: str, limit: int = DEFAULT_BANK_ANSWER_LIMIT) -> str:
+    """Trims a bank answer at a word boundary so numbers/units are never cut.
+
+    The old slices (60/77/97 chars) split figures such as ``2,000ms`` into
+    ``2,`` and could end mid-word. Truncation now keeps whole tokens.
+    """
+    clean = " ".join(str(text or "").split())
+    if len(clean) <= limit:
+        return clean
+    cut = clean[:limit]
+    boundary = cut.rfind(" ")
+    if boundary > limit // 2:
+        cut = cut[:boundary]
+    return f"{cut.rstrip(' ,;:-—')}…"
+
 
 def _format_problem_noun(title: str) -> str:
     """Strips leading imperative verb prefixes ('Design a News Feed' -> 'a News Feed')."""
@@ -125,7 +143,7 @@ def _record_bank_disclosure_into_state(
             rec = (
                 "~100M new URLs/month, 10:1 read-to-write ratio"
                 if ("url" in ans_lower and "100m" in ans_lower and "10" in ans_lower)
-                else (ans_val if len(ans_val) <= 100 else ans_val[:97].rstrip() + "...")
+                else _clip_bank_answer(ans_val)
             )
             if rec not in state.requirements.scaleEstimates:
                 state.requirements.scaleEstimates.append(rec)
@@ -146,7 +164,7 @@ def _record_bank_disclosure_into_state(
             rec = (
                 "10+ year retention"
                 if ("10+" in ans_val and "year" in ans_val.lower())
-                else ans_val[:60]
+                else _clip_bank_answer(ans_val)
             )
             if rec not in state.requirements.nonFunctional:
                 state.requirements.nonFunctional.append(rec)
@@ -157,7 +175,7 @@ def _record_bank_disclosure_into_state(
             if "Click tracking & analytics" not in state.requirements.functional:
                 state.requirements.functional.append("Click tracking & analytics")
         elif any(tok in f_key for tok in ("scope:", "identification", "channel", "feature")):
-            rec = ans_val if len(ans_val) <= 80 else ans_val[:77].rstrip() + "..."
+            rec = _clip_bank_answer(ans_val)
             if rec not in state.requirements.functional:
                 state.requirements.functional.append(rec)
 
