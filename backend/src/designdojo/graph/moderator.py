@@ -13,6 +13,7 @@ from designdojo.constants.guardrails import (
     is_fast_prompt_injection,
 )
 from designdojo.constants.interview import NEXT_STAGE_MAP
+from designdojo.graph.scale_facts import supersede_scale_estimates
 from designdojo.graph.workers.offline_analyzer import analyze_turn_offline
 from designdojo.models.analysis import TurnAnalysis
 from designdojo.models.state import AgentId, InterviewState, Stage, TurnAction
@@ -498,17 +499,32 @@ class ModeratorNode:
         # E2. Backward movement: Candidate revises scale in DEEP_DIVE (MOD-006, EC-014)
         if state.stage == "DEEP_DIVE" and analysis.intent == "scale_revision":
             verbatim_rev = analysis.scale_revision_quote.strip() or user_message.strip()[:120]
-            existing_lower = {s.lower() for s in state.requirements.scaleEstimates}
-            if verbatim_rev and verbatim_rev.lower() not in existing_lower:
-                state.requirements.scaleEstimates.append(verbatim_rev)
-            state.requirementAmendments.append(
-                {
-                    "turn": state.turnCount,
-                    "stage": state.stage,
-                    "field": "scaleEstimates",
-                    "quote": verbatim_rev,
-                }
-            )
+            if verbatim_rev:
+                # Supersede the field instead of appending a contradictory figure; the
+                # helper writes the amendment entry (old -> new) itself.
+                before = len(state.requirementAmendments)
+                state.requirements.scaleEstimates = supersede_scale_estimates(
+                    state.requirements.scaleEstimates,
+                    verbatim_rev,
+                    turn=state.turnCount,
+                    stage=state.stage,
+                    amendments=state.requirementAmendments,
+                    context=user_message,
+                )
+                if len(state.requirementAmendments) == before:
+                    # The Moderator already knows this turn is a re-baseline, so the
+                    # audit trail must record it even when the quote adds a new field.
+                    state.requirementAmendments.append(
+                        {
+                            "turn": state.turnCount,
+                            "stage": state.stage,
+                            "field": "scaleEstimates",
+                            "old": None,
+                            "new": verbatim_rev,
+                            "quote": verbatim_rev,
+                            "reason": "recorded_revision",
+                        }
+                    )
             return ModeratorDecision(
                 next_speaker="analyst",
                 advance_stage=False,

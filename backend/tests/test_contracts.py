@@ -96,7 +96,9 @@ def test_dev_req_001_math_sanity_check():
         problem_data=problem_data,
     )
 
-    assert "40 writes per second" in response or "arithmetic" in response.lower()
+    assert "writes/sec" in response
+    assert "off by" in response.lower()
+    assert "4,000" in response
 
 
 def test_dev_req_002_completion_and_yielding():
