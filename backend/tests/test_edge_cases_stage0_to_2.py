@@ -557,10 +557,10 @@ def test_timeboxing_handoff_forbids_questions_and_separates_turn_messages() -> N
     assert "who uses a news feed" in resp.lower()
     assert "uses design a" not in resp.lower()
     turn_msgs = (updated.route or {}).get("turn_messages")
-    assert isinstance(turn_msgs, list) and len(turn_msgs) == 2
-    assert turn_msgs[0]["sender"] == "moderator"
-    assert "?" not in turn_msgs[0]["content"]
-    assert turn_msgs[1]["sender"] == "analyst"
+    # The Moderator routes but never speaks on a handoff: only the analyst bubble remains.
+    assert isinstance(turn_msgs, list) and len(turn_msgs) == 1
+    assert turn_msgs[0]["sender"] == "analyst"
+    assert turn_msgs[0]["content"].count("?") <= 1
 
 
 def test_analyst_hint_strips_imperative_title_verb() -> None:

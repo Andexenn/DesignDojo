@@ -46,6 +46,7 @@ The Moderator is the supervisor of the interview state machine. It executes ever
 #### 3. Must and Must-Not
 - **MUST:**
   - Give absolute precedence to explicit `@mentions` (e.g., `@data`, `@skeptic`, `@analyst`).
+  - Speak only when the Moderator itself is the routed speaker (timeboxing/stall notice, explicit stage advance) or when the message is a meta guardrail (prompt-injection refusal, outsourcing redirect). Handoffs never render a Moderator bubble; only the four specialists own panel messages.
   - Block technical deep dives during `CLARIFYING` before scale and scope criteria are met.
   - Advance to `HIGH_LEVEL` once functional, non-functional, and scale estimates are established.
   - Route to the quiet specialist in `DEEP_DIVE` when the candidate makes general statements.
