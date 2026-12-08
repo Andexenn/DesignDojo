@@ -157,10 +157,12 @@ The canvas is a **hand-written HTML5/SVG/pointer canvas** — not React Flow and
 The whiteboard text is the single source of truth that the engine receives. Sync runs in both
 directions:
 
-- **Draw → Text**: `WorkspaceDrawer.handleDiagramChange` serializes on every edit with
+- **Draw → Text**: `WorkspaceDrawer.handleDiagramChange` serializes edits with
   `serializeDiagramToWhiteboard`. Output is deterministic ASCII the backend `GraphBuilderWorker`
   understands: `Source -> Target` lines first, then `Components: A, B` for unconnected nodes,
-  then a `Notes:` block (`- Edge (A to B): label`, `- Node: note`).
+  then a `Notes:` block (`- Edge (A to B): label`, `- Node: note`). Dragging fires per
+  pointer-move, so the sync is coalesced to one write per ~120 ms and flushed on pointer-up,
+  unmount or an external reset; that keeps the transcript from re-rendering every frame.
 - **Text → Draw**: `parseWhiteboardToDiagram(text, existingNodes)` accepts
   `->`, `=>` and `→`, a `Components:` line, a `Notes:` block, and optional `Prefix: A -> B`
   labels. It preserves existing node `(x, y)`; only when new nodes appear does it run
@@ -175,6 +177,17 @@ Object Store).
 
 `ArchitectureCanvas.tsx` consumes this model: select/connect tools, dragging, undo history
 (30 steps), pan and zoom, delete, auto-layout, and SVG/PNG export via `lib/diagram-export.ts`.
+The expanded overlay renders a single canvas (the drawer copy is unmounted) and the component is
+memoized so chat updates do not re-render the diagram. **Attach** rasterizes the diagram with
+`renderDiagramPngDataUrl` and hands it to the composer as a normal image attachment.
+
+### Diagnostics preference (`lib/diagnostics.ts`)
+
+Execution traces reveal prompts, routing and guard metadata, so the Traces surface is opt-in:
+`Settings → Diagnostics → Execution Traces` stores `designdojo_diagnostics_v1` in
+`localStorage` (default off). `canViewTraces = canViewHistory && diagnosticsEnabled`; turning it
+off hides the Traces buttons and clears the trace list immediately. Guests never see traces or
+conversations regardless of this preference (server returns `403`).
 
 `DiagramPreview.tsx` is separate: it renders fenced ` ```mermaid ` blocks as SVG through the
 `mermaid` package, initialised once with `securityLevel: "strict"`, `theme: "dark"` and

@@ -59,9 +59,9 @@ designdojo serve --port 9000 --reload   # headless API with auto-reload
 
 ## 3. Configuration (`ConfigModal.tsx`)
 
-The Settings modal opens from the header of the lobby or the arena. It has three tabs —
-**provider**, **routing**, and **integrations** — and their contents depend on the deployment
-mode reported by `GET /api/config/capabilities`.
+The Settings modal opens from the header of the lobby or the arena. It has four tabs —
+**provider**, **routing**, **integrations**, and **diagnostics** — and their contents depend on
+the deployment mode reported by `GET /api/config/capabilities`.
 
 ### Provider tab
 
@@ -92,6 +92,13 @@ does not call a vision model.
 **Local mode only.** Opens and closes the managed SSH tunnel to a remote LLM/OpenJev VM
 (`GET /api/config/ssh/status`, `POST /api/config/ssh/connect`, `POST /api/config/ssh/disconnect`)
 and lists SSH config host aliases. In cloud mode these endpoints return 403.
+
+### Diagnostics tab
+
+**Execution Traces** (off by default) shows the Traces surface for signed-in accounts. Traces
+include prompts, routing decisions and guard metadata, so they stay hidden until you opt in.
+The preference is stored per browser (`designdojo_diagnostics_v1`); turning it off hides the
+Traces buttons and clears the list immediately. Guests never see traces or conversation history.
 
 ### Where credentials live
 
@@ -245,6 +252,9 @@ The interactive whiteboard, with two editor modes that stay in sync:
   connect tool to draw arrows, and undo up to 30 steps. The canvas supports pan, zoom,
   auto-layout, and SVG/PNG export. Expand it to a full-canvas overlay for large diagrams.
   When the Skeptic is running a failure drill, affected nodes are highlighted.
+  The diagram is **sent with every turn automatically** (the panel sees the component
+  list); use **Attach** to also post the rendered PNG into the conversation as an image
+  message.
 - **Text** — plain arrow syntax such as:
 
   ```text
@@ -368,7 +378,9 @@ rotating a guest token does not reset the budget.
 
 ## 12. Trace inspector (`TraceDrawer.tsx`)
 
-Click **Traces** in the header, or **Trace** on a message, to open the inspector.
+Click **Traces** in the header, or **Trace** on a message, to open the inspector. The Traces
+button is account-only and hidden until **Settings → Diagnostics → Execution Traces** is
+enabled (off by default, because traces expose prompts and routing metadata).
 
 - **List** — recent traces with speaker, model, provider, duration, tokens and status.
   Filter by session or status; the server caps how many traces are returned.

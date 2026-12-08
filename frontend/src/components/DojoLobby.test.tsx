@@ -200,3 +200,27 @@ describe("DojoLobby history affordances", () => {
     expect(screen.getByRole("button", { name: /enter dojo/i })).toBeInTheDocument();
   });
 });
+
+describe("DojoLobby diagnostics gating", () => {
+  const base = {
+    problems,
+    selectedProblem: "url-shortener",
+    selectedBelt: "",
+    onSelectProblem: noop,
+    onSelectBelt: noop,
+    onEnterDojo: noop,
+    isStarting: false,
+    conversationCount: 7,
+    traceCount: 7,
+    onOpenConversations: noop,
+    onOpenConfig: noop,
+    onOpenTraces: noop,
+  };
+
+  it("keeps conversations but hides traces when diagnostics are off", () => {
+    render(<DojoLobby {...base} canViewHistory canViewTraces={false} />);
+
+    expect(screen.getByRole("button", { name: /conversations/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /traces/i })).not.toBeInTheDocument();
+  });
+});
