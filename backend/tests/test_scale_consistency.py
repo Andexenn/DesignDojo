@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 from designdojo.loaders.bank_math import derive_scale_metrics
