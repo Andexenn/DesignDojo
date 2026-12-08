@@ -161,3 +161,33 @@ describe("ChatComposer queueing", () => {
     });
   });
 });
+
+describe("ChatComposer quick replies", () => {
+  const SUGGESTIONS = ["Scope first, then scale", "Assume 100M requests per month"];
+
+  it("sends a suggestion when its chip is clicked", () => {
+    const props = renderComposer({ busy: false, value: "", suggestions: SUGGESTIONS });
+
+    fireEvent.click(screen.getByRole("button", { name: /scope first, then scale/i }));
+
+    expect(props.onSend).toHaveBeenCalledWith("Scope first, then scale");
+  });
+
+  it("hides chips while the panel is busy", () => {
+    renderComposer({ busy: true, value: "", suggestions: SUGGESTIONS });
+
+    expect(screen.queryByLabelText("Suggested replies")).not.toBeInTheDocument();
+  });
+
+  it("hides chips once the candidate starts typing", () => {
+    renderComposer({ busy: false, value: "half-typed answer", suggestions: SUGGESTIONS });
+
+    expect(screen.queryByLabelText("Suggested replies")).not.toBeInTheDocument();
+  });
+
+  it("renders no group when the engine offers no chips", () => {
+    renderComposer({ busy: false, value: "", suggestions: [] });
+
+    expect(screen.queryByLabelText("Suggested replies")).not.toBeInTheDocument();
+  });
+});

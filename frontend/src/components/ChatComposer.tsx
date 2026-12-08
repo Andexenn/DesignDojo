@@ -26,6 +26,8 @@ interface ChatComposerProps {
   onRemoveQueued: (index: number) => void;
   stage: StageKey;
   needsProvisionalConfirm: boolean;
+  /** Engine-derived quick replies; clicking one sends it as the candidate turn. */
+  suggestions?: string[];
   attachment?: ImageAttachment | null;
   onAttachmentChange?: (attachment: ImageAttachment | null) => void;
   onPreviewAttachment?: (image: PreviewableImage) => void;
@@ -94,6 +96,7 @@ export function ChatComposer({
   onRemoveQueued,
   stage,
   needsProvisionalConfirm,
+  suggestions = [],
   attachment = null,
   onAttachmentChange,
   onPreviewAttachment,
@@ -436,6 +439,35 @@ export function ChatComposer({
             )}
           </div>
         )}
+
+        {/* Engine-derived quick replies: click instead of typing the next move */}
+        {suggestions.length > 0 &&
+          !disabled &&
+          !busy &&
+          !needsProvisionalConfirm &&
+          !value.trim() && (
+            <div
+              role="group"
+              aria-label="Suggested replies"
+              className="mb-2 flex flex-wrap items-center gap-1.5 animate-dojo-fade-in"
+            >
+              <span className="inline-flex items-center gap-1 text-[10px] font-mono uppercase tracking-wider text-slate-500">
+                <Sparkles className="w-3 h-3" />
+                Try
+              </span>
+              {suggestions.map((suggestion) => (
+                <button
+                  key={suggestion}
+                  type="button"
+                  onClick={() => onSend(suggestion)}
+                  title={`Send: ${suggestion}`}
+                  className="inline-flex max-w-full items-center rounded-full border border-white/[0.1] bg-white/[0.03] px-2.5 py-1 text-[11px] text-slate-300 transition-colors hover:border-torii/40 hover:bg-torii/10 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-torii/50"
+                >
+                  <span className="max-w-[220px] truncate">{suggestion}</span>
+                </button>
+              ))}
+            </div>
+          )}
 
         {/* Queued follow-ups (drained one at a time after the current answer) */}
         {queued.length > 0 && (

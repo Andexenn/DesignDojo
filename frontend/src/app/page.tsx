@@ -104,6 +104,7 @@ import type {
   UsageSnapshot,
   WhiteboardGraph,
 } from "@/lib/types";
+import { readSuggestedReplies } from "@/lib/suggestions";
 
 function formatCompactTokens(tokens: number): string {
   if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1)}M`;
@@ -199,6 +200,7 @@ export default function DesignDojoApp() {
   const [finalScorecard, setFinalScorecard] = useState<ScorecardResult | null>(null);
   const [needsProvisionalConfirm, setNeedsProvisionalConfirm] = useState<boolean>(false);
   const [latestMetrics, setLatestMetrics] = useState<TurnMetricsSummary | null>(null);
+  const [suggestedReplies, setSuggestedReplies] = useState<string[]>([]);
 
   // UI chrome states
   const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -501,6 +503,7 @@ export default function DesignDojoApp() {
     setQueuedQuestions([]);
     setFinalScorecard(null);
     setLightboxImage(null);
+    setSuggestedReplies([]);
     setView("lobby");
     setAuthNotice("Signed out.");
     void fetchConversations();
@@ -794,6 +797,7 @@ export default function DesignDojoApp() {
       setDesignDoc(st.designDoc || EMPTY_DESIGN_DOC);
       setCoverage(st.coverage || {});
       setCoverageTopics(Array.isArray(st.coverage_topics) ? st.coverage_topics : []);
+      setSuggestedReplies(readSuggestedReplies(st));
 
       const initialMetricsRaw = st.route?.turn_metrics;
       if (initialMetricsRaw && typeof initialMetricsRaw === "object") {
@@ -1086,6 +1090,7 @@ export default function DesignDojoApp() {
 
       const nextMessages: ChatMessageItem[] = [];
       if (data.state) {
+        setSuggestedReplies(readSuggestedReplies(data.state));
         const transitionedTo = syncFromState(data.state, stage);
         if (transitionedTo) {
           const stageMeta = STAGES.find((s) => s.key === transitionedTo);
@@ -1530,6 +1535,7 @@ export default function DesignDojoApp() {
     setDesignDoc(st.designDoc || EMPTY_DESIGN_DOC);
     setCoverage(st.coverage || {});
     setCoverageTopics(st.coverage_topics || []);
+    setSuggestedReplies(readSuggestedReplies(st));
     setActiveScenario(st.activeScenario ?? null);
     setDemoStage(st.demo_stage ?? null);
     setFinalScorecard(st.finalScorecard ?? null);
@@ -1700,6 +1706,7 @@ export default function DesignDojoApp() {
         setQueuedQuestions([]);
         setFinalScorecard(null);
         setLightboxImage(null);
+        setSuggestedReplies([]);
         setView("lobby");
       }
     } catch {
@@ -2483,6 +2490,7 @@ export default function DesignDojoApp() {
                     }
                     stage={stage}
                     needsProvisionalConfirm={needsProvisionalConfirm}
+                    suggestions={suggestedReplies}
                     attachment={pendingAttachment}
                     onAttachmentChange={setPendingAttachment}
                     onPreviewAttachment={setLightboxImage}

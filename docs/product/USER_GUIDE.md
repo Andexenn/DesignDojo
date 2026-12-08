@@ -149,6 +149,11 @@ Actions map to `PATCH /interview/{session_id}` and `DELETE /interview/{session_i
 Type a message and press **Enter** (Shift+Enter for a newline). While a turn is running the
 composer accepts queued follow-ups, sent one at a time when the current answer finishes.
 
+Above the composer the panel offers 2–4 **quick replies** derived from the current stage and the
+requirements you have already banked (for example *Scope first, then scale* or *Move to deep
+dive*). Click one to send it. The chips hide while a turn is running, as soon as you start
+typing, and on replayed demo sessions.
+
 The transcript renders each speaker with its own crest and accent. Below a message you may
 see:
 

@@ -132,6 +132,11 @@ ImageAttachment    { name, media_type: png|jpeg|webp, data_url?: "data:image/…
 ImageAttachmentRef { name, media_type, attachment_id?, object_key?, size_bytes? }
 ```
 
+`InterviewState.route` carries UI-facing metadata: `turn_messages` (the bubbles produced by the
+current turn) and `suggested_replies` (2–4 engine-computed quick replies for the composer). Both
+ride along on every response that returns `state` — start, turn, the SSE `done` frame and a
+reloaded session — so the client never re-derives interview rules.
+
 An attachment **must** carry either an inline `data_url` or a pre-uploaded `attachment_id`.
 `client_turn_id` makes a turn idempotent: replaying it returns the stored speaker and response
 without running the pipeline again. `regenerate_turn` re-runs an existing turn from its
