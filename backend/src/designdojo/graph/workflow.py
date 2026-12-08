@@ -351,8 +351,16 @@ def moderator_supervisor_node(gstate: InterviewGraphState) -> InterviewGraphStat
             )
         )
 
-    gstate.transition_text = decision.transition_message
-    if decision.transition_message:
+    # The Moderator is a router. Only the four specialists own panel messages, so a
+    # handoff/advance never renders a Moderator bubble alongside the specialist's
+    # reply. A bubble is rendered only when the Moderator is itself the next speaker
+    # (security refusal, provisional opt-out, timeboxing or stall notice).
+    gstate.transition_text = None
+    moderator_speaks = (
+        decision.next_speaker == "moderator"
+        or decision.meta_intent in ("prompt_injection", "redirect")
+    )
+    if decision.transition_message and moderator_speaks:
         if "Prompt injection" in decision.reason or decision.meta_intent == "skip_to_scorecard":
             # Security guardrails & provisional White Belt opt-out stay deterministic verbatim.
             rendered_trans = decision.transition_message

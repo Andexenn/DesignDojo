@@ -382,7 +382,7 @@ Created by `_ensure_schema_migrations_table`; also exists on SQLite so `status` 
 | `interview_checkpoints` | `compact_checkpoints` keeps the first turn plus the most recent N; older intermediate rows are deleted. `VACUUM` on SQLite after a pruning pass. | `CHECKPOINT_KEEP_LAST_N` (`checkpoint_keep_last_n`, default `5`) |
 | `interview_idempotency` | No automatic pruning; rows are removed on rewind (`turn_count > keep_turn`), on session delete, and via regeneration updates. | — |
 | `interview_active_sessions` | Retained until the session is deleted (`DELETE /interview/{sid}` purges checkpoints, the active row and idempotency together). | — |
-| `traces` | `prune_old_traces` keeps the most recent N by `created_at`. Rewind also calls `clear_traces_after_turn`. | `TRACES_KEEP_LAST_N` (`traces_keep_last_n`, default `200`) |
+| `traces` | `prune_old_traces` keeps the most recent N by `created_at`; it runs at startup and every 50 finished traces. Rewind also calls `clear_traces_after_turn`. | `TRACES_KEEP_LAST_N` (`traces_keep_last_n`, default `200`) |
 | `usage_quotas` | Old hour buckets are never back-filled; queries always target the current `period_start`, so stale rows are dead weight only. `UsageStore.reset()` clears everything. | — |
 | `rate_limit_pacers` | One small row per `(subject_key, bucket)`; `tat_ms` is overwritten on every paced request and never grows. | — |
 | `users`, `oauth_accounts`, `refresh_tokens` | Append/update only; refresh-token families are revoked rather than deleted, so reuse can be detected after expiry. | `auth_refresh_token_days` (30) |

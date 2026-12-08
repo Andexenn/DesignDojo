@@ -391,16 +391,22 @@ export default function DesignDojoApp() {
         }
         if (mode === "cloud") {
           const signedIn = Boolean(loadAuthSession());
-          const ids = loadKnownSessionIds();
-          if (!signedIn && ids.length === 0) {
+          const hasGuestToken = Boolean(loadGuestToken());
+          if (!signedIn && !hasGuestToken) {
             setConversations([]);
             return;
           }
-          // Signed-in users get the server-side owner list (works across devices);
-          // guests can only ask about session ids this browser already knows.
-          const res = signedIn
-            ? await fetch(apiUrl("/interview/sessions?limit=50"), { headers: authHeaders })
-            : await fetch(apiUrl("/interview/sessions/lookup"), {
+          // Both account holders and guests read the owner-scoped server list, so a
+          // guest sees every session behind their token immediately (not only ids
+          // this browser happens to remember). Lookup stays as a fallback when an
+          // older/expired token is rejected but the browser still knows the ids.
+          let res = await fetch(apiUrl("/interview/sessions?limit=50"), {
+            headers: authHeaders,
+          });
+          if (!res.ok && !signedIn && (res.status === 401 || res.status === 403)) {
+            const ids = loadKnownSessionIds();
+            if (ids.length > 0) {
+              res = await fetch(apiUrl("/interview/sessions/lookup"), {
                 method: "POST",
                 headers: {
                   "Content-Type": "application/json",
@@ -408,13 +414,13 @@ export default function DesignDojoApp() {
                 },
                 body: JSON.stringify({ session_ids: ids }),
               });
+            }
+          }
           if (res.ok) {
             const data = await res.json();
             const list: SessionSummaryItem[] = data.sessions || [];
             setConversations(list);
-            if (signedIn) {
-              list.forEach((item) => rememberSessionId(item.session_id));
-            }
+            list.forEach((item) => rememberSessionId(item.session_id));
           } else if (res.status === 403 || res.status === 401) {
             setConversations([]);
           }
@@ -485,8 +491,10 @@ export default function DesignDojoApp() {
       setIsAuthOpen(false);
       setAuthNotice(claimed > 0 ? "Progress saved to your account." : "Signed in.");
       void fetchConversations();
+      // Claimed traces belong to the account now; refresh so they appear at once.
+      void fetchTraces(false);
     },
-    [fetchConversations]
+    [fetchConversations, fetchTraces]
   );
 
   const handleSignOut = useCallback(async () => {

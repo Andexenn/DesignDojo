@@ -67,9 +67,10 @@ Runtime dependencies (from `frontend/package.json`): `next`, `react`, `react-dom
   `applyInterviewSession` rebuilds the transcript from `state.messages`. Candidate turns render
   `original_content` (pre-translation text) when present; `turnNumber` is re-derived by
   counting candidate turns. `403`/`404` forget the session id and drop it from the list.
-- **Conversation list** — `fetchConversations` calls `GET /interview/sessions?limit=50` for
-  signed-in users (owner-scoped, server-side), `POST /interview/sessions/lookup` with the
-  browser's known ids for guests, and the unscoped list in local mode. Rename/pin go through
+- **Conversation list** — `fetchConversations` calls `GET /interview/sessions?limit=50`,
+  owner-scoped for accounts **and guests** (a guest token returns every session behind that
+  guest id, so history appears without an account). `POST /interview/sessions/lookup` with
+  browser-known ids is only a fallback when the token is rejected. Rename/pin go through
   `PATCH /interview/{sid}` (`{ title, pinned }`); delete uses `DELETE /interview/{sid}`.
   `lib/session-storage.ts` keeps the last 50 known session ids in `localStorage`.
 - **Sign-out** — `revokeAuthSession` posts `/auth/logout`, local state is cleared, the view
