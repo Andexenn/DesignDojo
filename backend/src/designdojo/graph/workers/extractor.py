@@ -426,7 +426,12 @@ class RequirementsExtractorWorker:
                             break
 
         if resolved_items:
-            return "answer_from_bank", _combine_bank_resolutions(resolved_items)
+            combined = _combine_bank_resolutions(resolved_items)
+            if saw_out_of_bank:
+                # The candidate asked something partly outside the bank. Answer the
+                # banked fields and explicitly defer the rest instead of dropping it.
+                combined["deferred"] = True
+            return "answer_from_bank", combined
         if saw_out_of_bank:
             return "deny_out_of_bank", None
         return None, None
@@ -497,7 +502,10 @@ class RequirementsExtractorWorker:
                             break
 
         if resolved_items:
-            return "answer_from_bank", _combine_bank_resolutions(resolved_items)
+            combined = _combine_bank_resolutions(resolved_items)
+            if any(ind in lower for ind in OUT_OF_BANK_INDICATORS):
+                combined["deferred"] = True
+            return "answer_from_bank", combined
 
         if any(ind in lower for ind in OUT_OF_BANK_INDICATORS):
             return "deny_out_of_bank", None

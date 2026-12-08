@@ -185,9 +185,15 @@ def _format_bank_disclosure_reply(bank_data: dict[str, Any]) -> str:
     ans_text = str(bank_data.get("answer") or "").strip()
     if not ans_text:
         return ""
+    deferred = (
+        "Anything outside the brief is deep-dive material; we'll settle it after scope."
+        if bank_data.get("deferred")
+        else ""
+    )
     if ans_text.endswith("?"):
-        return ans_text
-    return f"{ans_text} What else do you want to know before you design?"
+        return f"{ans_text} {deferred}".strip()
+    closing = "What else do you want to know before you design?"
+    return " ".join(part for part in (ans_text, deferred, closing) if part)
 
 
 class RequirementsAnalystNode:
@@ -860,6 +866,13 @@ class RequirementsAnalystNode:
                 f"- Provenance: {prov}\n"
                 f"- Verbatim Answer (quote exact figures): {bank_data['answer']}"
             )
+            if bank_data.get("deferred"):
+                sections.append(
+                    "### DEFERRED FIELDS\n"
+                    "- Part of the candidate's question is outside the brief. Answer the "
+                    "banked field(s) above and explicitly say the rest is deep-dive material "
+                    "to settle after scope. Never invent an answer."
+                )
 
         if active_skill_directive:
             sections.append(f"### ACTIVE SKILL DIRECTIVE\n{active_skill_directive.strip()}")
