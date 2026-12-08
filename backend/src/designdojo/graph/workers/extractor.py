@@ -14,6 +14,11 @@ from designdojo.constants.extraction import (
     OUT_OF_BANK_INDICATORS,
     SCALE_PATTERNS,
 )
+from designdojo.graph.scale_facts import (
+    find_write_mismatch,
+    record_scale_rejection,
+    supersede_scale_estimates,
+)
 from designdojo.graph.workers.offline_analyzer import (
     BANK_TOPIC_CUES as _BANK_TOPIC_CUES,
 )
@@ -80,6 +85,34 @@ def _is_valid_verbatim_quote(quote: str, source: str) -> bool:
     """Strict HIR-002 / C9 guard: every quote must appear verbatim inside user_message."""
     clean = quote.strip()
     return len(clean) >= 3 and clean.lower() in source.lower()
+
+
+def _bank_scale_quote(
+    state: InterviewState,
+    quote: str,
+    user_message: str,
+) -> None:
+    """Banks one verbatim scale quote with B2 semantics.
+
+    A written rate that contradicts the stated volume by >=10x is rejected (never
+    banked) and recorded as a dispute; everything else supersedes the previous value
+    of the same field instead of piling up contradictions.
+    """
+    clean = quote.strip()
+    if not clean:
+        return
+    mismatch = find_write_mismatch(user_message or clean, state.requirements.scaleEstimates)
+    if mismatch and mismatch.claimed_text.lower() in clean.lower():
+        record_scale_rejection(state, mismatch, quote=user_message or clean)
+        return
+    state.requirements.scaleEstimates = supersede_scale_estimates(
+        state.requirements.scaleEstimates,
+        clean,
+        turn=state.turnCount,
+        stage=state.stage,
+        amendments=state.requirementAmendments,
+        context=user_message,
+    )
 
 
 def _combine_bank_resolutions(resolved_items: list[dict[str, Any]]) -> dict[str, Any]:
@@ -159,7 +192,7 @@ class RequirementsExtractorWorker:
             for m in re.findall(pat, user_message, re.IGNORECASE):
                 clean = m.strip()
                 if len(clean) > 2 and clean.lower() in user_message.lower():
-                    _append_unique_normalized(state.requirements.scaleEstimates, clean)
+                    _bank_scale_quote(state, clean, user_message)
 
         for pattern, desc in self.FUNC_PATTERNS:
             if pattern.search(user_message):
@@ -211,7 +244,7 @@ class RequirementsExtractorWorker:
                 continue
             quote = str(item.get("quote", "")).strip()
             if _is_valid_verbatim_quote(quote, user_message) and _QUANTITY_WORD_RE.search(quote):
-                _append_unique_normalized(state.requirements.scaleEstimates, quote)
+                _bank_scale_quote(state, quote, user_message)
 
         for key, target_list in (
             ("functional", state.requirements.functional),
@@ -289,7 +322,7 @@ class RequirementsExtractorWorker:
         for sq in analysis.scale_estimates:
             quote = sq.quote.strip()
             if _is_valid_verbatim_quote(quote, user_message) and _QUANTITY_WORD_RE.search(quote):
-                _append_unique_normalized(state.requirements.scaleEstimates, quote)
+                _bank_scale_quote(state, quote, user_message)
 
         for items, target_list in (
             (analysis.functional, state.requirements.functional),

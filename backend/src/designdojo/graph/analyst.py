@@ -7,6 +7,7 @@ from typing import Any
 from designdojo.config import settings
 from designdojo.constants.extraction import OUT_OF_BANK_INDICATORS
 from designdojo.graph.output_guard import output_guard
+from designdojo.graph.scale_facts import find_write_mismatch, record_scale_rejection
 from designdojo.graph.workers.extractor import extractor_worker, is_self_answered_question
 from designdojo.llm.client import get_llm_client
 from designdojo.models.analysis import TurnAnalysis
@@ -283,6 +284,25 @@ class RequirementsAnalystNode:
         messages.append({"role": "user", "content": turn_user_message})
 
         lower = user_message.lower().strip()
+
+        # B2: an order-of-magnitude math error is corrected in code before any
+        # persona rendering. The claim was already rejected by the extractor, so
+        # this reply is the candidate's only signal that the number is wrong.
+        scale_mismatch = find_write_mismatch(
+            user_message, updated_state.requirements.scaleEstimates
+        )
+        if scale_mismatch:
+            record_scale_rejection(
+                updated_state, scale_mismatch, quote=user_message
+            )
+            return self._wrap_guardrail(
+                scale_mismatch.correction(),
+                updated_state,
+                system_prompt,
+                trace_span,
+                return_meta,
+                active_skill="magnitude_probe",
+            )
 
         # DEV-REQ-001: Brief Greeting & Hand Initiative Back as Product Owner
         if lower in ("hi", "hello", "hey", "hi!", "hello!"):

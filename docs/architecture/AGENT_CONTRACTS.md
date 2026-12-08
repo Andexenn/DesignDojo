@@ -40,6 +40,7 @@ The Moderator is the supervisor of the interview state machine. It executes ever
   - `InterviewState.speakingTurns["moderator"]`
   - `InterviewState.lastSpeaker`
   - `InterviewState.stuckCounter` (increments on stalled turns, resets on progress)
+  - `InterviewState.requirementAmendments` (one entry per superseded scale field, with `old`/`new`)
   - `InterviewState.messages` (appends transition/redirect text)
 
 #### 3. Must and Must-Not
@@ -113,6 +114,8 @@ The Socratic gatekeeper of scope, throughput, and operational constraints. Ensur
 
 #### 4. Done and Handoff Criteria
 - **Done:** State contains $\ge 2$ functional requirements, $\ge 1$ non-functional requirement, and $\ge 2$ scale estimates.
+- **Scale revisions:** A revised figure replaces the previous value of the same field (volume, write rate, ratio, latency, retention); the audit entry goes to `requirementAmendments`. Contradictory quotes are never appended side by side.
+- **Math sanity:** A write rate more than 10x away from the stated volume (for example 100M vehicles/month claimed as 40,000 writes/sec, when it is about 39/sec) is rejected with the real derivation, not banked, and recorded in `route.scale_disputes`.
 - **Handoff:** Explicitly concludes requirements phase: *"The ground is established. Candidate, let us step back and survey the high-level architecture."*
 
 #### 5. Stuck and Contradictory Behavior
