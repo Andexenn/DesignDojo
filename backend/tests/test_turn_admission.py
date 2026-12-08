@@ -135,7 +135,7 @@ def test_slot_is_released_after_a_failed_turn(
 @pytest.mark.asyncio
 async def test_stream_surfaces_the_busy_rejection_as_a_retryable_error() -> None:
     class BusyService:
-        async def asubmit_turn(self, payload, *, credentials=None):
+        async def asubmit_turn(self, payload, *, credentials=None, progress=None):
             raise HTTPException(
                 status_code=409,
                 detail="A turn is already running for this interview session.",

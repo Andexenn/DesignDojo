@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import threading
 import uuid
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from typing import TYPE_CHECKING, Any, cast
 
@@ -305,6 +305,7 @@ class InterviewService:
         payload: TurnRequest,
         *,
         credentials: RequestCredentials | None = None,
+        progress: Callable[..., None] | None = None,
     ) -> TurnResponse:
         """Processes an interview turn under a per-session lock with optional idempotency."""
         with (
@@ -345,6 +346,7 @@ class InterviewService:
                 session_id=payload.session_id,
                 action=payload.action,
                 attachments=payload.attachments,
+                progress=progress,
             )
 
             try:
@@ -713,12 +715,15 @@ class InterviewService:
         payload: TurnRequest,
         *,
         credentials: RequestCredentials | None = None,
+        progress: Callable[..., None] | None = None,
     ) -> TurnResponse:
         """Processes an interview turn off the event loop under an async per-session lock."""
         async with self._acquire_async_lock(
             payload.session_id, reject_if_busy=True
         ):
-            return await asyncio.to_thread(self.submit_turn, payload, credentials=credentials)
+            return await asyncio.to_thread(
+                self.submit_turn, payload, credentials=credentials, progress=progress
+            )
 
     async def aget_interview_session(self, session_id: str) -> InterviewSessionResponse:
         """Non-blocking async wrapper for checkpoint retrieval."""

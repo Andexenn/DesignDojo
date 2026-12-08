@@ -166,6 +166,15 @@ event: agent_status
 data: {"step":"analyzing","detail":"Reading your answer and the whiteboard..."}
 
 event: agent_status
+data: {"step":"routing","detail":"Deciding who speaks next…"}
+
+event: agent_status
+data: {"step":"routing","detail":"Routing to the Data Architect…","speaker":"architect"}
+
+event: agent_status
+data: {"step":"rendering","detail":"Data Architect is drafting a reply…","speaker":"architect"}
+
+event: agent_status
 data: {"step":"speaking","speaker":"architect"}
 
 event: token

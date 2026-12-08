@@ -71,6 +71,18 @@ async def stream_turn_events(
     """Yields SSE frames while the turn pipeline runs in a producer task."""
     queue: asyncio.Queue[str | None] = asyncio.Queue()
 
+    loop = asyncio.get_running_loop()
+
+    def progress(step: str, detail: str, speaker: str | None = None) -> None:
+        """Thread-safe bridge from the turn worker into this SSE queue."""
+        payload: dict[str, Any] = {"step": step, "detail": detail}
+        if speaker:
+            payload["speaker"] = speaker
+        loop.call_soon_threadsafe(
+            queue.put_nowait,
+            format_sse(SseEvent.AGENT_STATUS, payload),
+        )
+
     async def produce() -> None:
         try:
             await queue.put(
@@ -81,7 +93,9 @@ async def stream_turn_events(
             )
 
             response: TurnResponse = await service.asubmit_turn(
-                payload, credentials=credentials
+                payload,
+                credentials=credentials,
+                progress=progress,
             )
 
             await queue.put(

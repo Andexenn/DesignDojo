@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from typing import Any
 
 from designdojo.config import settings
@@ -31,6 +32,7 @@ def process_turn(
     session_id: str | None = None,
     action: TurnAction = "chat",
     attachments: list[ImageAttachment] | None = None,
+    progress: Callable[..., None] | None = None,
 ) -> tuple[AgentId, str, InterviewState]:
     """Processes an interview turn using the compiled LangGraph Supervisor workflow.
 
@@ -134,6 +136,7 @@ def process_turn(
                     "input_translated": input_translated,
                     "raw_user_message": user_message,
                     "action": action,
+                    "progress": progress,
                 },
             )
             result = interview_workflow.invoke(graph_input)
