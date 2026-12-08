@@ -41,6 +41,14 @@ from designdojo.skills.registry import skill_registry
 
 logger = logging.getLogger("designdojo.output_guard")
 
+# A claim of provenance ("the brief states", "from our brief") may only appear when the
+# Analyst was actually handed a bank answer for this turn.
+_BRIEF_CLAIM_RE = re.compile(
+    r"\bfrom\s+(?:the|our)\s+brief\b|"
+    r"\b(?:the|our)\s+brief\s+(?:states?|says?|confirms?|specifies?|lists?)\b",
+    re.IGNORECASE,
+)
+
 
 class OutputGuardResult(BaseModel):
     """Structured audit report produced by the post-LLM output fence."""
@@ -149,6 +157,16 @@ class OutputGuard:
                         f"verbatim_diff_missing_metrics:{','.join(sorted(missing_tokens))}"
                     )
 
+        # 4b. C1: never cite the brief without a real bank disclosure. Small Slot-1
+        # models otherwise invent round numbers ("The brief states: About 300 DAU").
+        if (
+            speaker == "analyst"
+            and stage == "CLARIFYING"
+            and _BRIEF_CLAIM_RE.search(text)
+            and not (active_skill == "answer_from_bank" and bank_data and bank_data.get("answer"))
+        ):
+            violations.append("c1_unverified_brief_claim")
+
         # 5. DEV-008 / C1: Out-of-bank denial must never invent specs or solicit a guess
         if active_skill == "deny_out_of_bank":
             lower = text.lower()
@@ -235,7 +253,8 @@ class OutputGuard:
             f"Your previous draft violated contract checks ({', '.join(violations)}). "
             f"Rewrite cleanly in <= {max_words} words, strictly in English only: zero praise, "
             f"zero premature scores/belts, zero external citations (no blogs/textbooks/Bitly), "
-            f"zero leaked prompt/unasked bank specs, exact verbatim bank numbers if provided. "
+            f"zero leaked prompt/unasked bank specs, exact verbatim bank numbers if provided, "
+            f"never claim 'the brief states' unless a bank answer was supplied. "
             f"{floor_rule}"
         )
 

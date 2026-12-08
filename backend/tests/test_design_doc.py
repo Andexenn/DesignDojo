@@ -108,3 +108,21 @@ def test_design_doc_stays_empty_when_the_engine_has_nothing() -> None:
     assert doc.apis == []
     assert doc.data_model == []
     assert doc.tradeoffs == []
+
+
+def test_cache_nodes_are_not_data_model_entities() -> None:
+    """A CDN/Redis node is infrastructure, not a data-model entity (issue from UI)."""
+    from designdojo.models.state import GraphEdge, GraphNode, WhiteboardGraph
+
+    state = InterviewState(problem="url-shortener", turnCount=4)
+    state.whiteboardGraph = WhiteboardGraph(
+        nodes=[
+            GraphNode(id="cdn", label="CDN", category="cache"),
+            GraphNode(id="db", label="Links", category="database"),
+        ],
+        edges=[GraphEdge(source="cdn", target="db")],
+    )
+
+    doc = DesignDocWorker().process(state, "").designDoc
+
+    assert [entity.name for entity in doc.data_model] == ["Links"]

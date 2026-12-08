@@ -2280,7 +2280,7 @@ export default function DesignDojoApp() {
                                 {m.llmError.message}
                               </span>
                             </div>
-                          ) : guard && guardIntervened ? (
+                          ) : diagnosticsEnabled && guard && guardIntervened ? (
                             <div className="mt-2 ml-3.5 inline-flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded-lg bg-torii/10 border border-torii/30 text-[10px] font-mono text-amber-200">
                               <ShieldAlert className="w-3 h-3 text-torii shrink-0" />
                               <span>

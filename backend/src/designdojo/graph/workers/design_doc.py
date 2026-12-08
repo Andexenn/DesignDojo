@@ -22,7 +22,7 @@ _HTTP_RE = re.compile(
     r"\b(GET|POST|PUT|PATCH|DELETE)\s+(/[A-Za-z0-9_\-/{}.<>:]+)",
     re.IGNORECASE,
 )
-_STORAGE_CATEGORIES = {"database", "cache", "storage"}
+_STORAGE_CATEGORIES = {"database", "storage"}
 
 
 def _normalize(text: str) -> str:

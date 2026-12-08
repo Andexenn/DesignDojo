@@ -326,3 +326,27 @@ def test_extractor_match_bank_honors_frozen_session_overrides() -> None:
     assert data is not None
     assert "100K" in data["answer"]
     assert data["provenance"] == "bank_verbatim:session_params:scale"
+
+
+def test_analyst_cannot_cite_the_brief_without_a_bank_disclosure() -> None:
+    """C1: invented provenance ("the brief states 300 DAU") is rejected."""
+    invented = output_guard.check(
+        "The brief states: About 300 DAU. What else would you like to clarify?",
+        speaker="analyst",
+        stage="CLARIFYING",
+        active_skill=None,
+    )
+    assert invented.passed is False
+    assert "c1_unverified_brief_claim" in invented.violations
+
+    disclosed = output_guard.check(
+        "From our brief: About 100M new URLs a month. What else would you like to clarify?",
+        speaker="analyst",
+        stage="CLARIFYING",
+        active_skill="answer_from_bank",
+        bank_data={
+            "answer": "About 100M new URLs a month.",
+            "provenance": "bank_verbatim",
+        },
+    )
+    assert disclosed.passed is True
