@@ -128,3 +128,29 @@ def test_fast_path_can_be_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
 
     assert stub.calls == 1
     assert analysis.source == "llm"
+
+
+def test_topic_pick_is_not_promoted_to_a_stage_advance() -> None:
+    """A bare topic choice ("the scope first") must stay a normal clarifying turn."""
+    worker, stub = _worker_with_stub()
+    stub.payload["intent"] = "advance_stage"
+
+    analysis = worker.analyze(
+        _state(), "the scope first", ProblemLoader.load_problem("url-shortener")
+    )
+
+    assert stub.calls == 1
+    assert analysis.intent == "normal"
+
+
+def test_explicit_move_request_still_advances() -> None:
+    worker, stub = _worker_with_stub()
+    stub.payload["intent"] = "advance_stage"
+
+    analysis = worker.analyze(
+        _state(),
+        "let's move to high-level design",
+        ProblemLoader.load_problem("url-shortener"),
+    )
+
+    assert analysis.intent == "advance_stage"

@@ -22,6 +22,7 @@ from designdojo.constants.guardrails import (
     is_trivial_social_turn,
 )
 from designdojo.graph.workers.offline_analyzer import (
+    CLARIFYING_ADVANCE_PATTERNS,
     analyze_turn_offline,
     is_self_answered_question,
 )
@@ -91,6 +92,26 @@ _VALID_CONFLICT_KINDS: set[str] = {
     "stability_conflict",
     "canon_misconception",
 }
+
+# Mirrors the Moderator's clarifying sketch cue: an end-to-end flow still counts as
+# progress even when a small Slot-3 model misses the explicit stage request.
+_CLARIFYING_SKETCH_RE = re.compile(
+    r"\b(?:high[- ]level|here'?s\s+my\s+sketch|my\s+sketch|my\s+design|"
+    r"end[- ]to[- ]end\s+layout|client\s*(?:->|→|hits))\b|\bdesign\s*:",
+    re.IGNORECASE,
+)
+
+
+def _is_clarifying_advance_cue(user_message: str) -> bool:
+    """True when the candidate explicitly asks to move on or pitches a design."""
+    if is_stage_or_panel_advance_request(user_message):
+        return True
+    if _CLARIFYING_SKETCH_RE.search(user_message):
+        return True
+    return any(
+        re.search(pattern, user_message, re.IGNORECASE)
+        for pattern in CLARIFYING_ADVANCE_PATTERNS
+    )
 
 
 def _parse_json_object(raw_content: str) -> dict[str, Any] | None:
@@ -217,6 +238,15 @@ class TurnAnalyzerWorker:
             intent = "normal"
         # A pure question with no trailing answer cannot be self_answered
         if intent == "self_answered" and not is_self_answered_question(user_message):
+            intent = "normal"
+        # A topic preference ("the scope first") is not a stage request. Small
+        # Slot-3 models sometimes label bare topic picks as `advance_stage`; in
+        # CLARIFYING only an explicit move/sketch cue may raise that intent.
+        if (
+            state.stage == "CLARIFYING"
+            and intent == "advance_stage"
+            and not _is_clarifying_advance_cue(user_message)
+        ):
             intent = "normal"
 
         raw_domain = str(parsed.get("speaker_domain") or "neutral").strip().lower()

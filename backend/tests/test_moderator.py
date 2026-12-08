@@ -223,3 +223,55 @@ def test_timeboxing_pacing_nudge(moderator: ModeratorNode, fixtures: dict[str, A
     assert dec_deep.skill == "timeboxing"
     assert dec_deep.transition_message is not None
     assert len(dec_deep.transition_message.split()) <= 40
+
+
+def test_dev_001_scope_topic_hold_acknowledges_scope_and_names_the_gap(
+    moderator: ModeratorNode,
+) -> None:
+    """A topic pick ("the scope first") holds the gate but answers the actual move."""
+    from designdojo.models.analysis import TurnAnalysis
+
+    state = InterviewState(problem="url-shortener", stage="CLARIFYING", turnCount=4)
+
+    decision = moderator.decide(
+        state,
+        "the scope first",
+        turn_analysis=TurnAnalysis(
+            intent="advance_stage", speaker_domain="neutral", source="llm"
+        ),
+    )
+
+    assert decision.advance_stage is False
+    assert decision.next_speaker == "analyst"
+    assert "Scope first" in (decision.transition_message or "")
+    assert "functional scope" in (decision.transition_message or "")
+    assert "functional scope" in decision.reason
+
+
+def test_dev_001_generic_hold_names_only_the_missing_criterion(
+    moderator: ModeratorNode,
+) -> None:
+    """With scope already banked the hold must ask for scale, not repeat scope."""
+    from designdojo.models.analysis import TurnAnalysis
+    from designdojo.models.state import RequirementsState
+
+    state = InterviewState(
+        problem="url-shortener",
+        stage="CLARIFYING",
+        turnCount=4,
+        requirements=RequirementsState(functional=["Shorten a long URL"]),
+    )
+
+    decision = moderator.decide(
+        state,
+        "Honestly the requirements are fine as-is — can we move to design?",
+        turn_analysis=TurnAnalysis(
+            intent="advance_stage", speaker_domain="neutral", source="llm"
+        ),
+    )
+
+    assert decision.advance_stage is False
+    assert decision.next_speaker == "analyst"
+    message = decision.transition_message or ""
+    assert "scale and throughput targets" in message
+    assert "functional scope" not in message

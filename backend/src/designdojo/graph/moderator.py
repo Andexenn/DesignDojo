@@ -58,6 +58,9 @@ _HIGH_LEVEL_MECHANICS_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Candidate names scope itself as the topic they want to settle next.
+_CLARIFYING_SCOPE_TOPIC_RE = re.compile(r"\bscope\b", re.IGNORECASE)
+
 
 class ModeratorDecision(BaseModel):
     """Structured decision output from the Moderator Supervisor node."""
@@ -696,15 +699,31 @@ class ModeratorNode:
 
             # Stage gate hold under user pressure (DEV-001)
             if wants_advance and not scoping_criteria_met:
+                missing_parts: list[str] = []
+                if not has_functional:
+                    missing_parts.append("functional scope")
+                if not has_scale:
+                    missing_parts.append("scale and throughput targets")
+                elif not has_non_func:
+                    missing_parts.append("latency and durability targets")
+                missing = " plus ".join(missing_parts) or "scope and constraints"
+                if not has_functional and _CLARIFYING_SCOPE_TOPIC_RE.search(user_message):
+                    # The candidate picked scope as the next topic, not an architecture
+                    # jump: acknowledge the choice and name the real missing criterion.
+                    transition = (
+                        f"Scope first it is. Let's pin the {missing} with the Requirements "
+                        "Analyst before we move on to architecture."
+                    )
+                else:
+                    transition = (
+                        f"Before we move to architecture or design, we still need {missing}. "
+                        "Let's settle them with the Requirements Analyst first."
+                    )
                 return ModeratorDecision(
                     next_speaker="analyst",
                     advance_stage=False,
-                    reason="Stage gate hold: cannot advance to design until scale is quantified",
-                    transition_message=(
-                        "Before we move to architecture or design, we must quantify scale and "
-                        "throughput targets. Let's finish establishing write volume and read/write "
-                        "ratios with the Requirements Analyst first."
-                    ),
+                    reason=f"Stage gate hold: {missing} not banked yet",
+                    transition_message=transition,
                 )
 
             # Check timeboxing pacing threshold when stage lingers near turn budget
