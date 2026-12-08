@@ -43,6 +43,8 @@ def refetch_tool_call(record: ToolExecutionRecord, state: InterviewState) -> Any
         return estimate_qps(
             volume=int(args.get("volume", 100_000_000)),
             period=str(args.get("period", "month")),
+            peak_factor=float(args.get("peak_factor") or 0) or None,
+            record_bytes=int(args.get("record_bytes") or 0) or None,
         )
 
     if record.tool == "get_canon_pitfalls":

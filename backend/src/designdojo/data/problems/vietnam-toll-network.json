@@ -45,7 +45,7 @@
           "peak_factor": 3.0
         },
         "clarification_overrides": {
-          "scale": "Regional bridge group: ~500K vehicle passages/day across 5 toll bridges (~5.8/sec average, 200B per transaction history record).",
+          "scale": "Regional bridge group: ~500K vehicle passages/day across 5 toll bridges (~5.8/sec average, 200 bytes per transaction history record).",
           "identification": "Non-stop RFID (eTag) only in v1; local bridge allowlist cache handles brief third-party slowdowns."
         }
       },
@@ -77,7 +77,7 @@
           "peak_factor": 4.0
         },
         "clarification_overrides": {
-          "scale": "Regional expressway & bridge network: ~2.5M vehicle passages/day across 12 toll bridges (~28.9/sec avg, 4x peak, 200B/transaction record).",
+          "scale": "Regional expressway & bridge network: ~2.5M vehicle passages/day across 12 toll bridges (~28.9/sec avg, 4x peak, 200 bytes/transaction record).",
           "identification": "Mandatory non-stop RFID (eTag) primary flow nationwide, with OCR/ANPR camera exception capture for unreadable tags."
         }
       },
@@ -115,7 +115,7 @@
           "peak_factor": 5.0
         },
         "clarification_overrides": {
-          "scale": "National bridge operator scale: 10M vehicle passages/day across 30 major toll bridges (~115.7/sec avg, 5x peak, 200B per transaction record -> ~2GB/day).",
+          "scale": "National bridge operator scale: 10M vehicle passages/day across 30 major toll bridges (~115.7/sec avg, 5x peak, 200 bytes per transaction record -> ~2GB/day).",
           "third_party_sla": "External toll-fee API averages 150ms p50, spikes to 2,000ms p99 under peak traffic, and returns ambiguous timeouts — frozen single-source SLA."
         }
       },
@@ -153,7 +153,7 @@
           "peak_factor": 4.0
         },
         "clarification_overrides": {
-          "scale": "Regional operator: 2M vehicle passages/day across 20 toll bridges (~23.1/sec average, 4x peak, 200B per transaction).",
+          "scale": "Regional operator: 2M vehicle passages/day across 20 toll bridges (~23.1/sec average, 4x peak, 200 bytes per transaction).",
           "third_party_sla": "External toll-fee API averages 150ms p50, spikes to 2,000ms p99, and returns ambiguous timeouts."
         }
       },
@@ -201,14 +201,14 @@
           "peak_factor": 10.0
         },
         "clarification_overrides": {
-          "scale": "Peak national bridge & crossing network: 10M vehicles/day across 50 bridges (~115.7/sec avg) surging 10x during Tet (~1,157/sec peak), 200B/transaction (~2GB/day, ~730GB/yr).",
+          "scale": "Peak national bridge & crossing network: 10M vehicles/day across 50 bridges (~115.7/sec avg) surging 10x during Tet (~1,157/sec peak), 200 bytes/transaction (~2GB/day, ~730GB/yr).",
           "third_party_sla": "External third-party fee calculation API SLA is capped at 2,000ms p99 with frequent ambiguous timeouts at peak; you cannot alter vendor internals."
         }
       }
     ]
   },
   "seed_requirements": {
-    "scale": "Scoped per session tuple via scale_input (national bridge ceiling: 10M vehicles/day, ~115.7/sec avg, 200B/transaction record)",
+    "scale": "Scoped per session tuple via scale_input (national bridge ceiling: 10M vehicles/day, ~115.7/sec avg, 200 bytes/transaction record)",
     "identification": "Mandatory non-stop RFID (eTag) is the primary identification mechanism across Vietnam bridges, with OCR/ANPR plate cameras as exception fallback",
     "gate_policy": "Non-stop toll gates (<100ms local gate pass decision) — gates must never physically block traffic waiting on external APIs",
     "third_party_sla": "External third-party toll-fee calculation API spikes up to 2,000ms p99 with ambiguous timeouts",
@@ -278,7 +278,7 @@
     },
     {
       "question": "What volume of vehicles and toll bridges are we sizing for?",
-      "answer": "National bridge scale reaches ~10M vehicle passages/day across ~50 bridges (~115.7/sec average, 10x Tet peak) with ~200B per transaction history record (~2GB/day, ~730GB/year).",
+      "answer": "National bridge scale reaches ~10M vehicle passages/day across ~50 bridges (~115.7/sec average, 10x Tet peak) with ~200 bytes per transaction history record (~2GB/day, ~730GB/year).",
       "unlocks": [
         "scale"
       ]
