@@ -243,6 +243,11 @@ class RequirementsExtractorWorker:
         if not stripped or _is_guardrail_message(stripped):
             return state
 
+        # Same freeze as `apply_turn_analysis`: requirements only accrue during the
+        # requirements stage, never from architecture chatter (B4).
+        if state.stage != "CLARIFYING":
+            return state
+
         client = self._get_llm()
         is_pure_inquiry = stripped.endswith("?") and not _QUANTITY_WORD_RE.search(stripped)
         if (
@@ -272,6 +277,13 @@ class RequirementsExtractorWorker:
             "outsourcing",
             "early_exit",
         ):
+            return state
+
+        # Requirements are frozen once CLARIFYING exits (contract 2.1.4 / 2.2.4).
+        # Design chatter in HIGH_LEVEL/DEEP_DIVE must never backfill functional or
+        # non-functional evidence (B4); scale revisions in DEEP_DIVE are handled by
+        # the Moderator's explicit re-baselining path instead.
+        if state.stage != "CLARIFYING":
             return state
 
         for sq in analysis.scale_estimates:

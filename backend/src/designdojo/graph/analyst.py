@@ -389,7 +389,10 @@ class RequirementsAnalystNode:
         # and renders live persona voice fenced by OutputGuard when live LLM is active.
         is_live_bank_disclosure = False
         if active_skill == "answer_from_bank" and bank_data and bank_data.get("answer"):
-            _record_bank_disclosure_into_state(updated_state, bank_data)
+            # Answering a fact mid-design is fine, but requirements are frozen once
+            # CLARIFYING exits: never re-open scope through a bank disclosure (B4).
+            if updated_state.stage == "CLARIFYING":
+                _record_bank_disclosure_into_state(updated_state, bank_data)
             if self.llm.provider == "mock" or updated_state.budgetDegraded:
                 reply = _format_bank_disclosure_reply(bank_data)
                 if reply:
