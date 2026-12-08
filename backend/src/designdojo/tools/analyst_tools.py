@@ -13,8 +13,19 @@ from designdojo.loaders.problem_loader import ProblemLoader
 from designdojo.loaders.session_sampler import derive_scale_facts
 
 
-def estimate_qps(volume: float, period: str = "month") -> dict[str, Any]:
-    """Calculates average QPS, peak QPS, and annual storage estimates from raw volume."""
+def estimate_qps(
+    volume: float,
+    period: str = "month",
+    *,
+    peak_factor: float | None = None,
+    record_bytes: int | None = None,
+) -> dict[str, Any]:
+    """Calculates average QPS, peak QPS, and annual storage estimates from raw volume.
+
+    ``peak_factor``/``record_bytes`` come from the session's parameter tuple so the
+    Analyst, Design Doc and Skeptic all quote the same numbers (a 10x Tet tuple must
+    not fall back to the 2.5x default).
+    """
     period_lower = period.lower()
     if "month" in period_lower:
         seconds = SECONDS_PER_MONTH
@@ -27,14 +38,21 @@ def estimate_qps(volume: float, period: str = "month") -> dict[str, Any]:
     else:
         seconds = SECONDS_PER_MONTH
 
+    factor = float(peak_factor) if peak_factor and peak_factor > 0 else DEFAULT_PEAK_FACTOR
+    record_size = (
+        int(record_bytes) if record_bytes and record_bytes > 0 else DEFAULT_RECORD_BYTES
+    )
     avg_qps = volume / seconds
-    peak_qps = avg_qps * DEFAULT_PEAK_FACTOR
+    peak_qps = avg_qps * factor
     multiplier = 12 if "month" in period_lower else 365 if "day" in period_lower else 1
-    storage_gb_year = (volume * multiplier * DEFAULT_RECORD_BYTES) / (1024**3)
+    # GB (1e9) to match derive_scale_metrics instead of GiB.
+    storage_gb_year = (volume * multiplier * record_size) / 1e9
 
     return {
         "volume": volume,
         "period": period,
+        "peak_factor": factor,
+        "record_bytes": record_size,
         "avg_qps": round(avg_qps, 2),
         "peak_qps": round(peak_qps, 2),
         "estimated_annual_storage_gb": round(storage_gb_year, 2),

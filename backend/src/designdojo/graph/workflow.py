@@ -427,12 +427,26 @@ def analyst_speaker_node(gstate: InterviewGraphState) -> InterviewGraphState:
     qps_args = _derive_session_qps_args(st, msg)
     if qps_args is not None:
         qps_volume, qps_period = qps_args
-        qps_est = estimate_qps(qps_volume, qps_period)
+        scale_input = (st.session_params or {}).get("scale_input")
+        scale_input = scale_input if isinstance(scale_input, dict) else {}
+        peak_factor = scale_input.get("peak_factor")
+        record_bytes = scale_input.get("record_bytes")
+        qps_est = estimate_qps(
+            qps_volume,
+            qps_period,
+            peak_factor=float(peak_factor) if peak_factor else None,
+            record_bytes=int(record_bytes) if record_bytes else None,
+        )
         st.toolCalls.append(
             ToolExecutionRecord(
                 tool="estimate_qps",
                 caller="analyst",
-                args={"volume": qps_volume, "period": qps_period},
+                args={
+                    "volume": qps_volume,
+                    "period": qps_period,
+                    "peak_factor": qps_est["peak_factor"],
+                    "record_bytes": qps_est["record_bytes"],
+                },
                 result=qps_est,
                 turn=st.turnCount,
                 refetchable=True,
