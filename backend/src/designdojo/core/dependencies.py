@@ -122,6 +122,23 @@ def require_session_identity(
     return identity
 
 
+def require_account_identity(
+    identity: SessionOwner | None = Depends(get_session_identity),
+    cfg_settings: Settings = Depends(get_settings),
+) -> SessionOwner | None:
+    """Requires a signed-in account for history surfaces (session list, traces).
+
+    Guests may own the session they are currently running, but their history and
+    traces are account-only so a lost/rotated guest token cannot expose old runs.
+    Local single-tenant mode (no ownership) keeps the historical open behaviour.
+    """
+    if cfg_settings.session_ownership_enforced and (
+        identity is None or identity.kind != "user"
+    ):
+        raise HTTPException(status_code=403, detail=DENIED_DETAIL)
+    return identity
+
+
 def authorize_session_or_403(
     chk: InterviewCheckpointer,
     session_id: str,

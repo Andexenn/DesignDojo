@@ -17,7 +17,7 @@ from designdojo.core.dependencies import (
     get_checkpointer,
     get_settings,
     get_trace_service,
-    require_session_identity,
+    require_account_identity,
 )
 from designdojo.core.session_access import SessionOwner
 from designdojo.graph.checkpointer import InterviewCheckpointer
@@ -48,7 +48,7 @@ async def list_traces(
     service: TraceService = Depends(get_trace_service),
     cfg_settings: Settings = Depends(get_settings),
     chk: InterviewCheckpointer = Depends(get_checkpointer),
-    identity: SessionOwner | None = Depends(require_session_identity),
+    identity: SessionOwner | None = Depends(require_account_identity),
 ) -> TraceListResponse:
     """Lists execution traces the caller may see, off the event loop."""
     owned = _owned_session_ids(identity, cfg_settings, chk)
@@ -83,7 +83,7 @@ async def get_trace_stats(
     service: TraceService = Depends(get_trace_service),
     cfg_settings: Settings = Depends(get_settings),
     chk: InterviewCheckpointer = Depends(get_checkpointer),
-    identity: SessionOwner | None = Depends(require_session_identity),
+    identity: SessionOwner | None = Depends(require_account_identity),
 ) -> dict[str, Any]:
     """Returns aggregated latency, token usage and error statistics for owned sessions."""
     owned = _owned_session_ids(identity, cfg_settings, chk)
@@ -96,7 +96,7 @@ async def get_trace(
     service: TraceService = Depends(get_trace_service),
     cfg_settings: Settings = Depends(get_settings),
     chk: InterviewCheckpointer = Depends(get_checkpointer),
-    identity: SessionOwner | None = Depends(require_session_identity),
+    identity: SessionOwner | None = Depends(require_account_identity),
 ) -> dict[str, Any]:
     """Retrieves full trace details, after checking the session that produced it."""
     trace = await asyncio.to_thread(service.get_trace, trace_id)
@@ -117,7 +117,7 @@ async def clear_traces(
     service: TraceService = Depends(get_trace_service),
     cfg_settings: Settings = Depends(get_settings),
     chk: InterviewCheckpointer = Depends(get_checkpointer),
-    identity: SessionOwner | None = Depends(require_session_identity),
+    identity: SessionOwner | None = Depends(require_account_identity),
 ) -> TraceClearResponse:
     """Clears traces for the caller's sessions; local mode keeps the global purge."""
     owned = _owned_session_ids(identity, cfg_settings, chk)

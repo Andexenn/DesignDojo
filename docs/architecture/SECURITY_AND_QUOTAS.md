@@ -57,7 +57,10 @@ rotating token is never replayed.
 
 Guest tokens can own sessions but can never authenticate an account: `identity_from_token()`
 maps `type: "guest"` to a guest identity only, and `POST /auth/claim-guest` rejects an access
-token presented in the `guest_token` field.
+token presented in the `guest_token` field. History surfaces are account-only: `/interview/sessions`,
+`/interview/sessions/lookup` and every `/api/traces` route return `403` for a guest token, so a
+lost or rotated guest token cannot expose old sessions or traces. Guests keep access to the
+session they are currently running (`/interview/{sid}`, turns, attachments, scorecard).
 
 ### Guest adoption
 

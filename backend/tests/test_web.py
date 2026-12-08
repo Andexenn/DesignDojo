@@ -320,21 +320,18 @@ def test_list_and_lookup_interview_sessions_respects_cloud_privacy(tmp_path: Pat
         assert local_ids == {"sess-a", "sess-b"}
 
         # Cloud mode must NOT expose the global session list: no identity is a 403,
-        # and an identity only sees sessions it owns (these legacy rows have no owner).
+        # and guests cannot browse history at all (account-only surfaces).
         app.dependency_overrides[get_settings] = lambda: cloud_cfg
         assert client.get("/interview/sessions").status_code == 403
 
-        cloud_list = client.get("/interview/sessions", headers=guest_headers)
-        assert cloud_list.status_code == 200
-        assert cloud_list.json()["sessions"] == []
+        assert client.get("/interview/sessions", headers=guest_headers).status_code == 403
 
         cloud_lookup = client.post(
             "/interview/sessions/lookup",
             headers=guest_headers,
             json={"session_ids": ["sess-b", "nonexistent"]},
         )
-        assert cloud_lookup.status_code == 200
-        assert cloud_lookup.json()["sessions"] == []
+        assert cloud_lookup.status_code == 403
     finally:
         app.dependency_overrides.pop(get_interview_service, None)
         app.dependency_overrides.pop(get_settings, None)

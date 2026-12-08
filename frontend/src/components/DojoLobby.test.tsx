@@ -168,3 +168,35 @@ describe("DojoLobby", () => {
     expect(scroll.className).toMatch(/\boverflow-y-auto\b/);
   });
 });
+
+describe("DojoLobby history affordances", () => {
+  const base = {
+    problems,
+    selectedProblem: "url-shortener",
+    selectedBelt: "",
+    onSelectProblem: noop,
+    onSelectBelt: noop,
+    onEnterDojo: noop,
+    isStarting: false,
+    conversationCount: 7,
+    traceCount: 7,
+    onOpenConversations: noop,
+    onOpenConfig: noop,
+    onOpenTraces: noop,
+  };
+
+  it("shows history counters to accounts", () => {
+    render(<DojoLobby {...base} canViewHistory />);
+
+    expect(screen.getByRole("button", { name: /conversations/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /traces/i })).toBeInTheDocument();
+  });
+
+  it("hides conversations and traces for guests", () => {
+    render(<DojoLobby {...base} canViewHistory={false} />);
+
+    expect(screen.queryByRole("button", { name: /conversations/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /traces/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /enter dojo/i })).toBeInTheDocument();
+  });
+});

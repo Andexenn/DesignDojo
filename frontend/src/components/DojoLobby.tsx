@@ -26,6 +26,8 @@ interface DojoLobbyProps {
   isConversationsOpen?: boolean;
   conversationCount: number;
   traceCount: number;
+  /** Cloud history is account-only; guests never see the counters or drawers. */
+  canViewHistory?: boolean;
   onOpenConversations: () => void;
   onOpenConfig: () => void;
   onOpenTraces: () => void;
@@ -77,6 +79,7 @@ export function DojoLobby({
   isConversationsOpen = false,
   conversationCount,
   traceCount,
+  canViewHistory = true,
   onOpenConversations,
   onOpenConfig,
   onOpenTraces,
@@ -117,35 +120,43 @@ export function DojoLobby({
         <DesignDojoLogo />
 
         <div className="flex items-center gap-1.5 sm:gap-2">
-          <button
-            type="button"
-            onClick={onOpenConversations}
-            className={`h-9 px-2.5 sm:px-3 rounded-lg border text-xs flex items-center gap-1.5 transition-colors duration-150 ${
-              isConversationsOpen
-                ? "bg-white/[0.08] border-white/[0.16] text-white"
-                : "bg-white/[0.03] hover:bg-white/[0.07] border-white/[0.07] text-slate-400 hover:text-slate-200"
-            }`}
-            title="Toggle conversations sidebar"
-          >
-            <MessageSquare className="w-3.5 h-3.5 text-torii" />
-            <span className="hidden sm:inline">Conversations</span>
-            {conversationCount > 0 && (
-              <span className="hidden sm:inline font-mono text-[10px] text-slate-500">{conversationCount}</span>
-            )}
-          </button>
+          {canViewHistory && (
+            <>
+              <button
+                type="button"
+                onClick={onOpenConversations}
+                className={`h-9 px-2.5 sm:px-3 rounded-lg border text-xs flex items-center gap-1.5 transition-colors duration-150 ${
+                  isConversationsOpen
+                    ? "bg-white/[0.08] border-white/[0.16] text-white"
+                    : "bg-white/[0.03] hover:bg-white/[0.07] border-white/[0.07] text-slate-400 hover:text-slate-200"
+                }`}
+                title="Toggle conversations sidebar"
+              >
+                <MessageSquare className="w-3.5 h-3.5 text-torii" />
+                <span className="hidden sm:inline">Conversations</span>
+                {conversationCount > 0 && (
+                  <span className="hidden sm:inline font-mono text-[10px] text-slate-500">
+                    {conversationCount}
+                  </span>
+                )}
+              </button>
 
-          <button
-            type="button"
-            onClick={onOpenTraces}
-            className="h-9 px-2.5 sm:px-3 rounded-lg bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.07] text-xs text-slate-400 hover:text-slate-200 flex items-center gap-1.5 transition-colors duration-150"
-            title="Inspect execution traces"
-          >
-            <Activity className="w-3.5 h-3.5 text-katana" />
-            <span className="hidden sm:inline">Traces</span>
-            {traceCount > 0 && (
-              <span className="hidden sm:inline font-mono text-[10px] text-slate-500">{traceCount}</span>
-            )}
-          </button>
+              <button
+                type="button"
+                onClick={onOpenTraces}
+                className="h-9 px-2.5 sm:px-3 rounded-lg bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.07] text-xs text-slate-400 hover:text-slate-200 flex items-center gap-1.5 transition-colors duration-150"
+                title="Inspect execution traces"
+              >
+                <Activity className="w-3.5 h-3.5 text-katana" />
+                <span className="hidden sm:inline">Traces</span>
+                {traceCount > 0 && (
+                  <span className="hidden sm:inline font-mono text-[10px] text-slate-500">
+                    {traceCount}
+                  </span>
+                )}
+              </button>
+            </>
+          )}
 
           <button
             type="button"

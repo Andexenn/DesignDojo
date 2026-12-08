@@ -69,8 +69,8 @@ Router prefix: `/interview`.
 | `POST` | `/interview/start` | open / identity | `200` | `StartInterviewRequest {problem?, target_belt?, demo_stage?}` → `StartInterviewResponse`. In cloud, an anonymous start returns a `guest_token` the client must send back as a bearer token. `400` unknown kata or demo stage |
 | `POST` | `/interview/turn` | owner | `200` | `TurnRequest` → `TurnResponse` (non-streaming) |
 | `POST` | `/interview/{session_id}/turns/stream` | owner | `200` SSE | `TurnRequest` → `text/event-stream` (see §5) |
-| `GET` | `/interview/sessions` | identity | `200` | `?limit` (default 50) → `SessionListResponse` |
-| `POST` | `/interview/sessions/lookup` | identity | `200` | `SessionLookupRequest {session_ids}` (max 50) → `SessionListResponse`. Foreign ids are filtered out |
+| `GET` | `/interview/sessions` | account | `200` | `?limit` (default 50) → `SessionListResponse`. Guests get `403`; history is account-only |
+| `POST` | `/interview/sessions/lookup` | account | `200` | `SessionLookupRequest {session_ids}` (max 50) → `SessionListResponse`. Foreign ids are filtered out; guests get `403` |
 | `GET` | `/interview/usage` | open / identity | `200` | `UsageResponse` |
 | `GET` | `/interview/{session_id}` | identity + optional `share_token` query | `200` | `InterviewSessionResponse {session_id, state, checkpoints}` |
 | `PATCH` | `/interview/{session_id}` | owner | `200` | `UpdateSessionRequest {title?, pinned?}` → `SessionMetadataResponse` |
@@ -246,7 +246,8 @@ Router prefix: `/api/config`. None of these routes require a session.
 
 ## 7. Traces (`api/v1/traces.py`)
 
-Router prefix: `/api/traces`. Requires a session identity when ownership is enforced, and in
+Router prefix: `/api/traces`. Requires a **signed-in account** when ownership is enforced
+(guests get `403`), and in
 cloud mode every response is bounded to the caller's own sessions. Share tokens never grant
 trace access, because traces expose prompts and internal reasoning.
 

@@ -22,7 +22,7 @@ from designdojo.core.dependencies import (
     get_request_credentials,
     get_session_identity,
     get_settings,
-    require_session_identity,
+    require_account_identity,
 )
 from designdojo.core.object_storage import (
     ImageTooLargeError,
@@ -389,9 +389,13 @@ async def list_interview_sessions(
     limit: int = 50,
     service: InterviewService = Depends(get_interview_service),
     cfg_settings: Settings = Depends(get_settings),
-    identity: SessionOwner | None = Depends(require_session_identity),
+    identity: SessionOwner | None = Depends(require_account_identity),
 ) -> SessionListResponse:
-    """Lists the caller's sessions in cloud mode; all sessions in single-tenant local mode."""
+    """Lists the caller's sessions for signed-in accounts; local single-tenant mode is unscoped.
+
+    Guests may run an interview, but their history is account-only so a lost guest token
+    cannot expose old runs; guests receive 403 here and use the current session directly.
+    """
     owner = identity if cfg_settings.session_ownership_enforced else None
     return await service.alist_sessions(limit=limit, owner=owner)
 
@@ -401,7 +405,7 @@ async def lookup_interview_sessions(
     payload: SessionLookupRequest,
     service: InterviewService = Depends(get_interview_service),
     cfg_settings: Settings = Depends(get_settings),
-    identity: SessionOwner | None = Depends(require_session_identity),
+    identity: SessionOwner | None = Depends(require_account_identity),
 ) -> SessionListResponse:
     """Fetches summaries only for the caller's session ids; foreign ids are filtered out."""
     owner = identity if cfg_settings.session_ownership_enforced else None
