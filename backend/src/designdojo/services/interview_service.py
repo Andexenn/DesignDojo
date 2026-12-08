@@ -17,6 +17,7 @@ from designdojo.core.credentials import RequestCredentials, scoped_request_crede
 from designdojo.core.session_access import SessionOwner
 from designdojo.graph.builder import process_turn
 from designdojo.graph.checkpointer import InterviewCheckpointer, SessionConcurrencyError
+from designdojo.graph.suggestions import suggest_replies
 from designdojo.loaders.demo_sessions import load_demo_state
 from designdojo.loaders.problem_loader import ProblemLoader
 from designdojo.loaders.session_sampler import session_sampler
@@ -282,6 +283,10 @@ class InterviewService:
             )
             response_message = opening_msg
 
+        initial_state.route = {
+            **(initial_state.route or {}),
+            "suggested_replies": suggest_replies(initial_state, response_message),
+        }
         self.checkpointer.save_state(session_id, initial_state, owner=owner)
 
         return StartInterviewResponse(

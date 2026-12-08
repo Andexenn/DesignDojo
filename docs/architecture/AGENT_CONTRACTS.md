@@ -65,6 +65,9 @@ The Moderator is the supervisor of the interview state machine. It executes ever
 - **Stuck Candidate (Stall Detection):** If candidate says "I don't know" or makes no technical progress for 2 turns (`stuckCounter >= 2`), Moderator instructs the active specialist to offer a structured hint or reasonable default.
 - **Meta-Requests:**
   - *Pause / Repeat:* Acknowledge, repeat the last specialist's question concisely.
+  - *Topic pick:* A bare topic preference (*"the scope first"*) is **not** a stage request. Keep
+    the current stage, acknowledge the chosen topic, name the criterion that is actually missing,
+    and hand the floor to the specialist who owns it.
   - *Skip to Scorecard (EDGE-002):* Refuse full scorecard; offer choice: continue or receive provisional/incomplete scorecard.
   - *Backward Movement:* If candidate revises requirements mid-deep dive (e.g., "actually 10x traffic"), Moderator re-engages the Analyst for 1 turn to bank revised scale facts before resuming.
 

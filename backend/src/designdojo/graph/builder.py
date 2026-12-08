@@ -9,6 +9,7 @@ from designdojo.constants.guardrails import (
     is_fast_prompt_injection,
 )
 from designdojo.core.sanitizer import sanitize_str
+from designdojo.graph.suggestions import suggest_replies
 from designdojo.graph.workers import translator_worker
 from designdojo.graph.workflow import InterviewGraphState, interview_workflow
 from designdojo.loaders.problem_loader import ProblemLoader
@@ -361,6 +362,7 @@ def process_turn(
         final_state.route = {
             **(final_state.route or {}),
             "turn_messages": new_assistant_msgs,
+            "suggested_replies": suggest_replies(final_state, response_text),
             "turn_metrics": {
                 "duration_ms": turn_duration_ms,
                 "llm_latency_ms": round(llm_latency_ms, 1),

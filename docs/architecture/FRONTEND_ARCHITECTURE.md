@@ -235,6 +235,13 @@ the code through the DesignDojo backend.
 
 ## 5. Attachments, scorecard and sharing
 
+### Composer quick replies
+
+`lib/suggestions.ts` reads `state.route.suggested_replies` — 2–4 candidate moves the engine
+computes deterministically from the stage and the banked requirements (`graph/suggestions.py`).
+`ChatComposer` renders them as chips above the textarea only while the input is empty, the panel
+is idle, and no provisional confirmation is pending; clicking one sends it as the next turn.
+
 ### Attachment upload
 
 `ChatComposer` produces `ImageAttachment { name, media_type, data_url, size_bytes }` from a
