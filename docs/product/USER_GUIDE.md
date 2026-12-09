@@ -12,10 +12,10 @@ Model Context Protocol server — plus configuration, accounts, and troubleshoot
 
 ```bash
 # Run without installing (no Node.js needed)
-uv tool run designdojo
+uvx --from dojo-interview-arena designdojo
 
 # Or install and run
-pip install designdojo
+pip install dojo-interview-arena
 designdojo
 ```
 

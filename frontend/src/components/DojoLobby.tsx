@@ -182,7 +182,7 @@ export function DojoLobby({
       <main className="flex-1 flex flex-col justify-center px-4 sm:px-6 lg:px-8 py-8 sm:py-10 max-w-6xl 2xl:max-w-7xl w-full mx-auto">
         {/* Editorial Hero (Matches OG Card Visual Language) */}
         <div className="mb-9 animate-dojo-fade-up">
-          <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-white leading-[1.08]">
+          <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-[-0.01em] text-white leading-[1.2]">
             The AI System Design Panel
             <br />
             that <span className="text-orange-400">Fights Back</span>.
@@ -199,7 +199,7 @@ export function DojoLobby({
             <div className="relative flex-1 min-w-0">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500" />
               <input
-                type="search"
+                type="text"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder="Search katas by title, prompt or id"
