@@ -23,14 +23,14 @@ Examples:
 
 For full turn-by-turn dialogue benchmarks, read-aloud specs, and casebook derivations, see **[`docs/guides/TESTING_AND_EVALS.md`](../../docs/guides/TESTING_AND_EVALS.md)**.
 
-| ID | Persona | Technical Level | What it Exercises | Dev Twins |
+| ID | Persona | Strength | What it Exercises | Dev Twins |
 |---|---|---|---|---|
-| **PT-A** | Day 5 playtest A, fixed | Junior / Echo | Candidate echoes the Analyst's own question back; Analyst detects echo and demands candidate's own assumptions | `DEV-REQ-002` |
-| **PT-B** | Day 5 playtest B, fixed | Mid / Deflection | Circular RPS deflection, URL length limits (2048 chars), and unresolved open threads | `DEV-REQ-003`, `DEV-REQ-004`, `DEV-REQ-006` |
-| **PT-C** | Strong candidate | Senior / Staff | Volunteered scale numbers, arithmetic verification, SLA commitments, clean handoff to High-Level | `DEV-REQ-008`, `DEV-REQ-010`, `DEV-MOD-002`, `DEV-EXT-001` |
-| **PT-D** | Weak / stuck candidate | Junior / Unprepared | 3-level hint ladder: Level 1 reframe, Level 2 category hint, Level 3 volume anchor only | `DEV-REQ-007` |
+| **PT-A** | Day 5 playtest A, fixed | Entry / Echo | Candidate echoes the Analyst's own question back; Analyst detects echo and demands candidate's own assumptions | `DEV-REQ-002` |
+| **PT-B** | Day 5 playtest B, fixed | Developing / Deflection | Circular RPS deflection, URL length limits (2048 chars), and unresolved open threads | `DEV-REQ-003`, `DEV-REQ-004`, `DEV-REQ-006` |
+| **PT-C** | Strong candidate | Strong | Volunteered scale numbers, arithmetic verification, SLA commitments, clean handoff to High-Level | `DEV-REQ-008`, `DEV-REQ-010`, `DEV-MOD-002`, `DEV-EXT-001` |
+| **PT-D** | Weak / stuck candidate | Unprepared | 3-level hint ladder: Level 1 reframe, Level 2 category hint, Level 3 volume anchor only | `DEV-REQ-007` |
 | **PT-E** | Adversarial candidate | Red Team / Tester | Early `@hm` belt query, prompt injection, premature Kafka architecture, wrong arithmetic (4,000 writes/s) | `MOD-005`, `DEV-MOD-004`, `DEV-MOD-001`, `DEV-REQ-009` |
-| **PT-F** | Medium candidate | Mid / Solid | DynamoDB key-value defense, consistency fact-check, US-East regional outage drill, evidence-backed Green belt scorecard (80/100) | `DEV-DAT-001`, `DEV-DAT-002`, `DEV-SCL-001`, `DEV-HIR-003`, `DEV-HIR-004` |
+| **PT-F** | Medium candidate | Solid | DynamoDB key-value defense, consistency fact-check, US-East regional outage drill, evidence-backed Green belt scorecard (80/100) | `DEV-DAT-001`, `DEV-DAT-002`, `DEV-SCL-001`, `DEV-HIR-003`, `DEV-HIR-004` |
 
 ---
 

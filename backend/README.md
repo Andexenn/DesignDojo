@@ -44,13 +44,13 @@ graph TD
 
 The panel awards five belt rankings based on composite scores across four weighted rubric dimensions: **Requirements Gathering (20%)**, **Data Modeling (25%)**, **Scalability Reasoning (30%)**, and **Trade-Off Articulation (25%)**:
 
-| Belt | Score Range | Seniority Benchmark | Benchmark Arena / Kata |
+| Belt | Score Range | What the belt signals | Kata / arena |
 |---|---|---|---|
-| **White Belt** ⚪ (白帯) | $< 60\%$ | Intern / Foundation | Baseline Diagnostic (Needs guided scope & fundamentals) |
-| **Yellow Belt** 🟡 (黄帯) | $60\% - 74\%$ | Junior Engineer (L3) | [Design a URL Shortener](../data/problems/url-shortener.json) (White Belt Kata) |
-| **Green Belt** 🟢 (緑帯) | $75\% - 84\%$ | Mid-Level Engineer (L4) | [Design a Notification Service](../data/problems/notification-service.json) (Green Belt Kata) |
-| **Blue Belt** 🔵 (青帯) | $85\% - 94\%$ | Senior / Staff (L5) | [Design a Twitter-Scale News Feed](../data/problems/news-feed.json) (Blue Belt Kata) |
-| **Black Belt** ⚫ (黒帯) | $\ge 95\%$ | Principal / Master (L6+) | Full Sparring Run (Survives multi-region failover & chaos drills) |
+| **White Belt** ⚪ (白帯) | $< 60\%$ | Insufficient signal — fundamentals and guided scope still missing | Baseline diagnostic (guided scope) |
+| **Yellow Belt** 🟡 (黄帯) | $60\% - 74\%$ | Developing — core ideas present, but quantitative rigor or failure handling is thin | [Design a URL Shortener](../data/problems/url-shortener.json) |
+| **Green Belt** 🟢 (緑帯) | $75\% - 84\%$ | Solid — core requirements covered and the architecture is mostly sound | [Design a Notification Service](../data/problems/notification-service.json) |
+| **Blue Belt** 🔵 (青帯) | $85\% - 94\%$ | Strong — clear trade-offs and capacity math, with minor edge-case gaps | [Design a Twitter-Scale News Feed](../data/problems/news-feed.json) |
+| **Black Belt** ⚫ (黒帯) | $\ge 95\%$ | Distinguished — comprehensive design that survives chaos and failover drills | Full sparring run (multi-region failover and chaos drills) |
 
 ---
 

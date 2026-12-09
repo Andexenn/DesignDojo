@@ -46,13 +46,13 @@ graph TD
 
 The panel awards five belt rankings based on composite scores across four weighted rubric dimensions: **Requirements Gathering (20%)**, **Data Modeling (25%)**, **Scalability Reasoning (30%)**, and **Trade-Off Articulation (25%)**. Belts attach to **parameterized sessions** bounded by each brief's structural `[floor → ceiling]` range — never to static brief names alone:
 
-| Belt | Score Range | Seniority Benchmark | Brief Structural Ranges |
+| Belt | Score Range | What the belt signals | Kata structural ranges |
 |---|---|---|---|
-| **White Belt** ⚪ (白帯) | $< 60\%$ | Intern / Foundation | Baseline Diagnostic / [URL Shortener](data/problems/url-shortener.json) floor (`white → green`) |
-| **Yellow Belt** 🟡 (黄帯) | $60\% - 74\%$ | Junior Engineer (L3) | Available across most katas (yellow floor) |
-| **Green Belt** 🟢 (緑帯) | $75\% - 84\%$ | Mid-Level Engineer (L4) | [URL Shortener](data/problems/url-shortener.json) ceiling (`white → green`) & [Notification Service](data/problems/notification-service.json) (`yellow → blue`) |
-| **Blue Belt** 🔵 (青帯) | $85\% - 94\%$ | Senior / Staff (L5) | [Notification Service](data/problems/notification-service.json) ceiling & [News Feed](data/problems/news-feed.json) (`yellow → black`) |
-| **Black Belt** ⚫ (黒帯) | $\ge 95\%$ | Principal / Master (L6+) | [News Feed](data/problems/news-feed.json) ceiling (`yellow → black` — canonical fan-out subverted) |
+| **White Belt** ⚪ (白帯) | $< 60\%$ | Insufficient signal — fundamentals and guided scope still missing | Baseline diagnostic / [URL Shortener](data/problems/url-shortener.json) floor (`white → green`) |
+| **Yellow Belt** 🟡 (黄帯) | $60\% - 74\%$ | Developing — core ideas present, but quantitative rigor or failure handling is thin | Available across most katas (yellow floor) |
+| **Green Belt** 🟢 (緑帯) | $75\% - 84\%$ | Solid — core requirements covered and the architecture is mostly sound | [URL Shortener](data/problems/url-shortener.json) ceiling (`white → green`) & [Notification Service](data/problems/notification-service.json) (`yellow → blue`) |
+| **Blue Belt** 🔵 (青帯) | $85\% - 94\%$ | Strong — clear trade-offs and capacity math, with minor edge-case gaps | [Notification Service](data/problems/notification-service.json) ceiling & [News Feed](data/problems/news-feed.json) (`yellow → black`) |
+| **Black Belt** ⚫ (黒帯) | $\ge 95\%$ | Distinguished — comprehensive design that survives chaos and failover drills | [News Feed](data/problems/news-feed.json) ceiling (`yellow → black` — canonical fan-out subverted) |
 
 ---
 

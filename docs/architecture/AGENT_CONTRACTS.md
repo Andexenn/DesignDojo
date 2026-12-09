@@ -286,11 +286,11 @@ Where weights are:
 $$\text{Maximum Possible Score} = 20 + 25 + 30 + 25 = 100$$
 
 ##### Belt Ranking Thresholds (Bounded by Session Structural Ceiling):
-- **Black Belt (Master):** $S \ge 95$ (Distinguished across all dimensions, zero unmitigated SPOFs; requires a Black-ceiling session)
-- **Blue Belt (Senior):** $85 \le S < 95$ (Strong trade-off articulation, minor edge-case gaps)
-- **Green Belt (Solid Mid-Level / Passing):** $75 \le S < 85$ (Sound architecture, all core requirements covered)
+- **Black Belt (Distinguished):** $S \ge 95$ (Comprehensive across all dimensions, zero unmitigated SPOFs; requires a Black-ceiling session)
+- **Blue Belt (Strong):** $85 \le S < 95$ (Clear trade-off articulation with minor edge-case gaps)
+- **Green Belt (Solid / Passing):** $75 \le S < 85$ (Sound architecture, all core requirements covered)
 - **Yellow Belt (Developing):** $60 \le S < 75$ (Missing quantitative rigor or hot-key mitigations)
-- **White Belt (Novice / Insufficient Signal):** $S < 60$ or early exit with missing signal
+- **White Belt (Insufficient Signal):** $S < 60$ or early exit with missing signal
 
 ##### Example Calibration:
 - Scores: Requirements 4/5, Data Modeling 5/5, Scalability 4/5, Trade-offs 5/5:

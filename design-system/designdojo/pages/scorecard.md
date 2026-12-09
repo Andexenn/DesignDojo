@@ -14,7 +14,7 @@ The scorecard is not an informal summary; it is an evidence-backed judicial reco
   * Displays the earned belt insignia across the 5 martial ranks:
     * `白帯 (White Belt)` • `黄帯 (Yellow Belt)` • `緑帯 (Green Belt)` • `青帯 (Blue Belt)` • `黒帯 (Black Belt)`
   * Total composite score out of 100 (`code-computed` from the 4 weighted rubric dimensions).
-  * Formal verdict text (e.g., *"Recommended for L5 Senior Systems Architect"* or *"Retain White Belt — Deepen hot-partition mitigations"*).
+  * Formal verdict text tied to the earned belt (e.g., *"Blue Belt — strong trade-offs; tighten hot-partition mitigations"* or *"Retain White Belt — deepen hot-partition mitigations"*).
 
 * **The Four Rubric Dimensions (Anchored 0–5):**
   1. **Requirements Gathering (20%)** — Socratic precision, scale estimation, functional boundaries.
