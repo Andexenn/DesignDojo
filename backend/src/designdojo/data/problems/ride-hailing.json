@@ -1,0 +1,411 @@
+{
+  "id": "ride-hailing",
+  "title": "Design a Ride-Hailing Platform",
+  "belt_range": {
+    "floor": "yellow",
+    "ceiling": "black"
+  },
+  "prompt": "Design a ride-hailing platform like Uber or Grab. Riders request trips, nearby drivers receive offers, and both sides track the trip in real time while the system handles surges and driver outages.",
+  "structural_metadata": {
+    "template_id": "geo_dispatch",
+    "canonical_architecture": "Rider App -> API Gateway -> Trip Service -> Geo Index + Matching Service + Kafka + Trip Store",
+    "stakeholders": 3,
+    "completeness_categories": [
+      "geo_index_freshness",
+      "match_correctness_under_concurrency",
+      "trip_state_machine",
+      "surge_zone_model",
+      "region_failover"
+    ],
+    "breaking_parameters": [
+      "City-wide events create a 20x request surge that saturates matching and location ingestion at once",
+      "Location pings and trip writes in different stores allow one driver to accept two trips",
+      "A regional failover loses in-flight offers and leaves riders without state for minutes"
+    ],
+    "parameter_tuples": [
+      {
+        "tuple_id": "ride_yellow",
+        "calibrated_belt": "yellow",
+        "num_consistency_collisions": 1,
+        "consistency_collisions": [
+          {
+            "id": "C-1",
+            "req_a": "A driver can accept only one active trip",
+            "req_b": "Matching runs in many parallel service instances",
+            "tension": "two instances can read the same available driver, so the claim needs an atomic lease or compare-and-set"
+          }
+        ],
+        "num_completeness_categories": 3,
+        "num_assumed_basis_ticks_expected": 1,
+        "architectural_thresholds_crossed": 1,
+        "num_stakeholders": 1,
+        "realtime_and_eventual_both_required": false,
+        "canonical_architecture_survives": true,
+        "breaking_reasons": [],
+        "scale_input": {
+          "requests_per_day": 5000000,
+          "read_write_ratio": 2.0,
+          "record_bytes": 800,
+          "retention_years": 2,
+          "peak_factor": 3.0
+        },
+        "clarification_overrides": {
+          "scale": "About 5M ride requests and location pings a day in one metro, and reads outnumber writes roughly 2 to 1.",
+          "retention": "Keep trip records for two years and location traces for 30 days."
+        }
+      },
+      {
+        "tuple_id": "ride_green",
+        "calibrated_belt": "green",
+        "num_consistency_collisions": 2,
+        "consistency_collisions": [
+          {
+            "id": "C-1",
+            "req_a": "A driver can accept only one active trip",
+            "req_b": "Matching runs in many parallel service instances",
+            "tension": "two instances can read the same available driver, so the claim needs an atomic lease or compare-and-set"
+          },
+          {
+            "id": "C-2",
+            "req_a": "Nearby-driver results reflect the last few seconds",
+            "req_b": "Matching survives a location-store outage",
+            "tension": "in-memory geo indexes are fast but volatile, while durable writes on every ping overload the trip store"
+          }
+        ],
+        "num_completeness_categories": 4,
+        "num_assumed_basis_ticks_expected": 1,
+        "architectural_thresholds_crossed": 2,
+        "num_stakeholders": 1,
+        "realtime_and_eventual_both_required": false,
+        "canonical_architecture_survives": true,
+        "breaking_reasons": [],
+        "scale_input": {
+          "requests_per_day": 50000000,
+          "read_write_ratio": 2.0,
+          "record_bytes": 800,
+          "retention_years": 2,
+          "peak_factor": 4.0
+        },
+        "clarification_overrides": {
+          "scale": "About 50M ride requests and location pings a day across several metros, and reads outnumber writes roughly 2 to 1.",
+          "retention": "Keep trip records for two years and location traces for 30 days."
+        }
+      },
+      {
+        "tuple_id": "ride_blue",
+        "calibrated_belt": "blue",
+        "num_consistency_collisions": 3,
+        "consistency_collisions": [
+          {
+            "id": "C-1",
+            "req_a": "A driver can accept only one active trip",
+            "req_b": "Matching runs in many parallel service instances",
+            "tension": "two instances can read the same available driver, so the claim needs an atomic lease or compare-and-set"
+          },
+          {
+            "id": "C-2",
+            "req_a": "Nearby-driver results reflect the last few seconds",
+            "req_b": "Matching survives a location-store outage",
+            "tension": "in-memory geo indexes are fast but volatile, while durable writes on every ping overload the trip store"
+          },
+          {
+            "id": "C-3",
+            "req_a": "Surge pricing responds to city-wide demand spikes",
+            "req_b": "Trip pricing stays stable for the rider who already requested",
+            "tension": "recomputing zones per request is expensive and can change the quote mid-flow, so quotes need a snapshot"
+          }
+        ],
+        "num_completeness_categories": 4,
+        "num_assumed_basis_ticks_expected": 2,
+        "architectural_thresholds_crossed": 2,
+        "num_stakeholders": 1,
+        "realtime_and_eventual_both_required": false,
+        "canonical_architecture_survives": false,
+        "breaking_reasons": [
+          "City-wide events create a 20x request surge that saturates matching and location ingestion at once",
+          "Location pings and trip writes in different stores allow one driver to accept two trips",
+          "A regional failover loses in-flight offers and leaves riders without state for minutes"
+        ],
+        "scale_input": {
+          "requests_per_day": 300000000,
+          "read_write_ratio": 2.0,
+          "record_bytes": 800,
+          "retention_years": 3,
+          "peak_factor": 5.0
+        },
+        "clarification_overrides": {
+          "scale": "About 300M ride requests and location pings a day across many metros, and reads outnumber writes roughly 2 to 1.",
+          "retention": "Keep trip records for three years and roll location traces after 30 days."
+        }
+      },
+      {
+        "tuple_id": "ride_black",
+        "calibrated_belt": "black",
+        "num_consistency_collisions": 3,
+        "consistency_collisions": [
+          {
+            "id": "C-1",
+            "req_a": "A driver can accept only one active trip",
+            "req_b": "Matching runs in many parallel service instances",
+            "tension": "two instances can read the same available driver, so the claim needs an atomic lease or compare-and-set"
+          },
+          {
+            "id": "C-2",
+            "req_a": "Nearby-driver results reflect the last few seconds",
+            "req_b": "Matching survives a location-store outage",
+            "tension": "in-memory geo indexes are fast but volatile, while durable writes on every ping overload the trip store"
+          },
+          {
+            "id": "C-3",
+            "req_a": "Surge pricing responds to city-wide demand spikes",
+            "req_b": "Trip pricing stays stable for the rider who already requested",
+            "tension": "recomputing zones per request is expensive and can change the quote mid-flow, so quotes need a snapshot"
+          }
+        ],
+        "num_completeness_categories": 5,
+        "num_assumed_basis_ticks_expected": 2,
+        "architectural_thresholds_crossed": 3,
+        "num_stakeholders": 2,
+        "realtime_and_eventual_both_required": true,
+        "canonical_architecture_survives": false,
+        "breaking_reasons": [
+          "City-wide events create a 20x request surge that saturates matching and location ingestion at once",
+          "Location pings and trip writes in different stores allow one driver to accept two trips",
+          "A regional failover loses in-flight offers and leaves riders without state for minutes"
+        ],
+        "scale_input": {
+          "requests_per_day": 1500000000,
+          "read_write_ratio": 2.0,
+          "record_bytes": 800,
+          "retention_years": 3,
+          "peak_factor": 6.0
+        },
+        "clarification_overrides": {
+          "scale": "About 1.5B ride requests and location pings a day under global surge events, and reads outnumber writes roughly 2 to 1.",
+          "retention": "Keep three years of trip records and aggregate location traces after 30 days."
+        }
+      }
+    ]
+  },
+  "seed_requirements": {
+    "scale": "Scoped per session tuple via scale_input; the Analyst answers exact volume and read ratio from the frozen bank.",
+    "latency": "nearby-driver queries and match offers should complete within one second p95",
+    "durability": "an accepted trip must survive a service restart",
+    "consistency": "one driver must never be assigned to two active trips at once",
+    "functional": [
+      "ingest driver location updates",
+      "match a rider to a nearby available driver",
+      "track trip state from request to completion",
+      "apply surge pricing by area and time"
+    ]
+  },
+  "expected_components": [
+    "Load Balancer",
+    "API Gateway",
+    "Postgres",
+    "Redis",
+    "Kafka",
+    "Matching Service",
+    "WebSocket Gateway",
+    "S3"
+  ],
+  "expected_decisions": [
+    "Geohash versus H3 versus quadtree for the nearby-driver index",
+    "Driver offer lease versus direct assignment for match correctness",
+    "Location updates in memory versus a durable store",
+    "H3 hexagons versus geohash versus a quadtree for the nearby index",
+    "Batch matching every few seconds versus continuous per-request matching",
+    "Driver offer lease plus fencing token versus a simple status flag",
+    "Quote and surge snapshot at booking versus live repricing",
+    "Transactional outbox for trip events versus direct dual writes"
+  ],
+  "common_pitfalls": [
+    "Scanning every driver location on each match request",
+    "Assigning a driver without a lease or atomic claim",
+    "Mixing location freshness with trip durability in one store",
+    "Recomputing surge zones on every request instead of pre-aggregating",
+    "No plan for in-flight offers during a regional failover",
+    "Ghost drivers stay in the pool without a short location TTL",
+    "Assigning a driver without a lease, fencing token or compare-and-set",
+    "Writing every location ping to the durable trip store",
+    "Letting surge or fare change after the rider accepts a quote",
+    "No city epoch or failover plan for double assignment during a regional outage"
+  ],
+  "question_bank": {
+    "data_architect": [
+      "What is the partition key for driver location updates, and how fresh is each rider's view?",
+      "How do you match a rider to nearby drivers without scanning the whole city?",
+      "Do you keep trip state in a transactional store or an event log, and why?",
+      "How do you model surge pricing without double-counting overlapping zones?",
+      "What does the driver app write first when a trip starts?",
+      "What H3 resolution and ring count do you search, and how do you bound the candidate set?",
+      "How do leases and fencing tokens prevent double assignment?",
+      "How does the outbox keep trip state and downstream events consistent?"
+    ],
+    "scalability_skeptic": [
+      "At 10x traffic, what fails first: location ingestion, the matching service, or the trip store?",
+      "A city-wide event causes a 20x surge in requests, so how do you shed load without dropping paid trips?",
+      "What happens to an accepted trip when the rider and driver lose connectivity simultaneously?",
+      "How do you keep geospatial indexes consistent when a region fails over?",
+      "If matching writes and trip writes live in different systems, how do you avoid double assignment?",
+      "What happens to an offer when the dispatch server freezes mid-batch?",
+      "How does a city fail over to a backup region without double-booking drivers?"
+    ],
+    "hiring_manager": [
+      "Which trade-off between match latency and assignment correctness matters most here, and why?",
+      "Which is worse here: a slow match or a double-booked driver, and why?"
+    ]
+  },
+  "post_session_signals": [
+    "Did the candidate ask about city size, update frequency and trip volume before picking a geo index?",
+    "Did the candidate separate the location index from durable trip state?",
+    "Did the candidate name an atomic driver claim or lease to prevent double assignment?",
+    "Did the candidate address surge load shedding before the Skeptic raised it?",
+    "Did the candidate choose a geo index resolution and a bounded ring search?",
+    "Did the candidate name a lease or fencing token for driver assignment?",
+    "Did the candidate separate ephemeral location state from durable trip state?",
+    "Did the candidate snapshot the quote before surge changes?"
+  ],
+  "clarification_bank": [
+    {
+      "question": "What is the expected volume and read-to-write ratio?",
+      "answer": "The session brief pins the exact volume and read-to-write ratio in the frozen bank.",
+      "unlocks": [
+        "scale",
+        "read_write_ratio"
+      ]
+    },
+    {
+      "question": "How long is data retained?",
+      "answer": "Retention is fixed per session brief and is stated in the frozen bank.",
+      "unlocks": [
+        "retention"
+      ]
+    },
+    {
+      "question": "What consistency guarantee is required?",
+      "answer": "Driver assignment needs a strong atomic claim so one driver has at most one active trip. Location freshness can tolerate seconds of staleness.",
+      "unlocks": [
+        "consistency"
+      ]
+    },
+    {
+      "question": "What is in scope for the first version?",
+      "answer": "First version covers matching, trip state, location tracking and surge zones. Scheduled rides and pooling can wait.",
+      "unlocks": [
+        "functional:core_trips_v1"
+      ]
+    },
+    {
+      "question": "How often do drivers report location, and what happens to stale drivers?",
+      "answer": "Every 4 seconds over a persistent connection. Location keys expire after about 15 seconds so ghost drivers leave the pool.",
+      "unlocks": [
+        "functional:location_freshness"
+      ]
+    },
+    {
+      "question": "Is the fare fixed when the rider requests?",
+      "answer": "Yes. The quote is signed and valid for five minutes, so later surge changes do not alter the booked fare.",
+      "unlocks": [
+        "functional:quote_snapshot"
+      ]
+    }
+  ],
+  "rubric": {
+    "requirements_gathering": 20,
+    "data_modeling": 25,
+    "scalability_reasoning": 30,
+    "trade_off_articulation": 25
+  },
+  "rubric_anchors": {
+    "requirements_gathering": {
+      "1": "scale_questions_before_first_component == false AND count(requirements.scaleEstimates) == 0",
+      "3": "count(requirements.scaleEstimates) >= 2 AND location_frequency_named == true AND trip_consistency_named == true",
+      "5": "count(requirements.scaleEstimates) >= 3 AND quote_snapshot_named == true AND city_failover_scope_named == true"
+    },
+    "data_modeling": {
+      "1": "count(componentsMentioned) <= 1 AND geo_key_named == false",
+      "3": "geo_key_includes('h3_cell') == true AND trip_store_named == true AND location_ttl_named == true",
+      "5": "geo_key_includes('h3_cell') == true AND fencing_token_named == true AND outbox_named == true"
+    },
+    "scalability_reasoning": {
+      "1": "has_cache_or_queue == false AND location_write_rate_named == false",
+      "3": "location_ingest_named == true AND batch_matching_named == true AND ghost_driver_ttl_named == true",
+      "5": "city_epoch_or_backup_region_named == true AND surge_preaggregation_named == true AND double_assignment_prevented == true"
+    },
+    "trade_off_articulation": {
+      "1": "count(trade_off_articulation_evidence) == 0",
+      "3": "explicit_tradeoff_tokens_count >= 1 AND location_vs_trip_consistency_named == true",
+      "5": "explicit_tradeoff_tokens_count >= 3 AND lease_vs_latency_named == true AND quote_snapshot_cost_named == true"
+    }
+  },
+  "c9_signals": {
+    "requirements_gathering": {
+      "min_scale_estimates": 2,
+      "must_precede_storage": true,
+      "require_location_frequency": true
+    },
+    "data_modeling": {
+      "min_components": 3,
+      "required_key_terms": [
+        "h3_cell",
+        "trip",
+        "fencing"
+      ]
+    },
+    "scalability_reasoning": {
+      "require_location_ttl": true,
+      "require_batch_or_failover": true
+    },
+    "trade_off_articulation": {
+      "min_tradeoff_quotes": 2,
+      "decision_tokens": [
+        "lease",
+        "h3",
+        "surge"
+      ]
+    }
+  },
+  "coach_report_anchors": {
+    "requirements_gathering": {
+      "1": "Accepts the ride-hailing brief without location frequency, trip consistency or quote rules.",
+      "3": "Asks about driver ping rate and trip durability, then derives location and request rates.",
+      "5": "Pins location freshness, quote validity and city failover scope before choosing a geo index."
+    },
+    "data_modeling": {
+      "1": "Names a database without a geo key, trip state machine or location TTL.",
+      "3": "Uses H3 cells for discovery, a durable trip store, and a short TTL for stale drivers.",
+      "5": "Adds a lease and fencing token to the trip state machine and an outbox for trip events."
+    },
+    "scalability_reasoning": {
+      "1": "Omits ingest rate, batch matching and regional failure.",
+      "3": "Separates location ingest from matching, uses batch matching, and expires ghost drivers.",
+      "5": "Handles a city failover with epochs, preaggregates surge, and quantifies why double assignment cannot happen."
+    },
+    "trade_off_articulation": {
+      "1": "Asserts Redis geo and Postgres without naming consistency or latency costs.",
+      "3": "Names the eventual location versus strong trip-state split when asked.",
+      "5": "Prices lease contention, quote snapshots and failover epochs unprompted."
+    }
+  },
+  "reference_sources": [
+    {
+      "name": "Uber System Design: Ride-Hailing Interview Guide (H3, leases, fencing)",
+      "url": "https://crackingwalnuts.com/post/uber-system-design",
+      "usage": "curation_time_only",
+      "provenance_type": "entry_authored_with_reference"
+    },
+    {
+      "name": "System Design Interview Handbook - Design a ride-sharing service",
+      "url": "https://systemdesigninterview.com/guides/system-design-interview-handbook/89-design-a-ridesharing-service-uber-lyft",
+      "usage": "curation_time_only",
+      "provenance_type": "external_reference"
+    },
+    {
+      "name": "Uber Engineering - H3 geospatial indexing",
+      "url": "https://www.uber.com/blog/h3/",
+      "usage": "curation_time_only",
+      "provenance_type": "external_reference"
+    }
+  ]
+}

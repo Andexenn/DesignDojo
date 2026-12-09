@@ -1,0 +1,343 @@
+{
+  "id": "web-crawler",
+  "title": "Design a Web Crawler",
+  "belt_range": {
+    "floor": "white",
+    "ceiling": "green"
+  },
+  "prompt": "Design a web crawler that fetches pages at scale, respects per-host politeness, deduplicates URLs, and can resume after worker or datacenter failures.",
+  "structural_metadata": {
+    "template_id": "web_crawl",
+    "canonical_architecture": "Seed URLs -> Frontier Queue -> Fetcher Workers -> Content Store -> Parser -> Link Extractor",
+    "stakeholders": 2,
+    "completeness_categories": [
+      "url_normalization_and_dedup",
+      "frontier_scheduling",
+      "per_host_politeness",
+      "content_versioning",
+      "crash_recovery"
+    ],
+    "breaking_parameters": [
+      "Infinite redirect loops and calendar traps create an unbounded frontier unless depth and URL normalization are enforced",
+      "Global politeness without per-host state hammers one small site while other hosts sit idle",
+      "A datacenter loss loses the in-memory frontier and restarts the crawl from the seed list"
+    ],
+    "parameter_tuples": [
+      {
+        "tuple_id": "crawl_white",
+        "calibrated_belt": "white",
+        "num_consistency_collisions": 0,
+        "consistency_collisions": [],
+        "num_completeness_categories": 2,
+        "num_assumed_basis_ticks_expected": 0,
+        "architectural_thresholds_crossed": 0,
+        "num_stakeholders": 1,
+        "realtime_and_eventual_both_required": false,
+        "canonical_architecture_survives": true,
+        "breaking_reasons": [],
+        "scale_input": {
+          "requests_per_day": 1000000,
+          "read_write_ratio": 1.0,
+          "record_bytes": 100000,
+          "retention_years": 1,
+          "peak_factor": 2.0
+        },
+        "clarification_overrides": {
+          "scale": "About 1M page fetches a day for a focused crawl, with a balanced read-to-write ratio.",
+          "retention": "Keep fetched content for one year."
+        }
+      },
+      {
+        "tuple_id": "crawl_yellow",
+        "calibrated_belt": "yellow",
+        "num_consistency_collisions": 1,
+        "consistency_collisions": [
+          {
+            "id": "C-1",
+            "req_a": "Each normalized URL is fetched at most once per crawl window",
+            "req_b": "Hundreds of workers claim links concurrently",
+            "tension": "an in-memory seen set is fast but diverges across workers, so the claim needs a shared dedup store or consistent hashing"
+          }
+        ],
+        "num_completeness_categories": 3,
+        "num_assumed_basis_ticks_expected": 1,
+        "architectural_thresholds_crossed": 1,
+        "num_stakeholders": 1,
+        "realtime_and_eventual_both_required": false,
+        "canonical_architecture_survives": true,
+        "breaking_reasons": [],
+        "scale_input": {
+          "requests_per_day": 20000000,
+          "read_write_ratio": 1.0,
+          "record_bytes": 100000,
+          "retention_years": 1,
+          "peak_factor": 3.0
+        },
+        "clarification_overrides": {
+          "scale": "About 20M page fetches a day across many hosts, with a balanced read-to-write ratio.",
+          "retention": "Keep fetched content for one year with compressed storage."
+        }
+      },
+      {
+        "tuple_id": "crawl_green",
+        "calibrated_belt": "green",
+        "num_consistency_collisions": 2,
+        "consistency_collisions": [
+          {
+            "id": "C-1",
+            "req_a": "Each normalized URL is fetched at most once per crawl window",
+            "req_b": "Hundreds of workers claim links concurrently",
+            "tension": "an in-memory seen set is fast but diverges across workers, so the claim needs a shared dedup store or consistent hashing"
+          },
+          {
+            "id": "C-2",
+            "req_a": "Per-host politeness is respected globally",
+            "req_b": "Workers are spread across regions",
+            "tension": "local politeness state lets two regions hit the same host at once, while a central limiter adds a round trip to every fetch"
+          }
+        ],
+        "num_completeness_categories": 4,
+        "num_assumed_basis_ticks_expected": 1,
+        "architectural_thresholds_crossed": 2,
+        "num_stakeholders": 1,
+        "realtime_and_eventual_both_required": false,
+        "canonical_architecture_survives": true,
+        "breaking_reasons": [],
+        "scale_input": {
+          "requests_per_day": 200000000,
+          "read_write_ratio": 1.0,
+          "record_bytes": 100000,
+          "retention_years": 2,
+          "peak_factor": 4.0
+        },
+        "clarification_overrides": {
+          "scale": "About 200M page fetches a day across a global host set, with a balanced read-to-write ratio.",
+          "retention": "Keep two years of page versions and tier older content to cold storage."
+        }
+      }
+    ]
+  },
+  "seed_requirements": {
+    "scale": "Scoped per session tuple via scale_input; the Analyst answers exact volume and read ratio from the frozen bank.",
+    "latency": "a scheduled URL should start fetching within one minute of becoming due",
+    "durability": "the crawl frontier and fetched content must survive a worker restart",
+    "consistency": "the same URL is not fetched twice concurrently by two workers",
+    "functional": [
+      "fetch and parse web pages",
+      "deduplicate URLs across the whole crawl",
+      "enforce per-host politeness and robots rules",
+      "resume the frontier after a crash"
+    ]
+  },
+  "expected_components": [
+    "API Gateway",
+    "Kafka",
+    "Redis",
+    "S3",
+    "Elasticsearch",
+    "Fetcher Worker",
+    "DNS",
+    "Rate Limiter",
+    "DLQ"
+  ],
+  "expected_decisions": [
+    "Bloom filter versus exact URL table for deduplication",
+    "In-memory frontier versus durable queue for scheduling",
+    "Content-addressed storage versus URL-keyed storage for page versions",
+    "Priority front queues plus per-host back queues versus one global queue",
+    "Bloom filter plus disk-backed seen set versus an exact in-memory set",
+    "Host-level politeness plus IP-level limits versus host-only limits",
+    "Exact content hash plus SimHash versus URL deduplication alone",
+    "Fixed recrawl interval versus an adaptive change-rate estimate"
+  ],
+  "common_pitfalls": [
+    "Normalizing URLs inconsistently and crawling the same page twice",
+    "Ignoring per-host politeness and getting the crawler blocked",
+    "Following redirects without a depth or loop bound",
+    "Storing only the latest page and losing version history",
+    "Holding the whole frontier in one worker's memory",
+    "Fetching before normalizing the URL and stripping tracking parameters",
+    "Ignoring robots.txt or crawl-delay directives",
+    "No DNS cache, so resolution becomes the hidden bottleneck",
+    "No depth, path or URL-per-host cap, so spider traps never end",
+    "Static politeness even when a host returns 429 or 500",
+    "Holding the entire frontier in one worker's memory"
+  ],
+  "question_bank": {
+    "data_architect": [
+      "What is the frontier data model, and how do you deduplicate URLs across workers?",
+      "How do you store page content so it can be re-parsed without re-fetching?",
+      "How do you represent politeness per host in the scheduler?",
+      "What key lets you resume a crawl after a worker crash?",
+      "How do you version extracted links when a page changes?",
+      "How do you normalise a URL before checking the seen set?",
+      "Why split the frontier into priority front queues and per-host back queues?",
+      "How does content hashing or SimHash catch duplicate pages at different URLs?"
+    ],
+    "scalability_skeptic": [
+      "At 10x pages per day, what fails first: the frontier queue, DNS, or the content store?",
+      "A site starts serving infinite redirects, so how do you stop the crawler from looping?",
+      "How do you handle a host that returns errors for half its pages during a crawl window?",
+      "What happens to the frontier when a datacenter loses power mid-batch?",
+      "How do you keep crawl politeness global when workers span regions?",
+      "How does the crawler escape an infinite calendar or session-id trap?",
+      "What happens to per-host politeness when a site returns 429 or 500?"
+    ],
+    "hiring_manager": [
+      "Which crawl-politeness rule would you keep even if it slows the pipeline, and why?",
+      "Which politeness rule would you keep even if it doubles crawl time, and why?"
+    ]
+  },
+  "post_session_signals": [
+    "Did the candidate ask about page volume, host distribution and recrawl frequency before choosing a queue?",
+    "Did the candidate define URL normalization before deduplication?",
+    "Did the candidate make the frontier durable and resumable?",
+    "Did the candidate address infinite redirect or calendar traps before the Skeptic raised it?",
+    "Did the candidate normalise URLs before deduplication?",
+    "Did the candidate split priority from per-host politeness?",
+    "Did the candidate use a Bloom filter or disk-backed seen set at scale?",
+    "Did the candidate adapt crawl rate on 429 or 500 responses?"
+  ],
+  "clarification_bank": [
+    {
+      "question": "What is the expected volume and read-to-write ratio?",
+      "answer": "The session brief pins the exact volume and read-to-write ratio in the frozen bank.",
+      "unlocks": [
+        "scale",
+        "read_write_ratio"
+      ]
+    },
+    {
+      "question": "How long is data retained?",
+      "answer": "Retention is fixed per session brief and is stated in the frozen bank.",
+      "unlocks": [
+        "retention"
+      ]
+    },
+    {
+      "question": "What consistency guarantee is required?",
+      "answer": "URL deduplication must prevent two concurrent fetches of the same normalized URL. Politeness state can be eventually consistent across regions.",
+      "unlocks": [
+        "consistency"
+      ]
+    },
+    {
+      "question": "What is in scope for the first version?",
+      "answer": "First version covers fetching, parsing, link extraction, dedup and per-host politeness. Ranking and search UI can wait.",
+      "unlocks": [
+        "functional:crawl_v1"
+      ]
+    },
+    {
+      "question": "Do we render JavaScript for every page, and if not, how do we scope it?",
+      "answer": "Fetch raw HTML for everything and route only pages that look client-rendered to a smaller headless-browser pool.",
+      "unlocks": [
+        "functional:javascript_rendering"
+      ]
+    },
+    {
+      "question": "How fresh must recrawled pages be?",
+      "answer": "Freshness beats completeness. Recrawl intervals adapt to observed change rate, from minutes for news to weeks for static docs.",
+      "unlocks": [
+        "functional:recrawl_freshness"
+      ]
+    }
+  ],
+  "rubric": {
+    "requirements_gathering": 20,
+    "data_modeling": 25,
+    "scalability_reasoning": 30,
+    "trade_off_articulation": 25
+  },
+  "rubric_anchors": {
+    "requirements_gathering": {
+      "1": "scale_questions_before_first_component == false AND count(requirements.scaleEstimates) == 0",
+      "3": "count(requirements.scaleEstimates) >= 2 AND robots_and_politeness_named == true AND recrawl_freshness_named == true",
+      "5": "count(requirements.scaleEstimates) >= 3 AND javascript_scope_named == true AND freshness_vs_coverage_named == true"
+    },
+    "data_modeling": {
+      "1": "count(componentsMentioned) <= 1 AND url_key_named == false",
+      "3": "url_key_includes('url_hash') == true AND frontier_named == true AND seen_set_named == true",
+      "5": "bloom_filter_named == true AND content_hash_or_simhash_named == true AND metadata_store_named == true"
+    },
+    "scalability_reasoning": {
+      "1": "has_cache_or_queue == false AND host_politeness_named == false",
+      "3": "host_heap_named == true AND dns_cache_named == true AND robots_cache_named == true",
+      "5": "spider_trap_limits_named == true AND adaptive_politeness_named == true AND frontier_partitioned_by_host == true"
+    },
+    "trade_off_articulation": {
+      "1": "count(trade_off_articulation_evidence) == 0",
+      "3": "explicit_tradeoff_tokens_count >= 1 AND freshness_vs_coverage_named == true",
+      "5": "explicit_tradeoff_tokens_count >= 3 AND bloom_false_positive_named == true AND politeness_vs_throughput_named == true"
+    }
+  },
+  "c9_signals": {
+    "requirements_gathering": {
+      "min_scale_estimates": 2,
+      "must_precede_storage": true,
+      "require_robots_scope": true
+    },
+    "data_modeling": {
+      "min_components": 3,
+      "required_key_terms": [
+        "url_hash",
+        "frontier",
+        "seen"
+      ]
+    },
+    "scalability_reasoning": {
+      "require_host_politeness": true,
+      "require_trap_limits": true
+    },
+    "trade_off_articulation": {
+      "min_tradeoff_quotes": 2,
+      "decision_tokens": [
+        "robots",
+        "bloom",
+        "recrawl"
+      ]
+    }
+  },
+  "coach_report_anchors": {
+    "requirements_gathering": {
+      "1": "Accepts the crawler brief without robots, freshness, JavaScript or scale scope.",
+      "3": "Pins robots and politeness, recrawl freshness and a page budget before choosing a queue.",
+      "5": "Separates freshness from coverage, scopes JavaScript rendering, and derives fetch rate and storage."
+    },
+    "data_modeling": {
+      "1": "Names a queue and a database without URL normalization or a seen set.",
+      "3": "Keys URL state by url hash, keeps a frontier and a seen set, and stores content separately.",
+      "5": "Adds a Bloom filter, content hashing or SimHash, and a metadata store that drives recrawl scheduling."
+    },
+    "scalability_reasoning": {
+      "1": "Omits per-host politeness, DNS and trap limits.",
+      "3": "Uses a host heap, a DNS cache and a robots cache to keep hosts polite.",
+      "5": "Caps spider traps, adapts crawl rate on 429/500, and partitions the frontier by host."
+    },
+    "trade_off_articulation": {
+      "1": "Asserts a queue and object storage without naming crawl trade-offs.",
+      "3": "Names freshness versus coverage when asked.",
+      "5": "Prices Bloom false positives and politeness versus throughput unprompted."
+    }
+  },
+  "reference_sources": [
+    {
+      "name": "Hello Interview - Design a Web Crawler",
+      "url": "https://www.hellointerview.com/learn/system-design/problem-breakdowns/web-crawler",
+      "usage": "curation_time_only",
+      "provenance_type": "entry_authored_with_reference"
+    },
+    {
+      "name": "DevTools Daily - Design a Web Crawler: Full Solution",
+      "url": "https://devtoolsdaily.com/system-design/solutions/design-web-crawler",
+      "usage": "curation_time_only",
+      "provenance_type": "external_reference"
+    },
+    {
+      "name": "System Design LLM - Design a web crawler",
+      "url": "https://systemdesignllm.com/guides/design-web-crawler",
+      "usage": "curation_time_only",
+      "provenance_type": "external_reference"
+    }
+  ]
+}

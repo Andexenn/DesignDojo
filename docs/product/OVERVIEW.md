@@ -133,6 +133,12 @@ the CLI (`designdojo problems`) and the API (`GET /interview/problems`).
 | `notification-service` | Design a Notification Service (push / email / SMS) | `white → blue` | 5 |
 | `news-feed` | Design a News Feed (Twitter / Instagram) | `yellow → black` | 6 |
 | `vietnam-toll-network` | Design an Automated Toll Bridge Collection System (Vietnam) | `yellow → black` | 5 |
+| `rate-limiter` | Design a Distributed Rate Limiter | `white → blue` | 4 |
+| `chat-messaging` | Design a Chat Messaging System | `yellow → black` | 4 |
+| `ride-hailing` | Design a Ride-Hailing Platform | `yellow → black` | 4 |
+| `video-streaming` | Design a Video Streaming Platform | `yellow → black` | 4 |
+| `payment-ledger` | Design a Payment Ledger | `green → black` | 3 |
+| `web-crawler` | Design a Web Crawler | `white → green` | 3 |
 
 Each kata file provides the material the panel needs:
 

@@ -255,12 +255,20 @@
     "Social Graph Service (follows)",
     "Snowflake-style ID Generation",
     "Media CDN",
-    "Backpressure / queue between post service and fan-out"
+    "Backpressure / queue between post service and fan-out",
+    "API Gateway",
+    "Kafka",
+    "CDN"
   ],
   "expected_decisions": [
     "Hybrid push vs pull follower threshold boundary",
     "Bare post-ID caching with hydration vs full payload denormalization",
-    "Author read-your-writes synchronous self-feed write vs read-time merge"
+    "Author read-your-writes synchronous self-feed write vs read-time merge",
+    "Timeline cache stores post IDs only, capped near 800 entries",
+    "Cursor pagination over offset pagination",
+    "Dual-indexed follow graph for followers and followees",
+    "Skip fan-out for inactive users and rebuild their timeline on demand",
+    "Ranking as a separate service with a time budget and chronological fallback"
   ],
   "common_pitfalls": [
     "Pure fan-out-on-write with no celebrity handling — the classic answer that collapses at 10M-follower accounts",
@@ -268,30 +276,48 @@
     "Read-your-writes silently violated for the author's own posts",
     "Ranking invoked in the hot read path instead of being scoped out of v1",
     "No backpressure between the post service and fan-out workers",
-    "Storing full post content denormalized in feeds with no invalidation plan for edits/deletes"
+    "Storing full post content denormalized in feeds with no invalidation plan for edits/deletes",
+    "Offset pagination that skips or duplicates posts during fan-out",
+    "Indexing follows in only one direction",
+    "Hydrating each post with a separate lookup",
+    "Keeping full history in Redis instead of a bounded tail",
+    "Treating the timeline cache as the source of truth after a shard loss",
+    "No delete or unfollow invalidation for already fanned-out IDs"
   ],
   "question_bank": {
     "data_architect": [
       "Push or pull fan-out — and where exactly is the boundary? Give me a follower-count threshold for the hybrid switch and defend that number.",
       "Timeline storage: partition by user_id + time bucket. Why buckets, and what happens to a celebrity's partition?",
       "Read-your-writes: where does the merge happen — synchronous insert into your own feed, or read-time prepend? Justify the extra write.",
-      "What's inside a feed cache row — bare post IDs or denormalized content? Walk me through edit and delete propagation for whichever you pick."
+      "What's inside a feed cache row — bare post IDs or denormalized content? Walk me through edit and delete propagation for whichever you pick.",
+      "Why store post IDs rather than full posts in the timeline cache?",
+      "How is the follow graph indexed for both fan-out and pull?",
+      "How do you paginate a feed that is changing at the top?",
+      "How do deletes and unfollows invalidate an already fanned-out ID?"
     ],
     "scalability_skeptic": [
       "A celebrity with 10M followers just posted. That's 10M inserts in seconds. What's your backpressure so the queue doesn't melt and normal users' posts don't starve?",
       "Cache miss storm: the feed service restarts and 100K users hit cold caches at once. What's the fallback path, and how slow is it?",
       "100x scenario: the Super Bowl and a platform-wide viral event at the same time. What degrades first, and what do you intentionally shed?",
-      "A fan-out worker dies mid-broadcast. Who didn't get the post, how would you even know, and does the user care?"
+      "A fan-out worker dies mid-broadcast. Who didn't get the post, how would you even know, and does the user care?",
+      "What happens when a Redis shard holding timelines is lost?",
+      "How do you stop a celebrity post from starving ordinary fan-out workers?",
+      "How do inactive users avoid consuming timeline memory?"
     ],
     "hiring_manager": [
-      "Looking back at your hybrid fan-out threshold and dual-consistency path, where would a subtle operational regression most likely appear first?"
+      "Looking back at your hybrid fan-out threshold and dual-consistency path, where would a subtle operational regression most likely appear first?",
+      "Which part of the feed path would you let degrade first, and why?"
     ]
   },
   "post_session_signals": [
     "Did the candidate surface the push/pull celebrity boundary unprompted or only after prompting?",
     "Did the candidate scope ML ranking out of v1 cleanly upfront?",
     "Did the candidate adjust one follower-threshold boundary calmly under the 10M celebrity probe?",
-    "Did the consistency model explicitly separate author read-your-writes from eventual follower lag?"
+    "Did the consistency model explicitly separate author read-your-writes from eventual follower lag?",
+    "Did the candidate cap the cached timeline and paginate with a cursor?",
+    "Did the candidate dual-index the follow graph?",
+    "Did the candidate batch-hydrate IDs instead of per-post reads?",
+    "Did the candidate define delete and unfollow invalidation?"
   ],
   "clarification_bank": [
     {
@@ -322,6 +348,20 @@
       "unlocks": [
         "scope:media"
       ]
+    },
+    {
+      "question": "Should the timeline keep every post forever?",
+      "answer": "No. Keep about 800 recent post IDs per active user and fall back to pull or storage for older pages.",
+      "unlocks": [
+        "functional:timeline_depth"
+      ]
+    },
+    {
+      "question": "What happens when a followed account posts and the follower is offline?",
+      "answer": "The fan-out queue still appends the ID for active users; inactive timelines are rebuilt on demand when they return.",
+      "unlocks": [
+        "functional:inactive_users"
+      ]
     }
   ],
   "rubric": {
@@ -338,17 +378,17 @@
     },
     "data_modeling": {
       "1": "sql_join_on_read == true OR feed_cache_unbounded == true",
-      "3": "id_scheme == 'Snowflake' AND cache_stores_post_ids == true AND partition_key == 'user_id' AND lru_bound == true",
+      "3": "id_scheme == 'Snowflake' AND cache_stores_post_ids == true AND partition_key == 'user_id' AND timeline_cap_named == true",
       "5": "partition_key == '(user_id, time_bucket)' AND post_id_hydration_with_delete_invalidation == true AND self_post_merge == true"
     },
     "scalability_reasoning": {
       "1": "celebrity_hybrid_fanout == false AND cold_cache_storm_mitigated == false",
-      "3": "hybrid_push_pull == true AND queue_backpressure == true",
-      "5": "explicit_follower_threshold == true AND redis_ram_bounded == true AND cold_storm_singleflight == true AND graceful_load_shedding == true"
+      "3": "hybrid_push_pull == true AND queue_backpressure == true AND inactive_user_rebuild_named == true",
+      "5": "explicit_follower_threshold == true AND redis_ram_bounded == true AND shard_loss_rebuild_named == true AND graceful_load_shedding == true"
     },
     "trade_off_articulation": {
       "1": "count(trade_off_articulation_evidence) == 0",
-      "3": "explicit_tradeoff_tokens_count >= 1 AND ('push' in transcripts or 'pull' in transcripts)",
+      "3": "explicit_tradeoff_tokens_count >= 1 AND cursor_pagination_named == true",
       "5": "explicit_tradeoff_tokens_count >= 3 AND hydration_vs_denorm_stated == true AND author_sync_vs_follower_async_stated == true"
     }
   },
@@ -363,10 +403,12 @@
         "user_id",
         "time_bucket",
         "snowflake"
-      ]
+      ],
+      "require_ids_only": true
     },
     "scalability_reasoning": {
       "require_hybrid_fanout_or_backpressure": true,
+      "require_inactive_rebuild": true,
       "min_whiteboard_edges": 3
     },
     "trade_off_articulation": {
@@ -374,51 +416,51 @@
       "decision_tokens": [
         "push",
         "pull",
-        "hybrid",
+        "cursor",
         "merge"
       ]
     }
   },
   "coach_report_anchors": {
     "requirements_gathering": {
-      "1": "Designs a ranked ML feed blindly without scoping out ranking, clarifying 30:1 read bias, or separating author read-your-writes from follower lag.",
-      "3": "Scopes out v1 ranking, confirms ~100M DAU / ~500M posts/day / ~200 avg follows, and notes <500ms p99 + read-your-writes.",
-      "5": "Quantifies ~175K reads/sec vs ~100B fan-out inserts/day immediately, scopes media to CDN/images, and anchors follower-skew edge cases upfront."
+      "1": "Starts drawing fan-out without ranking scope, read bias or read-your-writes.",
+      "3": "Scopes ranking out, derives read and fan-out rates, and banks author read-your-writes.",
+      "5": "Quantifies read QPS and fan-out writes, scopes media, and names celebrity skew before choosing a store."
     },
     "data_modeling": {
-      "1": "Runs SQL JOINs across posts and follows at read time, or stores full post blobs unbounded in Redis.",
-      "3": "Stores bare post IDs (Snowflake) in Redis feed lists partitioned by user_id, with LRU/max-length bounds and hydrated post lookup.",
-      "5": "Models timeline storage by (user_id, time_bucket) to bound partitions, justifies post-ID-only cache rows with edit/delete invalidation, and resolves read-your-writes via read-time self-post merge."
+      "1": "Joins all followees on read or leaves the feed cache unbounded.",
+      "3": "Uses Snowflake IDs, stores post IDs by user_id, and caps the cached timeline.",
+      "5": "Partitions by user and time bucket, batch-hydrates IDs, and invalidates fanned-out IDs on delete."
     },
     "scalability_reasoning": {
-      "1": "Proposes pure fan-out-on-write without spotting the 10M-follower celebrity blowup or cold-cache storms.",
-      "3": "Switches to hybrid push/pull fan-out for high-follower accounts and adds queue backpressure for fan-out workers.",
-      "5": "Defines and defends a concrete hybrid follower threshold, calculates Redis RAM bounds with tail truncation, mitigates 100K cold cache miss storms, and specifies graceful shedding at 100x load."
+      "1": "Has no celebrity hybrid and no cold-cache protection.",
+      "3": "Combines push and pull, uses queue backpressure, and rebuilds inactive users on demand.",
+      "5": "Tunes the follower threshold, bounds Redis RAM, rebuilds timelines after shard loss, and sheds load gracefully."
     },
     "trade_off_articulation": {
-      "1": "Asserts 'eventual consistency' or 'Redis cache' as buzzwords without naming stale reads, write amplification, or p99 latency costs.",
-      "3": "Compares fan-out-on-write vs fan-out-on-read when prompted.",
-      "5": "Articulates push write-amplification vs pull merge latency, post-ID caching vs hydration round-trip cost, and author sync write vs read-time prepend unprompted."
+      "1": "Asserts Redis and Cassandra without naming push or pull costs.",
+      "3": "Names one push/pull or cursor-pagination trade-off when asked.",
+      "5": "Prices hydration versus denormalization and author sync versus follower async unprompted."
     }
   },
   "reference_sources": [
     {
-      "name": "Hello Interview - FB News Feed breakdown",
-      "url": "https://www.hellointerview.com/learn/system-design/in-a-hurry/problem-breakdowns",
+      "name": "System Design: Twitter/X News Feed (timeline fanout and celebrity problem)",
+      "url": "https://techinterview.org/post/3233474168/system-design-twitter-news-feed-timeline-fanout-on-write-fanout-on-read-celebrity-problem-ranking-caching",
+      "usage": "curation_time_only",
+      "provenance_type": "external_reference"
+    },
+    {
+      "name": "SystemDesignSim - Design Twitter's Timeline",
+      "url": "https://systemdesignsim.com/system-design/twitter-timeline",
+      "usage": "curation_time_only",
+      "provenance_type": "external_reference"
+    },
+    {
+      "name": "CloudMash - Design a news feed (Twitter/Instagram)",
+      "url": "https://cloudmash.dev/learn/hld/design-case-studies/design-a-news-feed-twitter-instagram",
       "usage": "curation_time_only",
       "provenance_type": "entry_authored_with_reference"
-    },
-    {
-      "name": "Kleppmann - Designing Data-Intensive Applications (replication & consistency, Ch. 5-6)",
-      "url": "https://dataintensive.net",
-      "usage": "curation_time_only",
-      "provenance_type": "external_reference"
-    },
-    {
-      "name": "Discord - How Discord Stores Trillions of Messages (partitioning strategy)",
-      "url": "https://discord.com/blog/how-discord-stores-trillions-of-messages",
-      "usage": "curation_time_only",
-      "provenance_type": "external_reference"
     }
   ]
 }

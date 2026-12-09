@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import {
   Activity,
   AlertTriangle,
@@ -67,6 +68,7 @@ import {
 } from "@/lib/session-auth";
 import {
   forgetSessionId,
+  loadKnownSessionIds,
   rememberSessionId,
 } from "@/lib/session-storage";
 import { readSseFrames, SSE_EVENTS } from "@/lib/sse";
@@ -172,7 +174,11 @@ const EMPTY_DESIGN_DOC: DesignDoc = {
 };
 
 export default function DesignDojoApp() {
-  const [view, setView] = useState<"lobby" | "arena">("lobby");
+  const pathname = usePathname();
+  const router = useRouter();
+  const [view, setView] = useState<"lobby" | "arena">(
+    pathname?.startsWith("/arena") ? "arena" : "lobby"
+  );
   const [problems, setProblems] = useState<ProblemMeta[]>(FALLBACK_PROBLEMS);
   const [selectedProblem, setSelectedProblem] = useState<string>("url-shortener");
   const [selectedBelt, setSelectedBelt] = useState<string>("");
@@ -269,6 +275,24 @@ export default function DesignDojoApp() {
   const [authNotice, setAuthNotice] = useState<string | null>(null);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  // The URL is the source of truth for which screen is mounted: `/` is the lobby
+  // and `/arena/` is the live interview. Keeping both screens in this one shell
+  // (rendered by the `(dojo)` layout) preserves the in-progress session across
+  // navigation, and this effect keeps back/forward and deep links in sync.
+  useEffect(() => {
+    setView(pathname?.startsWith("/arena") ? "arena" : "lobby");
+  }, [pathname]);
+
+  const navigate = useCallback(
+    (next: "lobby" | "arena") => {
+      setView(next);
+      const target = next === "arena" ? "/arena/" : "/";
+      if (pathname !== target) router.push(target);
+    },
+    [pathname, router]
+  );
+
   const configDataRef = useRef(configData);
   useEffect(() => {
     configDataRef.current = configData;
@@ -506,10 +530,10 @@ export default function DesignDojoApp() {
     setTraceStats(null);
     setIsConversationsOpen(false);
     setIsTraceOpen(false);
-    setView("lobby");
+    navigate("lobby");
     setAuthNotice("Signed out.");
     void fetchConversations();
-  }, [fetchConversations]);
+  }, [fetchConversations, navigate]);
 
   const fetchProblems = useCallback(async () => {
     try {
@@ -831,7 +855,7 @@ export default function DesignDojoApp() {
           turnNumber: 1,
         },
       ]);
-      setView("arena");
+      navigate("arena");
       void fetchTraces(false);
       void fetchConversations();
     } catch (err) {
@@ -842,7 +866,7 @@ export default function DesignDojoApp() {
       setTurnError(msg);
       if (view === "lobby") {
         setMessages([]);
-        setView("arena");
+        navigate("arena");
       }
     } finally {
       if (activeAbortRef.current === controller) {
@@ -1608,7 +1632,7 @@ export default function DesignDojoApp() {
       if (typeof window !== "undefined" && window.innerWidth < 768) {
         setIsConversationsOpen(false);
       }
-      setView("arena");
+      navigate("arena");
       void fetchConversations();
     } catch (err) {
       setTurnError(err instanceof Error ? err.message : "Could not load conversation.");
@@ -1616,6 +1640,30 @@ export default function DesignDojoApp() {
       setResumingSessionId(null);
     }
   };
+
+  // Arena deep links: `/arena/?session=<id>` reopens that interview, a bare
+  // `/arena/` reopens the most recent local session, and a visitor with no saved
+  // session is sent back to the lobby instead of an empty arena.
+  const deepLinkCheckedRef = useRef(false);
+  useEffect(() => {
+    if (view !== "arena" || sessionId || isLoading || resumingSessionId || turnError) return;
+    if (!deepLinkCheckedRef.current) {
+      deepLinkCheckedRef.current = true;
+      let candidate: string | null = null;
+      if (typeof window !== "undefined") {
+        candidate = new URLSearchParams(window.location.search).get("session");
+        if (candidate) {
+          window.history.replaceState({}, "", "/arena/");
+        }
+      }
+      candidate = candidate || loadKnownSessionIds()[0] || null;
+      if (candidate) {
+        void resumeConversation(candidate);
+        return;
+      }
+    }
+    navigate("lobby");
+  }, [view, sessionId, isLoading, resumingSessionId, turnError, navigate, resumeConversation]);
 
   const confirmRewind = async () => {
     if (!sessionId || !rewindTarget?.turnNumber) return;
@@ -1713,7 +1761,7 @@ export default function DesignDojoApp() {
         setFinalScorecard(null);
         setLightboxImage(null);
         setSuggestedReplies([]);
-        setView("lobby");
+        navigate("lobby");
       }
     } catch {
       // Non-fatal
@@ -1843,7 +1891,7 @@ export default function DesignDojoApp() {
         if (view === "lobby" || (typeof window !== "undefined" && window.innerWidth < 768)) {
           setIsConversationsOpen(false);
         }
-        setView("lobby");
+        navigate("lobby");
       }}
     />
   );
@@ -1925,7 +1973,7 @@ export default function DesignDojoApp() {
                 onClick={() => {
                   activeAbortRef.current?.abort();
                   setIsLoading(false);
-                  setView("lobby");
+                  navigate("lobby");
                 }}
                 className="w-8 h-8 rounded-lg hover:bg-white/[0.06] text-slate-400 hover:text-slate-100 flex items-center justify-center shrink-0 transition-colors"
                 title="Back to Lobby"
@@ -2642,7 +2690,7 @@ export default function DesignDojoApp() {
         onClose={() => setIsScorecardOpen(false)}
         onReturnLobby={() => {
           setIsScorecardOpen(false);
-          setView("lobby");
+          navigate("lobby");
         }}
         onCreateShareLink={sessionId ? createScorecardShare : undefined}
         onRevokeShareLink={sessionId ? revokeScorecardShare : undefined}

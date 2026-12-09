@@ -39,8 +39,23 @@ startup `designdojo/main.py` checks for `static/index.html`:
 `frontend/src` only.
 
 `frontend/src/app/layout.tsx` is the single root layout: it loads KaTeX CSS and the global
-stylesheet, declares the site metadata/OpenGraph block, and loads the Google fonts. There is
-no client provider tree; state lives in `page.tsx`.
+stylesheet, declares the site metadata/OpenGraph block, and loads the Google fonts. The candidate
+screens live in the `(dojo)` route group (below); there is no client provider tree, and state
+lives in the group's shell.
+
+The dojo uses one stateful client shell for two URLs so a live interview survives navigation:
+
+| URL | Screen | Route file |
+|---|---|---|
+| `/` | Lobby — kata and belt selection, conversation list | `src/app/(dojo)/page.tsx` |
+| `/arena/` | Live interview — top bar, transcript, composer, workspace | `src/app/(dojo)/arena/page.tsx` |
+| `/share/?token=…` | Public read-only scorecard | `src/app/share/page.tsx` |
+
+`src/app/(dojo)/layout.tsx` renders `dojo-app.tsx`, and the two page files are route markers.
+The shell derives the active view from `usePathname()` and `navigate()` pushes `/` or `/arena/`;
+because both routes share the layout, the shell stays mounted and the session state is not reset.
+`/arena/?session=<id>` deep-links to a saved interview, and a bare `/arena/` reopens the most
+recent session id from `lib/session-storage.ts` (falling back to the lobby when there is none).
 
 Runtime dependencies (from `frontend/package.json`): `next`, `react`, `react-dom`,
 `react-markdown` (with `remark-gfm`, `remark-math`, `remark-breaks`, `rehype-sanitize`,
@@ -49,11 +64,11 @@ Runtime dependencies (from `frontend/package.json`): `next`, `react`, `react-dom
 
 ---
 
-## 2. Interview state lifecycle (`src/app/page.tsx`)
+## 2. Interview state lifecycle (`src/app/(dojo)/dojo-app.tsx`)
 
-`DesignDojoApp` is a single client component that owns the whole interview. It has two views:
-`"lobby"` (`<DojoLobby>`, kata and belt selection, conversation list) and
-`"arena"` (top bar, stage pipeline, transcript, composer, workspace drawer).
+`DesignDojoApp` is a single client component that owns the whole interview. It has two views
+driven by the URL: `"lobby"` at `/` (`<DojoLobby>`, kata and belt selection, conversation list)
+and `"arena"` at `/arena/` (top bar, stage pipeline, transcript, composer, workspace drawer).
 
 ### Session creation and resumption
 
@@ -209,7 +224,7 @@ normalises CRLF/CR, keeps a trailing `\r` across chunks, splits on blank lines, 
 `{ event, data }` (multi-line `data:` joined with `\n`). `SSE_EVENTS` mirrors the server:
 `agent_status`, `token`, `done`, `error`.
 
-`page.tsx` consumes them: `agent_status` drives the waiting card and current speaker;
+`dojo-app.tsx` consumes them: `agent_status` drives the waiting card and current speaker;
 `token` deltas paint progressively; `done` carries `{ response, speaker, state }`;
 `error` throws with the server message.
 

@@ -1,0 +1,410 @@
+{
+  "id": "video-streaming",
+  "title": "Design a Video Streaming Platform",
+  "belt_range": {
+    "floor": "yellow",
+    "ceiling": "black"
+  },
+  "prompt": "Design a video streaming platform like YouTube. Creators upload videos, the system transcodes them into multiple bitrates, and viewers stream them worldwide with resume support and bounded storage growth.",
+  "structural_metadata": {
+    "template_id": "video_streaming",
+    "canonical_architecture": "Creator -> Upload Service -> Object Store -> Transcode Workers -> CDN -> Player",
+    "stakeholders": 3,
+    "completeness_categories": [
+      "resumable_upload_model",
+      "transcode_job_state",
+      "manifest_and_rendition_versioning",
+      "cdn_hot_object_isolation",
+      "storage_lifecycle"
+    ],
+    "breaking_parameters": [
+      "A viral video turns one object into a CDN and origin hot key that saturates egress",
+      "Transcode workers retry a failed job and publish a half-written rendition into the manifest",
+      "Unbounded original masters and every rendition exhaust storage unless lifecycle policy is defined"
+    ],
+    "parameter_tuples": [
+      {
+        "tuple_id": "video_yellow",
+        "calibrated_belt": "yellow",
+        "num_consistency_collisions": 1,
+        "consistency_collisions": [
+          {
+            "id": "C-1",
+            "req_a": "A player can switch bitrate mid-stream without restarting",
+            "req_b": "Transcode workers finish renditions at different times",
+            "tension": "the manifest can only advertise completed segments, so publish must wait on all renditions or version the manifest"
+          }
+        ],
+        "num_completeness_categories": 3,
+        "num_assumed_basis_ticks_expected": 1,
+        "architectural_thresholds_crossed": 1,
+        "num_stakeholders": 1,
+        "realtime_and_eventual_both_required": false,
+        "canonical_architecture_survives": true,
+        "breaking_reasons": [],
+        "scale_input": {
+          "writes_per_day": 200000,
+          "read_write_ratio": 20.0,
+          "record_bytes": 5000000,
+          "retention_years": 3,
+          "peak_factor": 3.0
+        },
+        "clarification_overrides": {
+          "scale": "About 200K video uploads a day with moderate playback traffic, and reads outnumber writes roughly 20 to 1.",
+          "retention": "Keep original masters for one year and renditions for three years."
+        }
+      },
+      {
+        "tuple_id": "video_green",
+        "calibrated_belt": "green",
+        "num_consistency_collisions": 2,
+        "consistency_collisions": [
+          {
+            "id": "C-1",
+            "req_a": "A player can switch bitrate mid-stream without restarting",
+            "req_b": "Transcode workers finish renditions at different times",
+            "tension": "the manifest can only advertise completed segments, so publish must wait on all renditions or version the manifest"
+          },
+          {
+            "id": "C-2",
+            "req_a": "Viral videos play smoothly worldwide",
+            "req_b": "Origin storage keeps one canonical copy",
+            "tension": "one object becomes a hot key at the origin unless the CDN shields and coalesces misses"
+          }
+        ],
+        "num_completeness_categories": 4,
+        "num_assumed_basis_ticks_expected": 1,
+        "architectural_thresholds_crossed": 2,
+        "num_stakeholders": 1,
+        "realtime_and_eventual_both_required": false,
+        "canonical_architecture_survives": true,
+        "breaking_reasons": [],
+        "scale_input": {
+          "writes_per_day": 2000000,
+          "read_write_ratio": 20.0,
+          "record_bytes": 5000000,
+          "retention_years": 3,
+          "peak_factor": 4.0
+        },
+        "clarification_overrides": {
+          "scale": "About 2M video uploads a day with a global viewer base, and reads outnumber writes roughly 20 to 1.",
+          "retention": "Keep original masters for one year and renditions for three years."
+        }
+      },
+      {
+        "tuple_id": "video_blue",
+        "calibrated_belt": "blue",
+        "num_consistency_collisions": 3,
+        "consistency_collisions": [
+          {
+            "id": "C-1",
+            "req_a": "A player can switch bitrate mid-stream without restarting",
+            "req_b": "Transcode workers finish renditions at different times",
+            "tension": "the manifest can only advertise completed segments, so publish must wait on all renditions or version the manifest"
+          },
+          {
+            "id": "C-2",
+            "req_a": "Viral videos play smoothly worldwide",
+            "req_b": "Origin storage keeps one canonical copy",
+            "tension": "one object becomes a hot key at the origin unless the CDN shields and coalesces misses"
+          },
+          {
+            "id": "C-3",
+            "req_a": "Watch progress resumes on any device",
+            "req_b": "Progress writes arrive every few seconds per viewer",
+            "tension": "writing progress into video metadata creates a hot row, while per-user progress storage adds a high-write table"
+          }
+        ],
+        "num_completeness_categories": 4,
+        "num_assumed_basis_ticks_expected": 2,
+        "architectural_thresholds_crossed": 2,
+        "num_stakeholders": 1,
+        "realtime_and_eventual_both_required": false,
+        "canonical_architecture_survives": false,
+        "breaking_reasons": [
+          "A viral video turns one object into a CDN and origin hot key that saturates egress",
+          "Transcode workers retry a failed job and publish a half-written rendition into the manifest",
+          "Unbounded original masters and every rendition exhaust storage unless lifecycle policy is defined"
+        ],
+        "scale_input": {
+          "writes_per_day": 10000000,
+          "read_write_ratio": 20.0,
+          "record_bytes": 5000000,
+          "retention_years": 3,
+          "peak_factor": 5.0
+        },
+        "clarification_overrides": {
+          "scale": "About 10M video uploads a day across multiple regions, and reads outnumber writes roughly 20 to 1.",
+          "retention": "Keep original masters for one year and renditions for three years with cold tiering."
+        }
+      },
+      {
+        "tuple_id": "video_black",
+        "calibrated_belt": "black",
+        "num_consistency_collisions": 3,
+        "consistency_collisions": [
+          {
+            "id": "C-1",
+            "req_a": "A player can switch bitrate mid-stream without restarting",
+            "req_b": "Transcode workers finish renditions at different times",
+            "tension": "the manifest can only advertise completed segments, so publish must wait on all renditions or version the manifest"
+          },
+          {
+            "id": "C-2",
+            "req_a": "Viral videos play smoothly worldwide",
+            "req_b": "Origin storage keeps one canonical copy",
+            "tension": "one object becomes a hot key at the origin unless the CDN shields and coalesces misses"
+          },
+          {
+            "id": "C-3",
+            "req_a": "Watch progress resumes on any device",
+            "req_b": "Progress writes arrive every few seconds per viewer",
+            "tension": "writing progress into video metadata creates a hot row, while per-user progress storage adds a high-write table"
+          }
+        ],
+        "num_completeness_categories": 5,
+        "num_assumed_basis_ticks_expected": 2,
+        "architectural_thresholds_crossed": 3,
+        "num_stakeholders": 2,
+        "realtime_and_eventual_both_required": true,
+        "canonical_architecture_survives": false,
+        "breaking_reasons": [
+          "A viral video turns one object into a CDN and origin hot key that saturates egress",
+          "Transcode workers retry a failed job and publish a half-written rendition into the manifest",
+          "Unbounded original masters and every rendition exhaust storage unless lifecycle policy is defined"
+        ],
+        "scale_input": {
+          "writes_per_day": 40000000,
+          "read_write_ratio": 20.0,
+          "record_bytes": 5000000,
+          "retention_years": 5,
+          "peak_factor": 6.0
+        },
+        "clarification_overrides": {
+          "scale": "About 40M video uploads a day with viral global traffic spikes, and reads outnumber writes roughly 20 to 1.",
+          "retention": "Keep five years of renditions with lifecycle tiering and delete most masters after 90 days."
+        }
+      }
+    ]
+  },
+  "seed_requirements": {
+    "scale": "Scoped per session tuple via scale_input; the Analyst answers exact volume and read ratio from the frozen bank.",
+    "latency": "startup should reach the first playable segment within two seconds p95",
+    "durability": "an uploaded and acknowledged video must not be lost",
+    "consistency": "a published video must expose only ready renditions and a consistent manifest",
+    "functional": [
+      "upload large video files with resumable transfers",
+      "transcode into multiple bitrate renditions",
+      "serve adaptive streaming through a CDN",
+      "track watch progress and resume across devices"
+    ]
+  },
+  "expected_components": [
+    "API Gateway",
+    "S3",
+    "CDN",
+    "Kafka",
+    "Transcode Worker",
+    "Postgres",
+    "DLQ"
+  ],
+  "expected_decisions": [
+    "Chunked resumable upload versus single-shot upload for large files",
+    "Manifest generated at publish time versus dynamically on each request",
+    "Original masters retained versus deleted after transcoding",
+    "Codec and container choice such as H.264, H.265, VP9 or AV1",
+    "Primary manifest plus per-rendition media manifests versus one flat playlist",
+    "Pre-signed multipart upload direct to object storage versus proxying bytes",
+    "Asynchronous transcode pipeline versus synchronous processing on upload",
+    "Keep original masters versus delete them after the ABR ladder is published"
+  ],
+  "common_pitfalls": [
+    "Publishing a rendition before the transcode job completes",
+    "Serving video bytes from the API tier instead of object storage and CDN",
+    "Storing watch progress in the video metadata row",
+    "No lifecycle rule for original masters or old renditions",
+    "One origin hot key with no CDN shielding or request coalescing",
+    "Transcoding synchronously on the upload request path",
+    "Publishing a rendition or manifest before every segment is written",
+    "Storing video bytes in the metadata database",
+    "Keeping every original master forever with no lifecycle rule",
+    "No CDN shielding or request coalescing for a viral object"
+  ],
+  "question_bank": {
+    "data_architect": [
+      "What is the storage layout for video objects, and how do you key transcoded renditions?",
+      "How does the manifest reference segments so a player can switch bitrates mid-stream?",
+      "What metadata do you keep in a database versus object storage?",
+      "How do you model watch progress and resume across devices?",
+      "What partition key keeps upload sessions and transcoding jobs balanced?",
+      "Which codecs and containers do you emit, and how does the ABR ladder choose bitrates?",
+      "What is the difference between the primary manifest and a media manifest?",
+      "How do pre-signed multipart uploads keep video bytes off the API tier?"
+    ],
+    "scalability_skeptic": [
+      "At 10x traffic, what fails first: upload ingestion, transcoding workers, or the CDN?",
+      "A creator publishes a viral video, so how do you keep the origin from being crushed?",
+      "What does the player do when a segment is missing or a transcode job dies halfway?",
+      "How do you handle a multi-region failure while viewers are mid-stream?",
+      "How do you cap storage growth without breaking old links?",
+      "How do you keep a viral video from crushing the origin after a CDN miss?",
+      "What happens when a transcode worker dies after writing half a segment?"
+    ],
+    "hiring_manager": [
+      "Where would you spend the next engineering dollar in this video pipeline, and why?",
+      "Where would you cap transcode spend first, and why?"
+    ]
+  },
+  "post_session_signals": [
+    "Did the candidate ask about upload size, retention and playback quality before choosing storage?",
+    "Did the candidate separate mutable metadata from immutable media objects?",
+    "Did the candidate define a manifest or publish gate for transcoded renditions?",
+    "Did the candidate name CDN shielding or request coalescing for a viral object?",
+    "Did the candidate separate the primary manifest from per-rendition media manifests?",
+    "Did the candidate keep video bytes off the API tier with pre-signed uploads?",
+    "Did the candidate gate publish on completed renditions?",
+    "Did the candidate name CDN shielding or coalescing for a viral object?"
+  ],
+  "clarification_bank": [
+    {
+      "question": "What is the expected volume and read-to-write ratio?",
+      "answer": "The session brief pins the exact volume and read-to-write ratio in the frozen bank.",
+      "unlocks": [
+        "scale",
+        "read_write_ratio"
+      ]
+    },
+    {
+      "question": "How long is data retained?",
+      "answer": "Retention is fixed per session brief and is stated in the frozen bank.",
+      "unlocks": [
+        "retention"
+      ]
+    },
+    {
+      "question": "What consistency guarantee is required?",
+      "answer": "The manifest must never expose a rendition that is not fully written. Watch progress can be eventually consistent across devices.",
+      "unlocks": [
+        "consistency"
+      ]
+    },
+    {
+      "question": "What is in scope for the first version?",
+      "answer": "First version covers upload, transcode, adaptive playback and resume for recorded video. Live streaming and recommendations can wait.",
+      "unlocks": [
+        "functional:vod_v1"
+      ]
+    },
+    {
+      "question": "What is the maximum upload size and which formats are supported?",
+      "answer": "Up to 256 GB per upload with multipart resume. Ingest accepts common containers such as MP4, MOV and AVI and transcodes to an ABR ladder.",
+      "unlocks": [
+        "functional:upload_limits"
+      ]
+    },
+    {
+      "question": "Is a new upload visible immediately?",
+      "answer": "No. The video becomes playable only after all required renditions and the manifest are published; a short delay is acceptable.",
+      "unlocks": [
+        "functional:publish_gate"
+      ]
+    }
+  ],
+  "rubric": {
+    "requirements_gathering": 20,
+    "data_modeling": 25,
+    "scalability_reasoning": 30,
+    "trade_off_articulation": 25
+  },
+  "rubric_anchors": {
+    "requirements_gathering": {
+      "1": "scale_questions_before_first_component == false AND count(requirements.scaleEstimates) == 0",
+      "3": "count(requirements.scaleEstimates) >= 2 AND max_upload_size_named == true AND resumable_upload_named == true",
+      "5": "count(requirements.scaleEstimates) >= 3 AND codec_and_container_named == true AND publish_delay_accepted == true"
+    },
+    "data_modeling": {
+      "1": "count(componentsMentioned) <= 1 AND video_key_named == false",
+      "3": "video_key_includes('video_id') == true AND metadata_store_named == true AND object_store_named == true",
+      "5": "manifest_and_segment_layout_named == true AND presigned_upload_named == true AND rendition_versioning_named == true"
+    },
+    "scalability_reasoning": {
+      "1": "has_cache_or_queue == false AND transcode_queue_named == false",
+      "3": "cdn_named == true AND transcode_queue_named == true AND worker_retry_named == true",
+      "5": "origin_shielding_named == true AND partial_segment_publish_prevented == true AND storage_lifecycle_named == true"
+    },
+    "trade_off_articulation": {
+      "1": "count(trade_off_articulation_evidence) == 0",
+      "3": "explicit_tradeoff_tokens_count >= 1 AND async_transcode_named == true",
+      "5": "explicit_tradeoff_tokens_count >= 3 AND codec_ladder_cost_named == true AND master_retention_cost_named == true"
+    }
+  },
+  "c9_signals": {
+    "requirements_gathering": {
+      "min_scale_estimates": 2,
+      "must_precede_storage": true,
+      "require_upload_limits": true
+    },
+    "data_modeling": {
+      "min_components": 3,
+      "required_key_terms": [
+        "video_id",
+        "manifest",
+        "segment"
+      ]
+    },
+    "scalability_reasoning": {
+      "require_cdn_and_transcode_queue": true,
+      "require_publish_gate": true
+    },
+    "trade_off_articulation": {
+      "min_tradeoff_quotes": 2,
+      "decision_tokens": [
+        "codec",
+        "manifest",
+        "lifecycle"
+      ]
+    }
+  },
+  "coach_report_anchors": {
+    "requirements_gathering": {
+      "1": "Accepts the video brief without upload size, formats, publish delay or playback target.",
+      "3": "Pins upload limits and resumability, then derives upload and playback load.",
+      "5": "Names codecs, container and ABR expectations, and accepts a bounded publish delay before choosing storage."
+    },
+    "data_modeling": {
+      "1": "Names object storage without a manifest, segment layout or metadata boundary.",
+      "3": "Keeps metadata by video id, media in object storage, and a manifest that points at segments.",
+      "5": "Separates primary and media manifests, versions renditions, and uses pre-signed multipart uploads."
+    },
+    "scalability_reasoning": {
+      "1": "Omits CDN, transcode queue and partial-write failure.",
+      "3": "Adds a CDN, an asynchronous transcode queue and worker retries.",
+      "5": "Shields the origin on viral objects, prevents half-written renditions from publishing, and applies lifecycle rules."
+    },
+    "trade_off_articulation": {
+      "1": "Asserts S3 and a CDN without naming transcode or storage costs.",
+      "3": "Names asynchronous transcoding or one codec trade-off when asked.",
+      "5": "Prices the codec ladder, master retention and publish delay unprompted."
+    }
+  },
+  "reference_sources": [
+    {
+      "name": "Hello Interview - Design a Video Streaming Platform Like YouTube",
+      "url": "https://www.hellointerview.com/learn/system-design/problem-breakdowns/youtube",
+      "usage": "curation_time_only",
+      "provenance_type": "entry_authored_with_reference"
+    },
+    {
+      "name": "System Design Newsletter - Design YouTube",
+      "url": "https://newsletter.systemdesign.one/p/youtube-system-design",
+      "usage": "curation_time_only",
+      "provenance_type": "external_reference"
+    },
+    {
+      "name": "ByteByteGo - Design YouTube",
+      "url": "https://bytebytego.com/courses/system-design-interview/design-youtube",
+      "usage": "curation_time_only",
+      "provenance_type": "external_reference"
+    }
+  ]
+}

@@ -172,8 +172,8 @@ export const BELTS: Record<string, BeltMeta> = {
     key: "white",
     label: "White",
     kanji: "白帯",
-    dot: "bg-slate-200",
-    pill: "text-slate-200 bg-slate-200/10 border-slate-200/25",
+    dot: "bg-white ring-1 ring-slate-400/40",
+    pill: "text-slate-100 bg-slate-200/10 border-slate-200/25",
     bar: "from-slate-300 to-slate-100",
   },
   yellow: {
@@ -204,9 +204,9 @@ export const BELTS: Record<string, BeltMeta> = {
     key: "black",
     label: "Black",
     kanji: "黒帯",
-    dot: "bg-amber-400 ring-2 ring-slate-900",
-    pill: "text-amber-300 bg-slate-950 border-amber-400/50",
-    bar: "from-amber-500 via-orange-400 to-amber-300",
+    dot: "bg-slate-950 ring-2 ring-slate-300/80",
+    pill: "text-slate-100 bg-slate-950 border-slate-400/60",
+    bar: "from-slate-950 via-slate-700 to-slate-300",
   },
 };
 
@@ -223,8 +223,8 @@ export const FALLBACK_PROBLEMS: ProblemMeta[] = [
   {
     id: "notification-service",
     title: "Notification Service",
-    belt: "green",
-    floor_belt: "yellow",
+    belt: "white",
+    floor_belt: "white",
     ceiling_belt: "blue",
     difficulty: "intermediate",
     prompt: "Deliver SMS, email, and push notifications reliably across priority channels.",
@@ -232,7 +232,7 @@ export const FALLBACK_PROBLEMS: ProblemMeta[] = [
   {
     id: "news-feed",
     title: "Social News Feed",
-    belt: "blue",
+    belt: "yellow",
     floor_belt: "yellow",
     ceiling_belt: "black",
     difficulty: "advanced",
@@ -241,11 +241,71 @@ export const FALLBACK_PROBLEMS: ProblemMeta[] = [
   {
     id: "vietnam-toll-network",
     title: "National ETC Toll Network",
-    belt: "blue",
+    belt: "yellow",
     floor_belt: "yellow",
     ceiling_belt: "black",
     difficulty: "advanced",
     prompt: "Process nationwide non-stop electronic highway tolling under strict gantry SLAs.",
+  },
+  {
+    id: "rate-limiter",
+    title: "Distributed Rate Limiter",
+    belt: "white",
+    floor_belt: "white",
+    ceiling_belt: "blue",
+    difficulty: "intermediate",
+    prompt:
+      "Enforce per-user, per-IP and per-route API limits across a fleet of gateway nodes.",
+  },
+  {
+    id: "chat-messaging",
+    title: "Chat Messaging System",
+    belt: "yellow",
+    floor_belt: "yellow",
+    ceiling_belt: "black",
+    difficulty: "advanced",
+    prompt:
+      "Real-time one-to-one and group chat with ordered history, receipts and reconnect replay.",
+  },
+  {
+    id: "ride-hailing",
+    title: "Ride-Hailing Platform",
+    belt: "yellow",
+    floor_belt: "yellow",
+    ceiling_belt: "black",
+    difficulty: "advanced",
+    prompt:
+      "Match riders to nearby drivers in real time while surfacing surge and tracking trips.",
+  },
+  {
+    id: "video-streaming",
+    title: "Video Streaming Platform",
+    belt: "yellow",
+    floor_belt: "yellow",
+    ceiling_belt: "black",
+    difficulty: "advanced",
+    prompt:
+      "Upload, transcode and stream adaptive video worldwide with resume and bounded storage.",
+  },
+  {
+    id: "payment-ledger",
+    title: "Payment Ledger",
+    belt: "green",
+    floor_belt: "green",
+    ceiling_belt: "black",
+    difficulty: "advanced",
+    prompt:
+      "Double-entry transfers with idempotency, holds and provider-timeout reconciliation.",
+  },
+  {
+    id: "web-crawler",
+    title: "Web Crawler",
+    belt: "white",
+    floor_belt: "white",
+    ceiling_belt: "green",
+    difficulty: "beginner",
+    prompt:
+      "Fetch pages at scale with URL dedup, per-host politeness and a crash-safe frontier.",
   },
 ];
 

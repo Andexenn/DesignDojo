@@ -276,7 +276,7 @@ From the repo root:
 ```
 
 `validate_data.py` prints a summary such as
-`Summary: 4 problems | N fixtures | 17 frozen cases | 22 dev cases | 10 held-out cases | 18 mq cases`
+`Summary: 10 problems | N fixtures | 17 frozen cases | 22 dev cases | 10 held-out cases | 18 mq cases`
 and exits `1` on any issue. It runs `validate_bank_entry()` per file and then checks fixtures and
 suites.
 

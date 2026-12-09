@@ -71,19 +71,34 @@ def test_sampler_filters_briefs_by_belt_range_and_overlaps_cleanly():
     """Belts filter briefs by [floor, ceiling] and compare hard-small vs easy-large sessions."""
     assert session_sampler.list_eligible_briefs("white") == [
         "notification-service",
+        "rate-limiter",
         "url-shortener",
+        "web-crawler",
     ]
 
     green_eligible = session_sampler.list_eligible_briefs("green")
     assert set(green_eligible) == {
+        "chat-messaging",
         "news-feed",
         "notification-service",
+        "payment-ledger",
+        "rate-limiter",
+        "ride-hailing",
         "url-shortener",
+        "video-streaming",
         "vietnam-toll-network",
+        "web-crawler",
     }
 
     black_eligible = session_sampler.list_eligible_briefs("black")
-    assert set(black_eligible) == {"news-feed", "vietnam-toll-network"}
+    assert set(black_eligible) == {
+        "chat-messaging",
+        "news-feed",
+        "payment-ledger",
+        "ride-hailing",
+        "video-streaming",
+        "vietnam-toll-network",
+    }
 
     # Sampling green on URL shortener picks top-of-range parameters where canonical breaks
     url_green = session_sampler.sample_session(problem_id="url-shortener", target_belt="green")
@@ -95,9 +110,9 @@ def test_sampler_filters_briefs_by_belt_range_and_overlaps_cleanly():
     assert feed_yellow.target_belt == "yellow"
     assert feed_yellow.difficulty_report.canonical_survives is True
 
-    # Sampling black auto-selects news-feed and avoids url-shortener
+    # Sampling black auto-selects the narrowest black-ceiling brief
     black_session = session_sampler.sample_session(problem_id=None, target_belt="black")
-    assert black_session.problem_id == "news-feed"
+    assert black_session.problem_id == "payment-ledger"
     assert black_session.target_belt == "black"
     assert black_session.difficulty_report.canonical_survives is False
 
@@ -114,7 +129,7 @@ def test_sampler_filters_briefs_by_belt_range_and_overlaps_cleanly():
     green_next = session_sampler.sample_session(
         problem_id=None, target_belt="green", recent_problems=["url-shortener"]
     )
-    assert green_next.problem_id == "notification-service"
+    assert green_next.problem_id == "web-crawler"
 
 
 def test_sampler_clamps_explicit_problem_to_structural_ceiling():

@@ -198,12 +198,21 @@
     "Channel Adapters (push/email/SMS)",
     "Dedupe store (Redis TTL)",
     "Dead-letter queue (DLQ)",
-    "Template Service"
+    "Template Service",
+    "APNs",
+    "FCM",
+    "Redis"
   ],
   "expected_decisions": [
     "Async API-to-worker trigger split vs synchronous channel calls",
     "Per-channel & priority queue isolation (transactional vs promotional)",
-    "Exponential backoff with jitter + Redis idempotency dedupe strategy"
+    "Exponential backoff with jitter + Redis idempotency dedupe strategy",
+    "Priority topics for transactional, operational and marketing traffic",
+    "Idempotency-Key at the API boundary plus per-channel dedupe",
+    "At-least-once Kafka delivery with the offset committed after acknowledgement",
+    "Per-user throttling and provider-level leaky-bucket pacing",
+    "Multi-device token registry with invalid-token cleanup",
+    "Separate transactional and marketing email infrastructure"
   ],
   "common_pitfalls": [
     "Synchronous send in the request path — the 30s latency budget dies immediately",
@@ -211,31 +220,49 @@
     "Retries without exponential backoff and jitter -> retry storms that amplify the original outage",
     "Hot partitions from a single viral campaign (Discord's exact documented failure mode)",
     "Treating user preferences/unsubscribe as optional — CAN-SPAM and GDPR make it a legal requirement",
-    "Conflating fan-out-on-write vs fan-out-on-read with push vs pull channel delivery"
+    "Conflating fan-out-on-write vs fan-out-on-read with push vs pull channel delivery",
+    "Blocking transactional OTPs behind a marketing campaign backlog",
+    "Never cleaning up invalid or expired device tokens",
+    "Ignoring E.164 formatting or SMS opt-in regulations",
+    "Sending email without SPF, DKIM or DMARC and no bounce handling",
+    "Retrying hard bounces instead of suppressing the address",
+    "No quiet-hours queueing or preference-cache invalidation"
   ],
   "question_bank": {
     "data_architect": [
       "Where do the fan-out writes land — one partition per campaign, or per user? Show me you've thought about hot partitions.",
       "Between Kafka partitions and SQS, what is your true ordering requirement — and does a notification service even need global ordering?",
       "How do you store delivery state so you can retry without double-sending? Walk me through idempotency keys.",
-      "What's the dedupe window, and where does it live — a Redis TTL set or a DB check on every send? Justify the read cost."
+      "What's the dedupe window, and where does it live — a Redis TTL set or a DB check on every send? Justify the read cost.",
+      "How do you model user preferences and quiet hours per channel?",
+      "How do you keep multiple device tokens per user current?",
+      "How do you make a producer's retried POST idempotent?",
+      "What statuses does one notification attempt move through?"
     ],
     "scalability_skeptic": [
       "Your campaign to 5M users just fired. What does queue depth look like 30 seconds in, and what dies first?",
       "If FCM starts rate-limiting your credentials mid-campaign, how does your per-channel backpressure respond?",
       "A worker dies mid-send. At-least-once says that user might get pinged twice — how do you shrink that window?",
       "What happens at 100x — Black Friday and a viral campaign at the same time?",
-      "The DLQ is filling up. Walk me through the operational story, not the architecture diagram. Who gets paged, and what runbook do they follow?"
+      "The DLQ is filling up. Walk me through the operational story, not the architecture diagram. Who gets paged, and what runbook do they follow?",
+      "A marketing blast and an OTP spike hit at once, so how do you protect the transactional lane?",
+      "How do you pace sends against a provider's per-second cap without dropping messages?",
+      "What happens when APNs returns an invalid token?"
     ],
     "hiring_manager": [
-      "Between priority queue isolation and retry-storm suppression, which design choice most directly protects your SLA?"
+      "Between priority queue isolation and retry-storm suppression, which design choice most directly protects your SLA?",
+      "Which compliance control would you build before the first marketing send, and why?"
     ]
   },
   "post_session_signals": [
     "Did the candidate separate the trigger API path from asynchronous channel delivery before adding workers?",
     "Did the candidate quantify campaign fan-out throughput prior to selecting Kafka vs SQS?",
     "Did the candidate specify exponential backoff with randomized jitter unprompted when probed on retries?",
-    "Did the candidate capture unsubscribe compliance and quiet-hour user preferences explicitly?"
+    "Did the candidate capture unsubscribe compliance and quiet-hour user preferences explicitly?",
+    "Did the candidate isolate transactional traffic from marketing bursts?",
+    "Did the candidate require an idempotency key at the API boundary?",
+    "Did the candidate handle invalid device tokens and multi-device users?",
+    "Did the candidate pace provider sends and respect opt-out?"
   ],
   "clarification_bank": [
     {
@@ -246,8 +273,8 @@
       ]
     },
     {
-      "question": "Is this transactional, promotional, or both?",
-      "answer": "Both. Transactional is per-user; promotional blasts hit segments of millions — the fan-out math is completely different for each.",
+      "question": "Is this transactional, promotional, or both, and how does that change the fan-out math?",
+      "answer": "Both. Transactional notifications are per-user; promotional blasts hit segments of millions - the fan-out math is completely different for each.",
       "unlocks": [
         "scope:workload"
       ]
@@ -260,10 +287,24 @@
       ]
     },
     {
-      "question": "How many users, and how many notifications each per day?",
+      "question": "What is the expected scale and volume - how many users, and how many notifications each per day?",
       "answer": "About 10M daily active users averaging ~10 notifications a day. Campaign bursts run 5-10x average — plan accordingly.",
       "unlocks": [
         "scale"
+      ]
+    },
+    {
+      "question": "Should urgent notifications bypass marketing preferences?",
+      "answer": "Yes for transactional messages such as OTP and payment alerts; marketing and operational messages respect opt-out and quiet hours.",
+      "unlocks": [
+        "functional:priority_policy"
+      ]
+    },
+    {
+      "question": "How many devices can one user have, and what happens to stale tokens?",
+      "answer": "Multiple devices per user, each with its own token. Providers report invalid tokens and we delete them from the registry.",
+      "unlocks": [
+        "functional:device_registry"
       ]
     }
   ],
@@ -276,29 +317,30 @@
   "rubric_anchors": {
     "requirements_gathering": {
       "1": "channels_differentiated == false AND burst_factor_banked == false",
-      "3": "count(requirements.scaleEstimates) >= 2 AND at_least_once_delivery_banked == true AND compliance_noted == true",
-      "5": "transactional_vs_promotional_split == true AND push_30s_sla_and_sms_rate_cap_banked == true"
+      "3": "count(requirements.scaleEstimates) >= 2 AND at_least_once_delivery_banked == true AND priority_classes_named == true",
+      "5": "transactional_vs_promotional_split == true AND compliance_and_quiet_hours_banked == true"
     },
     "data_modeling": {
       "1": "sync_send_in_api == true OR (idempotency_key_named == false AND dedupe_store_named == false)",
-      "3": "queue_decoupled == true AND delivery_state_db_modeled == true AND ('redis' in components or 'idempotency' in transcripts)",
-      "5": "partition_key_per_user_or_bucket == true AND ordering_tradeoff_stated == true AND dedupe_ttl_memory_bounded == true"
+      "3": "queue_decoupled == true AND delivery_state_db_modeled == true AND idempotency_key_named == true",
+      "5": "multi_device_token_registry_named == true AND dedupe_ttl_memory_bounded == true AND preference_cache_named == true"
     },
     "scalability_reasoning": {
       "1": "fanout_burst_addressed == false AND channel_rate_limiting == false",
       "3": "per_channel_queues == true AND retry_backoff == true AND 'dlq' in whiteboard_or_components",
-      "5": "backoff_and_jitter == true AND channel_backpressure == true AND priority_lane_isolation == true AND DLQ_runbook_defined == true"
+      "5": "provider_rate_pacing_named == true AND priority_lane_isolation == true AND DLQ_runbook_defined == true AND transactional_lane_protected == true"
     },
     "trade_off_articulation": {
       "1": "count(trade_off_articulation_evidence) == 0",
-      "3": "explicit_tradeoff_tokens_count >= 1 AND ('kafka' in transcripts OR 'dedupe' in transcripts)",
-      "5": "explicit_tradeoff_tokens_count >= 3 AND priority_isolation_cost_stated == true AND resolved_consistency_collisions == total_collisions"
+      "3": "explicit_tradeoff_tokens_count >= 1 AND at_least_once_vs_exactly_once_named == true",
+      "5": "explicit_tradeoff_tokens_count >= 3 AND transactional_reputation_separation_named == true AND resolved_consistency_collisions == total_collisions"
     }
   },
   "c9_signals": {
     "requirements_gathering": {
       "min_scale_estimates": 2,
-      "must_precede_storage": true
+      "must_precede_storage": true,
+      "require_priority_classes": true
     },
     "data_modeling": {
       "min_components": 4,
@@ -306,10 +348,12 @@
         "idempotency",
         "partition",
         "ttl"
-      ]
+      ],
+      "require_device_registry": true
     },
     "scalability_reasoning": {
       "require_dlq_or_jitter": true,
+      "require_provider_pacing": true,
       "min_whiteboard_edges": 3
     },
     "trade_off_articulation": {
@@ -324,42 +368,42 @@
   },
   "coach_report_anchors": {
     "requirements_gathering": {
-      "1": "Treats push, email, and SMS identically without asking about volume bursts, delivery semantics, or compliance quiet hours.",
-      "3": "Clarifies 10M DAU, 100M notifications/day (~1,150/sec avg, 5-10x burst), at-least-once delivery, and opt-out constraints before designing.",
-      "5": "Separates transactional vs promotional fan-out math upfront, bounds <30s push latency vs per-SMS cost caps, and locks down user preferences/CAN-SPAM compliance."
+      "1": "Accepts the notification brief without channel split, volume, priority or delivery guarantee.",
+      "3": "Separates channels and priorities, banks at-least-once delivery and notes compliance.",
+      "5": "Pins transactional versus marketing policy, quiet hours and provider constraints before choosing queues."
     },
     "data_modeling": {
-      "1": "Sends synchronously in the API handler or picks Kafka/SQL without defining delivery state, idempotency keys, or dedupe storage.",
-      "3": "Decouples trigger API from queues; stores notification history and uses a Redis TTL dedupe store or idempotency key to curb duplicate sends.",
-      "5": "Partitions delivery state by user_id/time bucket to prevent viral-campaign hot partitions, justifies Kafka vs SQS per ordering need, and bounds dedupe TTL window cost."
+      "1": "Sends synchronously in the API path or has no idempotency and dedupe state.",
+      "3": "Decouples ingestion through a queue, models delivery state and uses an idempotency key.",
+      "5": "Adds a multi-device token registry, bounded dedupe TTL and a preference cache with invalidation."
     },
     "scalability_reasoning": {
-      "1": "Ignores 5M-user blast fan-out bursts, third-party rate-limiting, and failed worker retries.",
-      "3": "Isolates per-channel workers/queues, applies retries with backoff, and handles basic dead-letter queue (DLQ) overflow.",
-      "5": "Prevents retry storms with exponential backoff + jitter, enforces per-channel backpressure on FCM/Twilio 429s, isolates transactional priority lanes, and defines DLQ replay/alerting runbooks."
+      "1": "Omits fan-out spikes and provider rate limits.",
+      "3": "Uses per-channel queues, retry backoff and a DLQ.",
+      "5": "Isolates the transactional lane, paces providers, bounds retries and keeps a DLQ replay runbook."
     },
     "trade_off_articulation": {
-      "1": "Asserts 'Kafka scales' without explaining partition ordering vs throughput or cost differences across SMS/email/push.",
-      "3": "Explains async durability vs <30s delivery or Redis dedupe cost when asked.",
-      "5": "Articulates priority isolation vs queue operational complexity, dedupe false-negative window vs memory footprint, and SMS cost-rate caps vs delivery SLA unprompted."
+      "1": "Asserts Kafka and retries without naming duplicate or latency costs.",
+      "3": "Names at-least-once versus exactly-once or one queue-isolation cost when asked.",
+      "5": "Prices priority isolation and separate transactional email reputation unprompted."
     }
   },
   "reference_sources": [
     {
-      "name": "Hello Interview - Notification System breakdown",
-      "url": "https://www.hellointerview.com/learn/system-design/in-a-hurry/problem-breakdowns",
-      "usage": "curation_time_only",
-      "provenance_type": "entry_authored_with_reference"
-    },
-    {
-      "name": "Discord - How Discord Stores Trillions of Messages (hot partitions, queue lessons)",
-      "url": "https://discord.com/blog/how-discord-stores-trillions-of-messages",
+      "name": "System Design Interview: Notification Service (Push, SMS, Email at Scale)",
+      "url": "https://techinterview.org/post/3233461699/system-design-notification-service",
       "usage": "curation_time_only",
       "provenance_type": "external_reference"
     },
     {
-      "name": "ByteByteGo system-design-101 (queue patterns, async architecture)",
-      "url": "https://github.com/ByteByteGoHq/system-design-101",
+      "name": "DesignGurus - Notification System Case Study (Push, Email, SMS, In-App)",
+      "url": "https://designgurus.substack.com/p/system-design-case-study-how-to-design-75c",
+      "usage": "curation_time_only",
+      "provenance_type": "entry_authored_with_reference"
+    },
+    {
+      "name": "ScaleInterview - Design a Notification System",
+      "url": "https://scaleinterview.ai/learn/system-design/notification-system",
       "usage": "curation_time_only",
       "provenance_type": "external_reference"
     }
