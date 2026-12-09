@@ -185,7 +185,7 @@ DesignDojo - Dataset & Eval Suite Validation
     Loaded 18 cases in Model-Qualification Suite
 ------------------------------------------------------------
 SUCCESS: All datasets, fixtures, and eval suites are consistent and valid!
-Summary: 4 problems | 17 fixtures | 17 frozen cases | 22 dev cases | 10 held-out cases | 18 mq cases
+Summary: 10 problems | 17 fixtures | 17 frozen cases | 22 dev cases | 10 held-out cases | 18 mq cases
 ============================================================
 ```
 

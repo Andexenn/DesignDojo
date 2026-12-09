@@ -1,0 +1,412 @@
+{
+  "id": "chat-messaging",
+  "title": "Design a Chat Messaging System",
+  "belt_range": {
+    "floor": "yellow",
+    "ceiling": "black"
+  },
+  "prompt": "Design a real-time chat system for one-to-one and group conversations. Messages must arrive in order per conversation, survive reconnects, and support unread counts and read receipts.",
+  "structural_metadata": {
+    "template_id": "chat_messaging",
+    "canonical_architecture": "Client -> WebSocket Gateway -> Message Service -> Kafka + Chat Store + Presence Service",
+    "stakeholders": 2,
+    "completeness_categories": [
+      "message_ordering_per_conversation",
+      "history_pagination_and_index",
+      "group_fanout_bound",
+      "presence_and_receipts",
+      "offline_replay_window"
+    ],
+    "breaking_parameters": [
+      "A 10M-member group with synchronous per-member fanout melts the delivery queue",
+      "Per-sender clocks break conversation order when two devices write at the same instant",
+      "An offline client returning after days replays the entire conversation instead of a bounded window"
+    ],
+    "parameter_tuples": [
+      {
+        "tuple_id": "chat_yellow",
+        "calibrated_belt": "yellow",
+        "num_consistency_collisions": 1,
+        "consistency_collisions": [
+          {
+            "id": "C-1",
+            "req_a": "Every reader sees the same message order in a conversation",
+            "req_b": "Multiple senders can write from different regions without coordination",
+            "tension": "client timestamps order by wall clock, not causality, so a shared server sequence is needed per conversation"
+          }
+        ],
+        "num_completeness_categories": 3,
+        "num_assumed_basis_ticks_expected": 1,
+        "architectural_thresholds_crossed": 1,
+        "num_stakeholders": 1,
+        "realtime_and_eventual_both_required": false,
+        "canonical_architecture_survives": true,
+        "breaking_reasons": [],
+        "scale_input": {
+          "writes_per_day": 10000000,
+          "read_write_ratio": 5.0,
+          "record_bytes": 400,
+          "retention_years": 2,
+          "peak_factor": 3.0
+        },
+        "clarification_overrides": {
+          "scale": "About 10M messages a day across many small conversations, and reads outnumber writes roughly 5 to 1.",
+          "retention": "Keep message history for two years."
+        }
+      },
+      {
+        "tuple_id": "chat_green",
+        "calibrated_belt": "green",
+        "num_consistency_collisions": 2,
+        "consistency_collisions": [
+          {
+            "id": "C-1",
+            "req_a": "Every reader sees the same message order in a conversation",
+            "req_b": "Multiple senders can write from different regions without coordination",
+            "tension": "client timestamps order by wall clock, not causality, so a shared server sequence is needed per conversation"
+          },
+          {
+            "id": "C-2",
+            "req_a": "Bounded delivery work per group message",
+            "req_b": "Every member receives the message promptly",
+            "tension": "synchronous fanout to millions of members is unbounded, so large groups need pull or batched fanout"
+          }
+        ],
+        "num_completeness_categories": 4,
+        "num_assumed_basis_ticks_expected": 1,
+        "architectural_thresholds_crossed": 2,
+        "num_stakeholders": 1,
+        "realtime_and_eventual_both_required": false,
+        "canonical_architecture_survives": true,
+        "breaking_reasons": [],
+        "scale_input": {
+          "writes_per_day": 100000000,
+          "read_write_ratio": 5.0,
+          "record_bytes": 400,
+          "retention_years": 3,
+          "peak_factor": 4.0
+        },
+        "clarification_overrides": {
+          "scale": "About 100M messages a day across multiple regions, and reads outnumber writes roughly 5 to 1.",
+          "retention": "Keep message history for three years."
+        }
+      },
+      {
+        "tuple_id": "chat_blue",
+        "calibrated_belt": "blue",
+        "num_consistency_collisions": 3,
+        "consistency_collisions": [
+          {
+            "id": "C-1",
+            "req_a": "Every reader sees the same message order in a conversation",
+            "req_b": "Multiple senders can write from different regions without coordination",
+            "tension": "client timestamps order by wall clock, not causality, so a shared server sequence is needed per conversation"
+          },
+          {
+            "id": "C-2",
+            "req_a": "Bounded delivery work per group message",
+            "req_b": "Every member receives the message promptly",
+            "tension": "synchronous fanout to millions of members is unbounded, so large groups need pull or batched fanout"
+          },
+          {
+            "id": "C-3",
+            "req_a": "Unread counts stay accurate across devices",
+            "req_b": "Receipts arrive continuously for active conversations",
+            "tension": "a counter update per receipt creates a hot row, while periodic aggregation makes counts briefly stale"
+          }
+        ],
+        "num_completeness_categories": 4,
+        "num_assumed_basis_ticks_expected": 2,
+        "architectural_thresholds_crossed": 2,
+        "num_stakeholders": 1,
+        "realtime_and_eventual_both_required": false,
+        "canonical_architecture_survives": false,
+        "breaking_reasons": [
+          "A 10M-member group with synchronous per-member fanout melts the delivery queue",
+          "Per-sender clocks break conversation order when two devices write at the same instant",
+          "An offline client returning after days replays the entire conversation instead of a bounded window"
+        ],
+        "scale_input": {
+          "writes_per_day": 500000000,
+          "read_write_ratio": 5.0,
+          "record_bytes": 400,
+          "retention_years": 3,
+          "peak_factor": 4.0
+        },
+        "clarification_overrides": {
+          "scale": "About 500M messages a day across multiple regions, and reads outnumber writes roughly 5 to 1.",
+          "retention": "Keep message history for three years with cold storage after one year."
+        }
+      },
+      {
+        "tuple_id": "chat_black",
+        "calibrated_belt": "black",
+        "num_consistency_collisions": 3,
+        "consistency_collisions": [
+          {
+            "id": "C-1",
+            "req_a": "Every reader sees the same message order in a conversation",
+            "req_b": "Multiple senders can write from different regions without coordination",
+            "tension": "client timestamps order by wall clock, not causality, so a shared server sequence is needed per conversation"
+          },
+          {
+            "id": "C-2",
+            "req_a": "Bounded delivery work per group message",
+            "req_b": "Every member receives the message promptly",
+            "tension": "synchronous fanout to millions of members is unbounded, so large groups need pull or batched fanout"
+          },
+          {
+            "id": "C-3",
+            "req_a": "Unread counts stay accurate across devices",
+            "req_b": "Receipts arrive continuously for active conversations",
+            "tension": "a counter update per receipt creates a hot row, while periodic aggregation makes counts briefly stale"
+          }
+        ],
+        "num_completeness_categories": 5,
+        "num_assumed_basis_ticks_expected": 2,
+        "architectural_thresholds_crossed": 3,
+        "num_stakeholders": 2,
+        "realtime_and_eventual_both_required": true,
+        "canonical_architecture_survives": false,
+        "breaking_reasons": [
+          "A 10M-member group with synchronous per-member fanout melts the delivery queue",
+          "Per-sender clocks break conversation order when two devices write at the same instant",
+          "An offline client returning after days replays the entire conversation instead of a bounded window"
+        ],
+        "scale_input": {
+          "writes_per_day": 2000000000,
+          "read_write_ratio": 5.0,
+          "record_bytes": 400,
+          "retention_years": 5,
+          "peak_factor": 5.0
+        },
+        "clarification_overrides": {
+          "scale": "About 2B messages a day across global readers, and reads outnumber writes roughly 5 to 1.",
+          "retention": "Keep five years of history with tiered cold storage."
+        }
+      }
+    ]
+  },
+  "seed_requirements": {
+    "scale": "Scoped per session tuple via scale_input; the Analyst answers exact volume and read ratio from the frozen bank.",
+    "latency": "a delivered message should reach online recipients within 500ms p95",
+    "durability": "an acknowledged message must not be lost after a node crash",
+    "consistency": "messages in one conversation must be totally ordered for every reader",
+    "functional": [
+      "send and receive messages in one-to-one and group chats",
+      "persist history and paginate it by conversation",
+      "track unread counts and read receipts",
+      "resume delivery after a client reconnects"
+    ]
+  },
+  "expected_components": [
+    "Load Balancer",
+    "API Gateway",
+    "Kafka",
+    "Cassandra",
+    "Redis",
+    "WebSocket Gateway",
+    "APNs",
+    "FCM",
+    "S3"
+  ],
+  "expected_decisions": [
+    "Server-assigned sequence number versus client timestamp for message order",
+    "One row per message versus a per-conversation stream for history",
+    "Fanout-on-write versus pull-on-read for large group delivery",
+    "Client message id scoped by sender and device versus a server-only id",
+    "Per-conversation sequence number versus client wall-clock timestamps",
+    "Fanout-on-write versus pull-on-read for large groups",
+    "Connection registry routing versus broker-only delivery",
+    "Delivery receipts, read receipts and presence as separate states"
+  ],
+  "common_pitfalls": [
+    "Ordering messages by client wall-clock time",
+    "Scanning the whole conversation table to build a single page of history",
+    "Writing one delivery row per member of a huge group on the send path",
+    "Storing receipts as a counter update on the message row",
+    "No bounded offline replay window for dormant clients",
+    "Creating a duplicate message when a client retries after a lost ACK",
+    "Letting a slow client grow an unbounded gateway outbound buffer",
+    "Using a stale connection registry entry after a deploy or reconnect",
+    "Treating a read receipt as proof of delivery",
+    "Replaying full history after reconnect instead of a bounded cursor"
+  ],
+  "question_bank": {
+    "data_architect": [
+      "What is the message table key, and how do you page a conversation without scanning history?",
+      "How do you order messages when two senders write at nearly the same time?",
+      "Do you store one row per message or a per-conversation stream, and what does each cost at read time?",
+      "How do you model delivery and read receipts without an update storm?",
+      "What index serves unread counts per user?",
+      "How do you deduplicate a retried send using client message id and device scope?",
+      "What do sent, delivered and read each mean in your protocol?",
+      "How does the connection registry route a message to the right WebSocket gateway?"
+    ],
+    "scalability_skeptic": [
+      "At 10x traffic, what breaks first: the message store, the presence service, or the fanout workers?",
+      "A 10M-member group sends one message, so how does delivery fan out without a queue meltdown?",
+      "What happens to in-flight messages when a chat node dies after acknowledging the write?",
+      "How do you reconnect a mobile client that was offline for three days without replaying everything?",
+      "If the primary region fails, what do users see and what messages can be lost?",
+      "What happens when a message is accepted but the sender's ACK is lost?",
+      "How do you cap gateway memory when a slow client stops reading?"
+    ],
+    "hiring_manager": [
+      "Which consistency choice in your chat design would you defend as worth the latency cost?",
+      "Which ordering or delivery guarantee would you weaken first under load, and why?"
+    ]
+  },
+  "post_session_signals": [
+    "Did the candidate ask about group size and message retention before choosing a store?",
+    "Did the candidate separate message ordering from delivery receipts?",
+    "Did the candidate name a bounded replay or cursor for reconnects?",
+    "Did the candidate identify group fanout as the scaling fault line?",
+    "Did the candidate separate durable acceptance from delivery and read receipts?",
+    "Did the candidate scope the message idempotency key to sender and device?",
+    "Did the candidate define a bounded reconnect cursor instead of full replay?",
+    "Did the candidate name connection-registry staleness or session epochs?"
+  ],
+  "clarification_bank": [
+    {
+      "question": "What is the expected volume and read-to-write ratio?",
+      "answer": "The session brief pins the exact volume and read-to-write ratio in the frozen bank.",
+      "unlocks": [
+        "scale",
+        "read_write_ratio"
+      ]
+    },
+    {
+      "question": "How long is data retained?",
+      "answer": "Retention is fixed per session brief and is stated in the frozen bank.",
+      "unlocks": [
+        "retention"
+      ]
+    },
+    {
+      "question": "What consistency guarantee is required?",
+      "answer": "Messages in one conversation need a single total order. Cross-conversation ordering and global clocks are not required.",
+      "unlocks": [
+        "consistency"
+      ]
+    },
+    {
+      "question": "What is in scope for the first version?",
+      "answer": "First version covers one-to-one and group text chat with history and receipts. Voice, video and federation can wait.",
+      "unlocks": [
+        "functional:group_chat_v1"
+      ]
+    },
+    {
+      "question": "What is the maximum group size, and how long is offline delivery retained?",
+      "answer": "Groups cap at 100 participants. Undelivered messages are retained for 30 days and replayed on reconnect.",
+      "unlocks": [
+        "functional:group_and_offline"
+      ]
+    },
+    {
+      "question": "Are delivery and read receipts required separately?",
+      "answer": "Yes. Sent means durably accepted, delivered means a recipient device acknowledged it, and read is a separate client signal.",
+      "unlocks": [
+        "functional:receipts"
+      ]
+    }
+  ],
+  "rubric": {
+    "requirements_gathering": 20,
+    "data_modeling": 25,
+    "scalability_reasoning": 30,
+    "trade_off_articulation": 25
+  },
+  "rubric_anchors": {
+    "requirements_gathering": {
+      "1": "scale_questions_before_first_component == false AND count(requirements.scaleEstimates) == 0",
+      "3": "count(requirements.scaleEstimates) >= 2 AND group_size_bound_named == true AND offline_window_named == true",
+      "5": "count(requirements.scaleEstimates) >= 3 AND receipt_semantics_separated == true AND multi_device_scope_named == true"
+    },
+    "data_modeling": {
+      "1": "count(componentsMentioned) <= 1 AND conversation_key_named == false",
+      "3": "conversation_key_includes('conversation_id') == true AND message_sequence_named == true AND history_index_named == true",
+      "5": "conversation_key_includes('conversation_id') == true AND idempotency_scope_named == true AND connection_registry_named == true"
+    },
+    "scalability_reasoning": {
+      "1": "has_cache_or_queue == false AND fanout_bound_named == false",
+      "3": "websocket_gateway_named == true AND broker_or_queue_named == true AND offline_push_named == true",
+      "5": "large_group_fanout_bounded == true AND reconnect_cursor_named == true AND gateway_buffer_bound_named == true"
+    },
+    "trade_off_articulation": {
+      "1": "count(trade_off_articulation_evidence) == 0",
+      "3": "explicit_tradeoff_tokens_count >= 1 AND ordering_scope_named == true",
+      "5": "explicit_tradeoff_tokens_count >= 3 AND idempotency_vs_retry_named == true AND push_vs_pull_named == true"
+    }
+  },
+  "c9_signals": {
+    "requirements_gathering": {
+      "min_scale_estimates": 2,
+      "must_precede_storage": true,
+      "require_group_bound": true
+    },
+    "data_modeling": {
+      "min_components": 3,
+      "required_key_terms": [
+        "conversation_id",
+        "sequence",
+        "idempotency"
+      ]
+    },
+    "scalability_reasoning": {
+      "require_gateway_and_broker": true,
+      "require_reconnect_cursor": true
+    },
+    "trade_off_articulation": {
+      "min_tradeoff_quotes": 2,
+      "decision_tokens": [
+        "ordering",
+        "fanout",
+        "receipt"
+      ]
+    }
+  },
+  "coach_report_anchors": {
+    "requirements_gathering": {
+      "1": "Accepts the chat brief without asking group size, offline retention or receipt semantics.",
+      "3": "Bounds group size and offline retention, then derives message and connection counts.",
+      "5": "Separates sent, delivered and read, covers multi-device sync, and pins the offline window before choosing a store."
+    },
+    "data_modeling": {
+      "1": "Names a message table or KV store without an ordering key or history index.",
+      "3": "Keys messages by conversation with a server-assigned sequence and a paging index.",
+      "5": "Scopes the idempotency key to sender and device, keeps per-conversation order, and separates the connection registry from durable state."
+    },
+    "scalability_reasoning": {
+      "1": "Omits fanout bounds, reconnect and gateway memory limits.",
+      "3": "Adds WebSocket gateways, a broker and offline push for disconnected users.",
+      "5": "Bounds large-group fanout, caps slow-client buffers, and replays from a cursor after reconnect."
+    },
+    "trade_off_articulation": {
+      "1": "Asserts WebSockets and a database without naming ordering or delivery costs.",
+      "3": "Names per-conversation ordering or one push-versus-pull trade-off when asked.",
+      "5": "Prices ordering scope, idempotency retention and push-versus-pull fanout unprompted."
+    }
+  },
+  "reference_sources": [
+    {
+      "name": "Hello Interview - Design a Messaging App Like WhatsApp",
+      "url": "https://www.hellointerview.com/learn/system-design/problem-breakdowns/whatsapp",
+      "usage": "curation_time_only",
+      "provenance_type": "entry_authored_with_reference"
+    },
+    {
+      "name": "WhatsApp System Design: Building a Reliable Messaging Platform",
+      "url": "https://dev.to/mangeshmandlik/whatsapp-system-design-building-a-reliable-messaging-platform-483e",
+      "usage": "curation_time_only",
+      "provenance_type": "external_reference"
+    },
+    {
+      "name": "System Design Primer (donnemartin)",
+      "url": "https://github.com/donnemartin/system-design-primer",
+      "usage": "curation_time_only",
+      "provenance_type": "external_reference"
+    }
+  ]
+}

@@ -112,9 +112,10 @@ expected, not an error to fix.
 
 ---
 
-## 4. The Dojo Lobby (`DojoLobby.tsx`)
+## 4. The Dojo Lobby (`/`, `DojoLobby.tsx`)
 
-The lobby is the entry point before a session starts.
+The lobby is the entry point before a session starts. It is served at `/`; starting a session
+moves the browser to `/arena/`.
 
 - **Kata catalogue.** A searchable, belt-filterable grid of katas. Filtering matches title,
   prompt and id; the belt filter keeps katas whose `[floor, ceiling]` range includes the
@@ -149,7 +150,7 @@ Actions map to `PATCH /interview/{session_id}` and `DELETE /interview/{session_i
 
 ---
 
-## 6. The arena (`app/page.tsx`)
+## 6. The arena (`/arena/`, `app/(dojo)/dojo-app.tsx`)
 
 ### Chat turns
 

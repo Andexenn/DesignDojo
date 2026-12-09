@@ -1,0 +1,380 @@
+{
+  "id": "payment-ledger",
+  "title": "Design a Payment Ledger",
+  "belt_range": {
+    "floor": "green",
+    "ceiling": "black"
+  },
+  "prompt": "Design a double-entry payment ledger for an e-commerce platform. Transfers must be idempotent, balances must never be overwritten, and provider timeouts must not create double charges.",
+  "structural_metadata": {
+    "template_id": "payment_ledger",
+    "canonical_architecture": "Client -> API Gateway -> Payment Service -> Ledger DB -> Provider Gateway + Reconciliation",
+    "stakeholders": 3,
+    "completeness_categories": [
+      "idempotency_key_lifecycle",
+      "double_entry_invariants",
+      "hold_and_settlement_state",
+      "provider_timeout_recovery",
+      "reconciliation_replay"
+    ],
+    "breaking_parameters": [
+      "A provider timeout after a successful charge creates a double charge unless the ledger keys every attempt",
+      "Two regions both accept the same transfer during failover and violate the balance invariant",
+      "Reconciliation cannot replay a day of events because the ledger overwrote balances instead of appending entries"
+    ],
+    "parameter_tuples": [
+      {
+        "tuple_id": "pay_green",
+        "calibrated_belt": "green",
+        "num_consistency_collisions": 2,
+        "consistency_collisions": [
+          {
+            "id": "C-1",
+            "req_a": "A transfer is recorded once even when clients retry",
+            "req_b": "The ledger accepts writes from many service instances",
+            "tension": "without a scoped idempotency key, two instances create duplicate entries for one intent"
+          },
+          {
+            "id": "C-2",
+            "req_a": "Debit and credit are atomic",
+            "req_b": "The ledger stays available during a region failure",
+            "tension": "cross-region synchronous commit is slow, while active-active writes can violate the balance invariant"
+          }
+        ],
+        "num_completeness_categories": 4,
+        "num_assumed_basis_ticks_expected": 1,
+        "architectural_thresholds_crossed": 2,
+        "num_stakeholders": 1,
+        "realtime_and_eventual_both_required": false,
+        "canonical_architecture_survives": true,
+        "breaking_reasons": [],
+        "scale_input": {
+          "transactions_per_day": 5000000,
+          "read_write_ratio": 1.0,
+          "record_bytes": 1000,
+          "retention_years": 7,
+          "peak_factor": 4.0
+        },
+        "clarification_overrides": {
+          "scale": "About 5M ledger transfers a day for one commerce platform, with a balanced read-to-write ratio.",
+          "retention": "Keep ledger entries for seven years for audit."
+        }
+      },
+      {
+        "tuple_id": "pay_blue",
+        "calibrated_belt": "blue",
+        "num_consistency_collisions": 3,
+        "consistency_collisions": [
+          {
+            "id": "C-1",
+            "req_a": "A transfer is recorded once even when clients retry",
+            "req_b": "The ledger accepts writes from many service instances",
+            "tension": "without a scoped idempotency key, two instances create duplicate entries for one intent"
+          },
+          {
+            "id": "C-2",
+            "req_a": "Debit and credit are atomic",
+            "req_b": "The ledger stays available during a region failure",
+            "tension": "cross-region synchronous commit is slow, while active-active writes can violate the balance invariant"
+          },
+          {
+            "id": "C-3",
+            "req_a": "Provider timeouts are handled without double charging",
+            "req_b": "The user gets a fast response",
+            "tension": "the service cannot know whether the provider charged, so it must persist the attempt and reconcile before retrying"
+          }
+        ],
+        "num_completeness_categories": 4,
+        "num_assumed_basis_ticks_expected": 2,
+        "architectural_thresholds_crossed": 2,
+        "num_stakeholders": 1,
+        "realtime_and_eventual_both_required": false,
+        "canonical_architecture_survives": false,
+        "breaking_reasons": [
+          "A provider timeout after a successful charge creates a double charge unless the ledger keys every attempt",
+          "Two regions both accept the same transfer during failover and violate the balance invariant",
+          "Reconciliation cannot replay a day of events because the ledger overwrote balances instead of appending entries"
+        ],
+        "scale_input": {
+          "transactions_per_day": 50000000,
+          "read_write_ratio": 1.0,
+          "record_bytes": 1000,
+          "retention_years": 7,
+          "peak_factor": 5.0
+        },
+        "clarification_overrides": {
+          "scale": "About 50M ledger transfers a day across several regions, with a balanced read-to-write ratio.",
+          "retention": "Keep ledger entries for seven years with cold archive after two years."
+        }
+      },
+      {
+        "tuple_id": "pay_black",
+        "calibrated_belt": "black",
+        "num_consistency_collisions": 3,
+        "consistency_collisions": [
+          {
+            "id": "C-1",
+            "req_a": "A transfer is recorded once even when clients retry",
+            "req_b": "The ledger accepts writes from many service instances",
+            "tension": "without a scoped idempotency key, two instances create duplicate entries for one intent"
+          },
+          {
+            "id": "C-2",
+            "req_a": "Debit and credit are atomic",
+            "req_b": "The ledger stays available during a region failure",
+            "tension": "cross-region synchronous commit is slow, while active-active writes can violate the balance invariant"
+          },
+          {
+            "id": "C-3",
+            "req_a": "Provider timeouts are handled without double charging",
+            "req_b": "The user gets a fast response",
+            "tension": "the service cannot know whether the provider charged, so it must persist the attempt and reconcile before retrying"
+          }
+        ],
+        "num_completeness_categories": 5,
+        "num_assumed_basis_ticks_expected": 2,
+        "architectural_thresholds_crossed": 3,
+        "num_stakeholders": 2,
+        "realtime_and_eventual_both_required": true,
+        "canonical_architecture_survives": false,
+        "breaking_reasons": [
+          "A provider timeout after a successful charge creates a double charge unless the ledger keys every attempt",
+          "Two regions both accept the same transfer during failover and violate the balance invariant",
+          "Reconciliation cannot replay a day of events because the ledger overwrote balances instead of appending entries"
+        ],
+        "scale_input": {
+          "transactions_per_day": 200000000,
+          "read_write_ratio": 1.0,
+          "record_bytes": 1000,
+          "retention_years": 10,
+          "peak_factor": 6.0
+        },
+        "clarification_overrides": {
+          "scale": "About 200M ledger transfers a day with strict audit requirements, with a balanced read-to-write ratio.",
+          "retention": "Keep ten years of ledger entries with tiered audit storage."
+        }
+      }
+    ]
+  },
+  "seed_requirements": {
+    "scale": "Scoped per session tuple via scale_input; the Analyst answers exact volume and read ratio from the frozen bank.",
+    "latency": "a ledger write should commit within 200ms p95",
+    "durability": "a committed entry must survive any single node or region failure",
+    "consistency": "every transfer is atomic and balances are derived from immutable entries",
+    "functional": [
+      "record debits and credits as immutable double-entry rows",
+      "make transfer requests idempotent across retries",
+      "hold and release funds before settlement",
+      "reconcile provider charges against ledger entries"
+    ]
+  },
+  "expected_components": [
+    "Load Balancer",
+    "API Gateway",
+    "Postgres",
+    "Kafka",
+    "Redis",
+    "Reconciliation Worker",
+    "S3",
+    "DLQ"
+  ],
+  "expected_decisions": [
+    "Append-only double-entry rows versus mutable account balances",
+    "Idempotency key stored with the transfer versus derived from request payload",
+    "Single-region strong consistency versus multi-region availability for payment writes",
+    "Idempotency key plus request hash versus a key alone",
+    "Append-only double-entry journal versus mutable account balances",
+    "Saga with compensations versus two-phase commit across a PSP",
+    "Tokenized card data versus storing or encrypting PAN",
+    "Daily settlement file reconciliation versus ad hoc provider queries"
+  ],
+  "common_pitfalls": [
+    "Updating a balance column in place instead of appending entries",
+    "Treating a provider timeout as a failure and retrying blindly",
+    "Using a request hash as the idempotency key without a scope",
+    "Letting two regions accept the same transfer during failover",
+    "Reconciliation that cannot replay ledger history",
+    "Accepting the same idempotency key with a different request body",
+    "Using floating point for money instead of integer minor units",
+    "Trying two-phase commit with a PSP that only exposes HTTP APIs",
+    "No break report for acquirer-only, ledger-only or amount-mismatch rows",
+    "Trusting host clocks instead of a single ledger sequencer"
+  ],
+  "question_bank": {
+    "data_architect": [
+      "What is the ledger schema, and why is every balance derived rather than overwritten?",
+      "How do you make a transfer idempotent when the client retries?",
+      "What key orders entries within one account?",
+      "How do you model holds and settlement states without losing money on restart?",
+      "What isolation level do you need for double-entry writes?",
+      "How does the idempotency record store request hash and response to handle a conflicting retry?",
+      "How many ledger entries does one charge create, and why?",
+      "How do balances stay derivable from an append-only journal?"
+    ],
+    "scalability_skeptic": [
+      "At 10x traffic, what fails first: the ledger database, the payment gateway, or reconciliation?",
+      "A payment provider times out after charging the card, so how do you recover without double charging?",
+      "What happens if the ledger primary dies after the debit commits but before the credit?",
+      "How do you keep two regions from both accepting the same transfer?",
+      "How do you replay a day of events when reconciliation finds a mismatch?",
+      "What happens when the PSP times out after a successful charge?",
+      "How do you reconcile a settlement file with acquirer-only and ledger-only breaks?"
+    ],
+    "hiring_manager": [
+      "Which failure in your payment design is the most expensive, and how did you bound it?",
+      "Which control would you never remove, even under launch pressure, and why?"
+    ]
+  },
+  "post_session_signals": [
+    "Did the candidate ask about transfer volume, provider behavior and settlement windows before choosing a store?",
+    "Did the candidate keep append-only entries and derive balances?",
+    "Did the candidate make the idempotency key explicit and scoped?",
+    "Did the candidate address the provider-timeout double-charge path before the Skeptic raised it?",
+    "Did the candidate store the request hash with the idempotency key?",
+    "Did the candidate keep the ledger append-only and derive balances?",
+    "Did the candidate model the PSP timeout with a recoverable in-flight state?",
+    "Did the candidate name reconciliation break categories?"
+  ],
+  "clarification_bank": [
+    {
+      "question": "What is the expected volume and read-to-write ratio?",
+      "answer": "The session brief pins the exact volume and read-to-write ratio in the frozen bank.",
+      "unlocks": [
+        "scale",
+        "read_write_ratio"
+      ]
+    },
+    {
+      "question": "How long is data retained?",
+      "answer": "Retention is fixed per session brief and is stated in the frozen bank.",
+      "unlocks": [
+        "retention"
+      ]
+    },
+    {
+      "question": "What consistency guarantee is required?",
+      "answer": "Transfers require strong consistency and atomic debit plus credit. Cross-region availability must never trade away the balance invariant.",
+      "unlocks": [
+        "consistency"
+      ]
+    },
+    {
+      "question": "What is in scope for the first version?",
+      "answer": "First version covers double-entry transfers, holds, idempotency and reconciliation. Refunds and multi-currency can wait.",
+      "unlocks": [
+        "functional:ledger_v1"
+      ]
+    },
+    {
+      "question": "Do we store card numbers?",
+      "answer": "No. Card data is tokenized by the provider; only the token and last four digits enter our systems.",
+      "unlocks": [
+        "functional:card_data"
+      ]
+    },
+    {
+      "question": "Which flows must the first version support?",
+      "answer": "Pay-in, pay-out, holds, refunds and daily reconciliation. Multi-currency can wait.",
+      "unlocks": [
+        "functional:money_flows"
+      ]
+    }
+  ],
+  "rubric": {
+    "requirements_gathering": 20,
+    "data_modeling": 25,
+    "scalability_reasoning": 30,
+    "trade_off_articulation": 25
+  },
+  "rubric_anchors": {
+    "requirements_gathering": {
+      "1": "scale_questions_before_first_component == false AND count(requirements.scaleEstimates) == 0",
+      "3": "count(requirements.scaleEstimates) >= 2 AND pay_in_and_pay_out_named == true AND reconciliation_required == true",
+      "5": "count(requirements.scaleEstimates) >= 3 AND card_data_scope_named == true AND currency_and_rounding_named == true"
+    },
+    "data_modeling": {
+      "1": "count(componentsMentioned) <= 1 AND ledger_key_named == false",
+      "3": "ledger_key_includes('entry_id') == true AND append_only_named == true AND balance_derived_named == true",
+      "5": "ledger_key_includes('txn_id') == true AND request_hash_named == true AND materialized_balance_view_named == true"
+    },
+    "scalability_reasoning": {
+      "1": "has_cache_or_queue == false AND reconciliation_named == false",
+      "3": "idempotency_ttl_named == true AND saga_or_workflow_named == true AND provider_timeout_handled == true",
+      "5": "break_report_categories_named == true AND trusted_clock_named == true AND cross_region_active_active_rejected == true"
+    },
+    "trade_off_articulation": {
+      "1": "count(trade_off_articulation_evidence) == 0",
+      "3": "explicit_tradeoff_tokens_count >= 1 AND saga_vs_two_phase_commit_named == true",
+      "5": "explicit_tradeoff_tokens_count >= 3 AND tokenization_vs_pci_scope_named == true AND consistency_vs_availability_named == true"
+    }
+  },
+  "c9_signals": {
+    "requirements_gathering": {
+      "min_scale_estimates": 2,
+      "must_precede_storage": true,
+      "require_reconciliation": true
+    },
+    "data_modeling": {
+      "min_components": 3,
+      "required_key_terms": [
+        "entry_id",
+        "append_only",
+        "balance"
+      ]
+    },
+    "scalability_reasoning": {
+      "require_idempotency_and_saga": true,
+      "require_break_report": true
+    },
+    "trade_off_articulation": {
+      "min_tradeoff_quotes": 2,
+      "decision_tokens": [
+        "idempotency",
+        "saga",
+        "tokenization"
+      ]
+    }
+  },
+  "coach_report_anchors": {
+    "requirements_gathering": {
+      "1": "Accepts the payment brief without pay-in/pay-out scope, provider role or reconciliation.",
+      "3": "Separates pay-in and pay-out, and makes reconciliation an explicit requirement.",
+      "5": "Pins card-data scope, currency rounding and provider boundaries before choosing a ledger store."
+    },
+    "data_modeling": {
+      "1": "Names a database without an append-only ledger or derived-balance rule.",
+      "3": "Keys entries by entry id, appends debits and credits, and derives balances.",
+      "5": "Clusters by transaction id, stores the idempotency request hash, and treats balances as a materialized view."
+    },
+    "scalability_reasoning": {
+      "1": "Omits idempotency, PSP failure and reconciliation.",
+      "3": "Adds an idempotency TTL, a saga for multi-step flows and a provider-timeout path.",
+      "5": "Names settlement break categories, a trusted clock, and rejects active-active writes that break the balance invariant."
+    },
+    "trade_off_articulation": {
+      "1": "Asserts a ledger table and retries without naming correctness costs.",
+      "3": "Names saga versus two-phase commit when asked.",
+      "5": "Prices tokenization against PCI scope and consistency against availability unprompted."
+    }
+  },
+  "reference_sources": [
+    {
+      "name": "Pragmatic Engineer - Designing a Payment System (Alex Xu chapter)",
+      "url": "https://newsletter.pragmaticengineer.com/p/designing-a-payment-system",
+      "usage": "curation_time_only",
+      "provenance_type": "entry_authored_with_reference"
+    },
+    {
+      "name": "Payment System - Idempotency, double-entry ledger, sagas, reconciliation",
+      "url": "https://systeminternals.dev/system-design/payment-system",
+      "usage": "curation_time_only",
+      "provenance_type": "external_reference"
+    },
+    {
+      "name": "BytePatterns - Design a Payment System: Double-Entry Ledger and Idempotency",
+      "url": "https://bytepatterns.com/blog/design-a-payment-system-double-entry-ledger",
+      "usage": "curation_time_only",
+      "provenance_type": "external_reference"
+    }
+  ]
+}

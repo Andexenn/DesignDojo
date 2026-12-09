@@ -179,19 +179,32 @@
     "Base62 Encoding",
     "Cache Layer (Redis/Memcached)",
     "Relational or KV Store (Postgres / DynamoDB / Cassandra)",
-    "Rate Limiter"
+    "Rate Limiter",
+    "CDN",
+    "DNS"
   ],
   "expected_decisions": [
     "301 vs 302 redirect semantics under analytics scope",
     "Pre-allocated KGS ranges vs central auto-increment vs hash-with-collision-check",
-    "Hot-key cache stampede mitigation and partition key selection"
+    "Hot-key cache stampede mitigation and partition key selection",
+    "Base62 versus URL-safe Base64 for short-code encoding",
+    "Six-character versus seven-character code space (62^6 vs 62^7)",
+    "Deduplicate repeated long URLs versus issuing independent short codes",
+    "Asynchronous click analytics through Kafka versus synchronous counter updates",
+    "CDN edge caching with browser revalidation versus origin-only redirects"
   ],
   "common_pitfalls": [
     "Naive central counter for ID generation — single point of failure plus enumerable codes",
     "Forgetting the 301 vs 302 trade-off (301 gets cached by browsers, killing click analytics)",
     "No caching layer for a heavily read-biased workload",
     "Hash-of-URL key generation without collision handling",
-    "Sharding by short code without discussing hot partitions on viral links"
+    "Sharding by short code without discussing hot partitions on viral links",
+    "Using Base64 '+' and '/' characters in a URL path",
+    "No read replicas or cache TTL aligned with link expiry",
+    "Writing click counters synchronously on the redirect hot path",
+    "No expiry cleanup or soft-delete step before purging rows",
+    "No abuse controls for malicious or spam URLs",
+    "Assuming a freshly minted code is readable in every region instantly"
   ],
   "question_bank": {
     "data_architect": [
@@ -199,24 +212,37 @@
       "Walk me through the data model. What is the primary key — and why the short code as partition key?",
       "Compare key generation strategies: central auto-increment vs pre-allocated ID ranges vs hash-with-collision-check. Which do you pick and why?",
       "If you shard, what is the partition key — and how do you avoid a hot partition on a viral link?",
-      "Between HTTP 301 and 302, one quietly breaks your click analytics — which do you pick and why?"
+      "Between HTTP 301 and 302, one quietly breaks your click analytics — which do you pick and why?",
+      "Why Base62 rather than Base64 for short codes?",
+      "How many characters do you need, and what code space does that give you?",
+      "Do you deduplicate a long URL that was shortened before?",
+      "What index and read replica strategy serves the redirect path?",
+      "How do you expire links without breaking cached redirects?"
     ],
     "scalability_skeptic": [
       "Under 100x traffic, what breaks first: the key service, the DB, or the cache?",
       "Your key-generation node just died — walk me through what happens to writes and active ranges?",
       "10:1 read bias — what's your caching strategy, your eviction policy, and what happens on a cache stampede over one viral link?",
       "If your primary region just died, what does the user see — and is multi-region active-active worth it for a redirect service?",
-      "How do you handle caching for negative lookups (expired or never-existing codes) if a scanner hammers random codes?"
+      "How do you handle caching for negative lookups (expired or never-existing codes) if a scanner hammers random codes?",
+      "What happens to redirect latency when a link goes viral and a cache shard is lost?",
+      "How do you recover from a CDN edge miss without crushing the database?",
+      "What does a client see for an expired or never-issued code?"
     ],
     "hiring_manager": [
-      "Looking back across your key generation and caching choices, which single trade-off carries the highest operational risk?"
+      "Looking back across your key generation and caching choices, which single trade-off carries the highest operational risk?",
+      "Which redirect-path shortcut would you refuse even if it saved latency, and why?"
     ]
   },
   "post_session_signals": [
     "Did the candidate ask about scale and read/write ratio before naming any storage component?",
     "Did the candidate name the explicit loss/gain of dropping ACID for KV point lookups?",
     "Did the candidate flag central counter ID generation SPOF prior to Skeptic outage prompt?",
-    "During regional partition simulation, did the candidate trace in-flight writes and stale cache state step-by-step?"
+    "During regional partition simulation, did the candidate trace in-flight writes and stale cache state step-by-step?",
+    "Did the candidate justify Base62 over Base64 for URL safety?",
+    "Did the candidate size the code space for six or seven characters?",
+    "Did the candidate move click analytics off the redirect hot path?",
+    "Did the candidate align cache TTL with link expiry?"
   ],
   "clarification_bank": [
     {
@@ -247,6 +273,20 @@
       "unlocks": [
         "functional:analytics"
       ]
+    },
+    {
+      "question": "Do you want one short code per long URL or independent codes for each request?",
+      "answer": "Independent codes by default, because different users may want separate expiry, analytics or aliases. Deduplication is a storage optimization, not a requirement.",
+      "unlocks": [
+        "functional:code_reuse"
+      ]
+    },
+    {
+      "question": "What should be cached at the edge, and for how long?",
+      "answer": "Redirects can be cached at the CDN with a short browser revalidation window so clicks stay observable; the origin remains the source of truth.",
+      "unlocks": [
+        "functional:edge_caching"
+      ]
     }
   ],
   "rubric": {
@@ -259,28 +299,29 @@
     "requirements_gathering": {
       "1": "scale_questions_before_first_component == false AND count(requirements.scaleEstimates) == 0",
       "3": "scale_questions_before_first_component == true AND count(requirements.scaleEstimates) >= 2 AND banked_retention == true",
-      "5": "count(requirements.scaleEstimates) >= 3 AND derived_write_read_qps_present == true AND custom_alias_and_analytics_unlocked == true"
+      "5": "count(requirements.scaleEstimates) >= 3 AND derived_write_read_qps_present == true AND code_space_and_analytics_scope_named == true"
     },
     "data_modeling": {
       "1": "count(componentsMentioned) <= 1 AND partition_or_primary_key_named == false",
-      "3": "partition_key_includes('short_code') == true AND key_scheme in {'Base62', 'KGS'} AND expected_components_overlap >= 2",
+      "3": "partition_key_includes('short_code') == true AND key_scheme in {'Base62', 'KGS'} AND read_replica_named == true",
       "5": "partition_key_includes('hash(short_code)') == true AND kgs_spof_eliminated == true AND redirect_301_vs_302_analytics_linked == true"
     },
     "scalability_reasoning": {
       "1": "has_cache_layer == false AND id_spof_addressed == false",
-      "3": "has_cache_layer == true AND eviction_policy_named == true AND kgs_failover_handled == true",
-      "5": "stampede_mitigation in {'mutex', 'singleflight', 'jitter'} AND negative_lookup_cached == true AND viral_hot_key_isolated == true"
+      "3": "has_cache_layer == true AND eviction_policy_named == true AND cache_ttl_matches_expiry == true",
+      "5": "stampede_mitigation in {'mutex', 'singleflight', 'jitter'} AND cdn_edge_cache_named == true AND analytics_async_named == true"
     },
     "trade_off_articulation": {
       "1": "count(trade_off_articulation_evidence) == 0",
-      "3": "explicit_tradeoff_tokens_count >= 1 AND ('ACID' in transcripts OR '301' in transcripts)",
-      "5": "explicit_tradeoff_tokens_count >= 3 AND unprompted_cost_or_latency_tradeoffs >= 2 AND resolved_consistency_collisions == total_collisions"
+      "3": "explicit_tradeoff_tokens_count >= 1 AND base62_vs_base64_named == true",
+      "5": "explicit_tradeoff_tokens_count >= 3 AND dedup_vs_independent_codes_named == true AND resolved_consistency_collisions == total_collisions"
     }
   },
   "c9_signals": {
     "requirements_gathering": {
       "min_scale_estimates": 2,
-      "must_precede_storage": true
+      "must_precede_storage": true,
+      "require_code_space": true
     },
     "data_modeling": {
       "min_components": 3,
@@ -288,10 +329,12 @@
         "short_code",
         "partition",
         "base62"
-      ]
+      ],
+      "require_read_replica": true
     },
     "scalability_reasoning": {
       "require_cache_eviction_or_stampede": true,
+      "require_cdn_or_async_analytics": true,
       "min_whiteboard_edges": 3
     },
     "trade_off_articulation": {
@@ -299,48 +342,48 @@
       "decision_tokens": [
         "301",
         "302",
-        "acid"
+        "base62"
       ]
     }
   },
   "coach_report_anchors": {
     "requirements_gathering": {
-      "1": "Accepts URL shortener brief as-given without clarifying write volume, read-to-write ratio, link retention, or 301/302 analytics scope.",
-      "3": "Asks core clarifying questions (~100M URLs/mo, 10:1 read bias, 10-year retention) and derives average write/redirect QPS accurately.",
-      "5": "Drives full quantitative scoping (write/read QPS, 7-char Base62 key space, 500B/record storage growth) and links custom aliases & click tracking directly to storage and redirect choices."
+      "1": "Accepts URL shortener brief as-given without write volume, read ratio, retention or code space.",
+      "3": "Asks core clarifying questions and derives write and redirect QPS before naming storage.",
+      "5": "Pins write/read QPS, retention, alias and analytics scope, and sizes the six- or seven-character code space."
     },
     "data_modeling": {
-      "1": "Names SQL or NoSQL with zero justification for key uniqueness, code collisions, or redirect read latency.",
-      "3": "Chooses KV/SQL justified by 10:1 point-lookup reads; defines short_code as primary/partition key with a basic Base62 or range-based ID scheme.",
-      "5": "Defends shard partitioning on hash(short_code), eliminates central auto-increment SPOF via pre-allocated KGS/Zookeeper ranges, and addresses viral hot-key skew & 301-vs-302 analytics impact unprompted."
+      "1": "Names SQL or NoSQL with no justification for key uniqueness or redirect reads.",
+      "3": "Defines short_code as the lookup key with a Base62 or range-based scheme and a read replica.",
+      "5": "Partitions on hash(short_code), removes the central counter SPOF, and links 301/302 analytics to the cache design."
     },
     "scalability_reasoning": {
-      "1": "Omits capacity math, caching eviction, and ID-generator single points of failure.",
-      "3": "Computes storage/QPS, adds Redis read-through cache for hot links, and responds coherently to a KGS node failure.",
-      "5": "Defends cache stampede mitigation (mutex/early recomputation), negative-lookup caching, multi-region read failover consistency trade-offs, and viral hot-key absorption quantitatively."
+      "1": "Omits capacity math, caching and ID-generator failure.",
+      "3": "Computes storage/QPS, adds Redis with a TTL matched to expiry, and handles KGS failover.",
+      "5": "Adds CDN edge caching with browser revalidation, keeps analytics asynchronous, and isolates viral hot keys."
     },
     "trade_off_articulation": {
-      "1": "Asserts 'we'll use DynamoDB and Redis' without naming latency, consistency, or cost compromises.",
-      "3": "States ACID vs horizontal scaling or 301 vs 302 trade-offs when probed.",
-      "5": "Explicitly prices every decision unprompted (e.g., sacrificing multi-row ACID for sub-10ms partitioned lookups; trading 301 CDN offload for 302 click-analytics accuracy)."
+      "1": "Asserts DynamoDB and Redis without naming latency, consistency or cost compromises.",
+      "3": "States Base62 versus Base64 or 301 versus 302 when probed.",
+      "5": "Prices deduplication versus independent codes and edge offload versus click observability unprompted."
     }
   },
   "reference_sources": [
     {
-      "name": "Hello Interview - Design a URL Shortener Like Bitly (structure & 302 recommendation; entry uses entry-authored 100M/mo scale vs source 3M/mo)",
+      "name": "Hello Interview - Design a URL Shortener Like Bitly",
       "url": "https://www.hellointerview.com/learn/system-design/problem-breakdowns/bitly",
       "usage": "curation_time_only",
       "provenance_type": "entry_authored_with_reference"
     },
     {
-      "name": "System Design Primer (donnemartin) - worked URL shortener & Alex Xu Vol 1 Ch. 8 reference",
-      "url": "https://github.com/donnemartin/system-design-primer",
+      "name": "System Design Interview: URL Shortener (TinyURL / Bitly)",
+      "url": "https://techinterview.org/system-design-url-shortener",
       "usage": "curation_time_only",
       "provenance_type": "external_reference"
     },
     {
-      "name": "Hello Interview - Numbers to Know (intra-AZ <1ms, cross-AZ 1-2ms, cross-region 50-150ms)",
-      "url": "https://www.hellointerview.com/learn/system-design/core-concepts/numbers-to-know",
+      "name": "Ironclad Academy - Design a URL Shortener (TinyURL / bit.ly)",
+      "url": "https://ironclad.academy/system-design/articles/design-url-shortener",
       "usage": "curation_time_only",
       "provenance_type": "external_reference"
     }

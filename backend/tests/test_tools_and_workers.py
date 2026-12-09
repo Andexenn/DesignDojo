@@ -110,6 +110,28 @@ def test_silent_worker_graph_builder_parses_whiteboard():
     assert "Redis" in updated.componentsMentioned
 
 
+def test_graph_builder_extracts_extended_kata_components():
+    """New kata vocabulary is recognised from prose and whiteboards."""
+    state = InterviewState(
+        problem="chat-messaging",
+        stage="HIGH_LEVEL",
+        whiteboard="Client -> WebSocket Gateway -> Matching Service -> Transcode Worker",
+    )
+    updated = graph_worker.process(
+        state,
+        "The pipeline also uses a Fetcher Worker and a Reconciliation Worker.",
+    )
+
+    for expected in (
+        "WebSocket Gateway",
+        "Matching Service",
+        "Transcode Worker",
+        "Fetcher Worker",
+        "Reconciliation Worker",
+    ):
+        assert expected in updated.componentsMentioned
+
+
 def test_graph_builder_parses_chat_arrows_without_whiteboard():
     """Pure-chat arrow flows populate whiteboardGraph while long prose arrows are ignored."""
     state = InterviewState(problem="url-shortener", stage="HIGH_LEVEL", whiteboard="")

@@ -152,7 +152,7 @@ because the Vault env file supplies it. To generate a value:
 `python -c "import secrets; print(secrets.token_urlsafe(48))"`.
 
 Rotating the secret invalidates existing access tokens, refresh tokens and guest tokens; browsers
-holding a guest token silently restart the session on the next `401` (`app/page.tsx` clears the
+holding a guest token silently restart the session on the next `401` (`dojo-app.tsx` clears the
 token and retries `/interview/start`).
 
 ---

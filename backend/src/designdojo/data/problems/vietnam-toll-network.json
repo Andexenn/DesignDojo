@@ -231,42 +231,67 @@
     "External Third-Party Fee API Circuit Breaker",
     "Idempotency Store (Redis TTL + DB unique passage_id)",
     "Transaction History & Account Ledger DB (append-only, ACID)",
-    "Dead-Letter Queue (DLQ) & Reconciliation Auditor"
+    "Dead-Letter Queue (DLQ) & Reconciliation Auditor",
+    "S3",
+    "Redis"
   ],
   "expected_decisions": [
     "Decoupling physical gate passage from external third-party fee calculation API calls",
     "Deterministic passage_id idempotency invariant preventing account double-charges on retry",
-    "Partitioning & indexing choices for multi-year transaction history ledger queries"
+    "Partitioning & indexing choices for multi-year transaction history ledger queries",
+    "Four-tier gantry, field, center and disaster-recovery topology",
+    "Fuse RFID tag, front/rear ANPR and LiDAR class into one passage record",
+    "Cache account allowlists at the field server for offline charging",
+    "Auto top-up from a linked bank account or e-wallet below a balance threshold",
+    "Distance-based expressway tariff versus flat BOT station fee by vehicle class"
   ],
   "common_pitfalls": [
     "Calling the external third-party fee calculation API synchronously before letting the vehicle pass — backs up bridge traffic on every API spike",
     "Assuming cash/manual barrier booths instead of Vietnam VETC RFID non-stop flow with OCR/ANPR exception path",
     "Retrying external fee/charge timeouts without passage_id idempotency keys — double-charges the vehicle owner's account",
     "Losing transactions during bridge WAN fiber cuts because no local edge journal exists",
-    "Designing transaction history without separating append-only ledger writes from owner/vehicle read indexes"
+    "Designing transaction history without separating append-only ledger writes from owner/vehicle read indexes",
+    "Assuming cash lanes on expressways that are 100% ETC-only",
+    "Relying on RFID alone without ANPR or LiDAR fallback for missing or cloned tags",
+    "Losing the passage record when the gantry-to-field uplink drops",
+    "Charging without a vehicle-class or distance basis",
+    "Not interoperating with both VETC and ePass tags",
+    "No enforcement path for no-tag or low-balance vehicles"
   ],
   "question_bank": {
     "data_architect": [
       "What is your primary key and idempotency mechanism so retrying a timed-out external fee or billing API call never double-charges an owner's account?",
       "How do you partition and index the transaction history database for high-volume append writes and fast commuter lookups by owner_account_id and time?",
       "When RFID and the ANPR camera both trigger within 300ms for one bridge crossing, how does your data model deduplicate them into a single billed transaction?",
-      "Between synchronous origin commits and local edge journaling at each bridge, how do you persist un-settled passages during a provincial WAN disconnect?"
+      "Between synchronous origin commits and local edge journaling at each bridge, how do you persist un-settled passages during a provincial WAN disconnect?",
+      "What fields make up one passage record from the gantry?",
+      "How do RFID, ANPR and LiDAR disagree, and which source wins?",
+      "Where are vehicle class and tariff applied?",
+      "How do VETC and ePass tags share one account model?"
     ],
     "scalability_skeptic": [
       "Tet holiday traffic surges 10x and the external third-party fee API stalls at 2-second timeouts — what happens to bridge gates and downstream worker queues?",
       "The external fee API returns ambiguous 504 timeouts on 5% of calls under load — walk me through your circuit breaker, retry policy, and double-charge defense?",
       "Three toll bridges lose internet connectivity for 4 hours — what happens to vehicles crossing those bridges, and how do you throttle catch-up bursts on reconnect?",
-      "A billing worker crashes right after charging an owner account but before writing transaction history — how does your ledger reconcile that gap?"
+      "A billing worker crashes right after charging an owner account but before writing transaction history — how does your ledger reconcile that gap?",
+      "What happens when the gantry-to-field uplink is down for an hour?",
+      "What happens when the central tolling center loses its region?",
+      "How do you handle a cloned or unreadable RFID tag at highway speed?"
     ],
     "hiring_manager": [
-      "Between keeping bridge lanes moving and guaranteeing zero account double-charges, which failure invariant drove your core architecture and at what trade-off?"
+      "Between keeping bridge lanes moving and guaranteeing zero account double-charges, which failure invariant drove your core architecture and at what trade-off?",
+      "Which tier would you keep running offline longest, and why?"
     ]
   },
   "post_session_signals": [
     "Did the candidate ask how vehicles are identified (RFID vs camera) and clarify external fee API SLA + never-block gate policy before drawing components?",
     "Did the candidate decouple physical gate passage from calling the external third-party fee calculation API?",
     "Did the candidate specify a deterministic passage_id idempotency key and immutable ledger constraint preventing account double charges on retry?",
-    "Did the candidate explicitly address transaction history storage growth (~2GB/day, ~730GB/year) and owner/vehicle query access patterns?"
+    "Did the candidate explicitly address transaction history storage growth (~2GB/day, ~730GB/year) and owner/vehicle query access patterns?",
+    "Did the candidate describe the gantry, field, center and DR tiers?",
+    "Did the candidate fuse RFID, ANPR and LiDAR into one passage record?",
+    "Did the candidate cache account lists for offline field operation?",
+    "Did the candidate handle no-tag and low-balance enforcement?"
   ],
   "clarification_bank": [
     {
@@ -312,6 +337,20 @@
         "transaction_history",
         "retention"
       ]
+    },
+    {
+      "question": "Are expressways cashless, and where is cash still allowed?",
+      "answer": "Expressways are 100% ETC with no cash lanes. Cash remains only at non-expressway BOT plazas, and motorbikes are exempt or prohibited depending on the road class.",
+      "unlocks": [
+        "functional:etc_scope"
+      ]
+    },
+    {
+      "question": "How are vehicle class and fee determined?",
+      "answer": "LiDAR and ANPR measure class and axle count, RFID identifies the account, and the center applies a distance-based expressway or flat station tariff.",
+      "unlocks": [
+        "functional:tariff_basis"
+      ]
     }
   ],
   "rubric": {
@@ -324,28 +363,29 @@
     "requirements_gathering": {
       "1": "rfid_primary_banked == false AND external_api_sla_or_gate_policy_banked == false",
       "3": "rfid_with_ocr_fallback_banked == true AND count(requirements.scaleEstimates) >= 2 AND wallet_or_fee_api_sla_banked == true",
-      "5": "daily_and_per_bridge_qps_derived == true AND history_storage_2gb_day_derived == true AND zero_double_charge_banked == true"
+      "5": "daily_and_per_bridge_qps_derived == true AND vehicle_class_and_distance_tariff_named == true AND zero_double_charge_banked == true"
     },
     "data_modeling": {
       "1": "sync_fee_api_at_gate == true OR idempotency_key_named == false",
       "3": "passage_id_idempotency_key == true AND append_only_transaction_history == true AND edge_journal_persisted == true",
-      "5": "state_machine_pending_rated_charged_disputed == true AND rfid_anpr_dedup_window == true AND transaction_history_indexed_by_account_and_time == true"
+      "5": "four_tier_gantry_field_center_dr_named == true AND rfid_anpr_lidar_fusion_named == true AND transaction_history_indexed_by_account_and_time == true"
     },
     "scalability_reasoning": {
       "1": "edge_offline_buffering == false AND async_fee_billing_queue == false",
       "3": "kafka_decoupled_fee_and_billing == true AND circuit_breaker_on_external_fee_api == true",
-      "5": "local_allowlist_cache_bounded == true AND backoff_jitter_dlq_replay == true AND wan_reconnect_rate_limited == true"
+      "5": "field_server_offline_cache_bounded == true AND dr_failover_named == true AND wan_reconnect_rate_limited == true"
     },
     "trade_off_articulation": {
       "1": "count(trade_off_articulation_evidence) == 0",
       "3": "explicit_tradeoff_tokens_count >= 1 AND ('never block' in transcripts OR 'double' in transcripts OR 'rfid' in transcripts)",
-      "5": "explicit_tradeoff_tokens_count >= 3 AND revenue_leakage_vs_lane_throughput_priced == true AND resolved_consistency_collisions == total_collisions"
+      "5": "explicit_tradeoff_tokens_count >= 3 AND revenue_leakage_vs_lane_throughput_priced == true AND enforcement_path_named == true"
     }
   },
   "c9_signals": {
     "requirements_gathering": {
       "min_scale_estimates": 2,
-      "must_precede_storage": true
+      "must_precede_storage": true,
+      "require_vehicle_class": true
     },
     "data_modeling": {
       "min_components": 4,
@@ -353,17 +393,19 @@
         "idempotency",
         "passage_id",
         "transaction"
-      ]
+      ],
+      "require_multi_source_fusion": true
     },
     "scalability_reasoning": {
       "require_edge_buffer_or_async_fee_api": true,
+      "require_dr_failover": true,
       "min_whiteboard_edges": 3
     },
     "trade_off_articulation": {
       "min_tradeoff_quotes": 2,
       "decision_tokens": [
         "rfid",
-        "ocr",
+        "anpr",
         "async",
         "idempotency"
       ]
@@ -371,44 +413,44 @@
   },
   "coach_report_anchors": {
     "requirements_gathering": {
-      "1": "Assumes US barrier lanes or picks databases without clarifying RFID identification, bridge traffic volume, external fee API SLA, transaction history retention, and never-block gate mandate.",
-      "3": "Clarifies RFID default with ANPR fallback, 10M passages/day across bridges (~115.7/sec avg, ~2GB/day history), 2s external API SLA, and zero double-charge rule.",
-      "5": "Derives per-bridge vs 10x Tet peak throughput and multi-year ledger storage upfront while surfacing both gate-blocking and retry-double-charge collisions."
+      "1": "Assumes barrier toll booths or cash lanes instead of Vietnam's 100% ETC expressways.",
+      "3": "Banks RFID with ANPR fallback, volume and the external fee API SLA.",
+      "5": "Pins vehicle class, distance tariff, wallet behaviour and zero double-charge before designing the gate path."
     },
     "data_modeling": {
-      "1": "Calls external fee calculation API synchronously inside the gate handler or omits deterministic idempotency keys and append-only transaction history.",
-      "3": "Models append-only transaction history DB with unique passage_id idempotency keys, edge write-ahead journal, and RFID/ANPR passage deduplication.",
-      "5": "Designs complete passage lifecycle states (captured -> fee_rated -> account_charged / disputed), partitioned transaction history indexes by owner/bridge/time, and bounded blocklist caches."
+      "1": "Calls the fee API synchronously at the gate or has no idempotency key.",
+      "3": "Uses passage_id idempotency, an append-only ledger and an edge journal.",
+      "5": "Models the four-tier topology, fuses RFID/ANPR/LiDAR into one passage record, and indexes history by account and time."
     },
     "scalability_reasoning": {
-      "1": "Lets 2s external fee API stalls freeze toll bridge lanes or overwhelms origin DBs on WAN reconnect.",
-      "3": "Decouples bridge gate capture from Kafka async fee calculation + account charging with circuit breakers and offline bridge disk journaling.",
-      "5": "Sizes 10x Tet holiday queue backpressure, handles messy dual RFID+OCR sensor triggers, and throttles post-partition bridge journal replay."
+      "1": "Has no offline buffering and no async billing queue.",
+      "3": "Decouples fee and billing over Kafka and adds a circuit breaker on the external API.",
+      "5": "Bounds the field-server allowlist cache, fails over to DR, and rate-limits WAN reconnect replay."
     },
     "trade_off_articulation": {
-      "1": "Asserts 'we'll use Kafka and Redis' without pricing leakage risk vs bridge traffic flow or retry safety vs billing latency.",
-      "3": "Explains trading synchronous fee calculation/account check at the gate for bounded unpaid-pass recovery when probed.",
-      "5": "Explicitly prices zero physical bridge lane blockage vs rare bad-debt reconciliation and idempotent ledger overhead vs zero account double-charges."
+      "1": "Asserts RFID and Kafka without naming revenue or throughput costs.",
+      "3": "Names one never-block or double-charge trade-off when asked.",
+      "5": "Prices revenue leakage against lane throughput and names the enforcement path unprompted."
     }
   },
   "reference_sources": [
     {
-      "name": "Vietnam VETC Electronic Toll Collection Architecture (nationwide RFID eTag non-stop mandatory flow)",
-      "url": "https://vetc.com.vn",
+      "name": "Vietnam Toll Roads Complete Guide: ETC, Rates and Payment 2026",
+      "url": "https://tollguru.com/vietnam-toll",
       "usage": "curation_time_only",
-      "provenance_type": "domain_grounding"
+      "provenance_type": "external_reference"
     },
     {
-      "name": "Vietnam North-South Expressway Smart-Tolling Rollout (Feb 2026 free-flow bridge/corridor ETC telemetry)",
-      "url": "https://baochinhphu.vn",
+      "name": "INTETRA - Single-Gantry Free-Flow Toll Collection System",
+      "url": "https://intetra.com.tr/en/single-gantry-free-flow-toll-collection-system",
       "usage": "curation_time_only",
-      "provenance_type": "domain_grounding"
+      "provenance_type": "external_reference"
     },
     {
-      "name": "User-supplied Toll Bridge problem prompt & entry-authored parameters (bridges scale, external fee calculation API, transaction history ledger)",
-      "url": "https://github.com/Andexenn/DesignDojo",
+      "name": "VietnamNet - Electronic tolls to be collected nationwide",
+      "url": "https://vietnamnet.vn/en/electronic-tolls-to-be-collected-nationwide-E202933.html",
       "usage": "curation_time_only",
-      "provenance_type": "entry_authored_with_reference"
+      "provenance_type": "external_reference"
     }
   ]
 }

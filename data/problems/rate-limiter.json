@@ -1,0 +1,386 @@
+{
+  "id": "rate-limiter",
+  "title": "Design a Distributed Rate Limiter",
+  "belt_range": {
+    "floor": "white",
+    "ceiling": "blue"
+  },
+  "prompt": "Design a distributed rate limiter that protects public APIs. It must enforce per-user, per-IP and per-route limits, stay correct across many gateway nodes, and fail in a way that does not take the platform down.",
+  "structural_metadata": {
+    "template_id": "distributed_counter",
+    "canonical_architecture": "Client -> API Gateway -> Rate Limiter Service -> Redis counter store + Rule config",
+    "stakeholders": 2,
+    "completeness_categories": [
+      "limit_algorithm_selection",
+      "counter_identity_and_scope",
+      "multi_window_quota_model",
+      "hot_tenant_isolation",
+      "counter_store_failure_mode"
+    ],
+    "breaking_parameters": [
+      "One hot tenant or IP burst saturates a single Redis shard under naive key hashing",
+      "Local-only token buckets drift across gateway nodes and admit more than the global limit",
+      "A counter-store outage that fails closed takes down every public API"
+    ],
+    "parameter_tuples": [
+      {
+        "tuple_id": "rl_white",
+        "calibrated_belt": "white",
+        "num_consistency_collisions": 0,
+        "consistency_collisions": [],
+        "num_completeness_categories": 2,
+        "num_assumed_basis_ticks_expected": 0,
+        "architectural_thresholds_crossed": 0,
+        "num_stakeholders": 1,
+        "realtime_and_eventual_both_required": false,
+        "canonical_architecture_survives": true,
+        "breaking_reasons": [],
+        "scale_input": {
+          "requests_per_day": 500000,
+          "read_write_ratio": 1.0,
+          "record_bytes": 200,
+          "retention_years": 1,
+          "peak_factor": 2.0
+        },
+        "clarification_overrides": {
+          "scale": "About 500K rate-limit checks a day on a single public API, with a balanced read-to-write ratio.",
+          "retention": "Keep counters for one day; nothing needs long-term retention."
+        }
+      },
+      {
+        "tuple_id": "rl_yellow",
+        "calibrated_belt": "yellow",
+        "num_consistency_collisions": 1,
+        "consistency_collisions": [
+          {
+            "id": "C-1",
+            "req_a": "Global per-user limit across every gateway node",
+            "req_b": "Sub-10ms limit check on each request",
+            "tension": "a shared Redis round trip on every request adds network latency, while local-only buckets drift and over-admit"
+          }
+        ],
+        "num_completeness_categories": 3,
+        "num_assumed_basis_ticks_expected": 1,
+        "architectural_thresholds_crossed": 1,
+        "num_stakeholders": 1,
+        "realtime_and_eventual_both_required": false,
+        "canonical_architecture_survives": true,
+        "breaking_reasons": [],
+        "scale_input": {
+          "requests_per_day": 50000000,
+          "read_write_ratio": 1.0,
+          "record_bytes": 200,
+          "retention_years": 1,
+          "peak_factor": 3.0
+        },
+        "clarification_overrides": {
+          "scale": "About 50M rate-limit checks a day across a few gateway nodes, with a balanced read-to-write ratio.",
+          "retention": "Keep counters for one day and aggregate daily quota usage."
+        }
+      },
+      {
+        "tuple_id": "rl_green",
+        "calibrated_belt": "green",
+        "num_consistency_collisions": 2,
+        "consistency_collisions": [
+          {
+            "id": "C-1",
+            "req_a": "Global per-user limit across every gateway node",
+            "req_b": "Sub-10ms limit check on each request",
+            "tension": "a shared Redis round trip on every request adds network latency, while local-only buckets drift and over-admit"
+          },
+          {
+            "id": "C-2",
+            "req_a": "Multiple simultaneous windows such as per-second and per-day",
+            "req_b": "A single atomic counter per identity",
+            "tension": "one counter cannot represent two windows, so the design needs either multiple keys or a structured bucket record"
+          }
+        ],
+        "num_completeness_categories": 4,
+        "num_assumed_basis_ticks_expected": 1,
+        "architectural_thresholds_crossed": 2,
+        "num_stakeholders": 1,
+        "realtime_and_eventual_both_required": false,
+        "canonical_architecture_survives": true,
+        "breaking_reasons": [],
+        "scale_input": {
+          "requests_per_day": 500000000,
+          "read_write_ratio": 1.0,
+          "record_bytes": 200,
+          "retention_years": 1,
+          "peak_factor": 4.0
+        },
+        "clarification_overrides": {
+          "scale": "About 500M rate-limit checks a day with a multi-region gateway fleet, with a balanced read-to-write ratio.",
+          "retention": "Keep per-window counters for one day plus a 30-day quota ledger."
+        }
+      },
+      {
+        "tuple_id": "rl_blue",
+        "calibrated_belt": "blue",
+        "num_consistency_collisions": 3,
+        "consistency_collisions": [
+          {
+            "id": "C-1",
+            "req_a": "Global per-user limit across every gateway node",
+            "req_b": "Sub-10ms limit check on each request",
+            "tension": "a shared Redis round trip on every request adds network latency, while local-only buckets drift and over-admit"
+          },
+          {
+            "id": "C-2",
+            "req_a": "Multiple simultaneous windows such as per-second and per-day",
+            "req_b": "A single atomic counter per identity",
+            "tension": "one counter cannot represent two windows, so the design needs either multiple keys or a structured bucket record"
+          },
+          {
+            "id": "C-3",
+            "req_a": "Operators can change limits without a redeploy",
+            "req_b": "Low-latency checks on the request path",
+            "tension": "a cached rule store serves fast reads but stale limits during a change, while fresh reads add a dependency to every request"
+          }
+        ],
+        "num_completeness_categories": 4,
+        "num_assumed_basis_ticks_expected": 2,
+        "architectural_thresholds_crossed": 2,
+        "num_stakeholders": 1,
+        "realtime_and_eventual_both_required": false,
+        "canonical_architecture_survives": false,
+        "breaking_reasons": [
+          "One hot tenant or IP burst saturates a single Redis shard under naive key hashing",
+          "Local-only token buckets drift across gateway nodes and admit more than the global limit",
+          "A counter-store outage that fails closed takes down every public API"
+        ],
+        "scale_input": {
+          "requests_per_day": 5000000000,
+          "read_write_ratio": 1.0,
+          "record_bytes": 200,
+          "retention_years": 1,
+          "peak_factor": 5.0
+        },
+        "clarification_overrides": {
+          "scale": "About 5B rate-limit checks a day under sustained burst traffic, with a balanced read-to-write ratio.",
+          "retention": "Keep hot counters for one day and roll daily quota usage into a 30-day ledger."
+        }
+      }
+    ]
+  },
+  "seed_requirements": {
+    "scale": "Scoped per session tuple via scale_input; the Analyst answers exact volume and read ratio from the frozen bank.",
+    "latency": "limit checks must add < 10ms p99 to API requests",
+    "durability": "counter state can be rebuilt after a crash, but a restart must not reset every bucket",
+    "consistency": "a request must not be admitted twice against the same bucket window across nodes",
+    "functional": [
+      "enforce per-user, per-IP and per-route request limits",
+      "support multiple windows such as per-second and per-day quotas",
+      "return remaining-quota headers to clients",
+      "let operators change limits without redeploying the gateway"
+    ]
+  },
+  "expected_components": [
+    "Load Balancer",
+    "API Gateway",
+    "Redis",
+    "Rate Limiter",
+    "Postgres",
+    "ZooKeeper"
+  ],
+  "expected_decisions": [
+    "Token bucket versus sliding-window log versus fixed window per route",
+    "Local in-process counters versus a shared Redis counter versus a two-tier design",
+    "Fail-open versus fail-closed behavior during counter-store outages",
+    "Fixed window, sliding window log, sliding window counter, token bucket or leaky bucket",
+    "In-process limiter, dedicated limiter service or API-gateway limiter",
+    "Atomic Lua script versus separate Redis read and write",
+    "Redis Cluster sharding versus a single shared counter store",
+    "Rule changes via polling versus a ZooKeeper/Redis push channel"
+  ],
+  "common_pitfalls": [
+    "Keeping only per-node counters and calling the limit global",
+    "Hashing every bucket to one Redis shard and ignoring hot tenants",
+    "Using a fixed-window counter that allows a double burst at the boundary",
+    "No plan for the rate-limit store being unavailable",
+    "Treating trust headers from clients as identity without verification",
+    "Fixed windows allow a double burst across the boundary",
+    "Storing a full timestamp log per client instead of a compact counter",
+    "Reading and writing the counter in separate round trips instead of one atomic script",
+    "Failing open during an outage without any downstream load shedder",
+    "No TTL on bucket keys, so idle clients leak Redis memory"
+  ],
+  "question_bank": {
+    "data_architect": [
+      "What is the counter key, and why that granularity for per-user and per-IP limits?",
+      "Would you keep counters in Redis, a local token bucket in each node, or both, and what consistency does each choice give?",
+      "How does the data model support multiple limit windows such as per-second and per-day quotas?",
+      "What happens to a counter when the Redis shard holding it fails?",
+      "How do you stop a client from spoofing identity headers to get a fresh bucket?",
+      "Which algorithm do you choose: fixed window, sliding log, sliding counter, token bucket or leaky bucket, and what does each cost in memory and accuracy?",
+      "Where does the limiter live: in-process, a dedicated service, or the API gateway?",
+      "How do you make the read-calculate-write atomic in Redis?"
+    ],
+    "scalability_skeptic": [
+      "At 10x traffic, what fails first: the Redis cluster, the gateway, or the rule store?",
+      "A single hot tenant sends a huge burst, so how do you keep that tenant from saturating one shard?",
+      "What does a node show users while the central counter store is unreachable?",
+      "How do you avoid a thundering herd when millions of buckets expire at the same second?",
+      "If gateways run active-active in two regions, how do you reconcile counter drift?",
+      "If one Redis shard fails, do you fail open or fail closed, and what does the user see?",
+      "How do you stop one abusive key from turning into a Redis hot shard?"
+    ],
+    "hiring_manager": [
+      "Which part of your rate-limiting design carries the highest operational cost, and why?",
+      "Which failure mode of the limiter would you accept during a traffic spike, and why?"
+    ]
+  },
+  "post_session_signals": [
+    "Did the candidate ask about limit scope and window size before choosing Redis?",
+    "Did the candidate distinguish local and global counters and name the drift risk?",
+    "Did the candidate pick a fail-open or fail-closed policy and justify it?",
+    "Did the candidate identify the hot-tenant shard risk before the Skeptic raised it?",
+    "Did the candidate compare at least two limiting algorithms before choosing one?",
+    "Did the candidate place the limiter and name the latency cost of that placement?",
+    "Did the candidate use an atomic script or transaction for counters?",
+    "Did the candidate choose a fail-open or fail-closed mode and justify it?"
+  ],
+  "clarification_bank": [
+    {
+      "question": "What is the expected volume and read-to-write ratio?",
+      "answer": "The session brief pins the exact volume and read-to-write ratio in the frozen bank.",
+      "unlocks": [
+        "scale",
+        "read_write_ratio"
+      ]
+    },
+    {
+      "question": "How long is data retained?",
+      "answer": "Retention is fixed per session brief and is stated in the frozen bank.",
+      "unlocks": [
+        "retention"
+      ]
+    },
+    {
+      "question": "What consistency guarantee is required?",
+      "answer": "Admission should be globally consistent for the same identity within a window. A rare over-admit is acceptable only if the operator agrees to a small tolerance.",
+      "unlocks": [
+        "consistency"
+      ]
+    },
+    {
+      "question": "What is in scope for the first version?",
+      "answer": "First version covers per-user, per-IP and per-route limits with remaining-quota headers. Billing and tiered plans can wait.",
+      "unlocks": [
+        "functional:limits_v1"
+      ]
+    },
+    {
+      "question": "Are limits per user, per IP, per API key, per route, or a combination?",
+      "answer": "Per user, per IP and per route in v1. The most restrictive applicable rule wins, and premium tiers can layer higher limits.",
+      "unlocks": [
+        "functional:identity_scope"
+      ]
+    },
+    {
+      "question": "What should a throttled client receive?",
+      "answer": "HTTP 429 with X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset and Retry-After headers.",
+      "unlocks": [
+        "functional:throttle_response"
+      ]
+    }
+  ],
+  "rubric": {
+    "requirements_gathering": 20,
+    "data_modeling": 25,
+    "scalability_reasoning": 30,
+    "trade_off_articulation": 25
+  },
+  "rubric_anchors": {
+    "requirements_gathering": {
+      "1": "scale_questions_before_first_component == false AND count(requirements.scaleEstimates) == 0",
+      "3": "count(requirements.scaleEstimates) >= 2 AND limit_dimensions_named == true AND banked_retention == true",
+      "5": "count(requirements.scaleEstimates) >= 3 AND window_and_limit_dimensions_named == true AND throttle_429_headers_specified == true"
+    },
+    "data_modeling": {
+      "1": "count(componentsMentioned) <= 1 AND bucket_key_named == false",
+      "3": "bucket_key_includes('user_or_ip') == true AND counter_store_named == true AND ttl_policy_named == true",
+      "5": "bucket_key_includes('route_or_tier') == true AND atomic_lua_or_transaction_named == true AND naive_read_modify_write_rejected == true"
+    },
+    "scalability_reasoning": {
+      "1": "has_cache_or_queue == false AND redis_bottleneck_named == false",
+      "3": "shard_strategy_named == true AND fail_open_or_fail_closed_chosen == true AND ttl_on_buckets == true",
+      "5": "hot_tenant_isolation_named == true AND redis_cluster_or_consistent_hashing == true AND fail_mode_justified == true"
+    },
+    "trade_off_articulation": {
+      "1": "count(trade_off_articulation_evidence) == 0",
+      "3": "explicit_tradeoff_tokens_count >= 1 AND algorithm_tradeoff_named == true",
+      "5": "explicit_tradeoff_tokens_count >= 3 AND placement_tradeoff_named == true AND fail_mode_cost_named == true"
+    }
+  },
+  "c9_signals": {
+    "requirements_gathering": {
+      "min_scale_estimates": 2,
+      "must_precede_storage": true,
+      "algorithm_comparison_required": true
+    },
+    "data_modeling": {
+      "min_components": 3,
+      "required_key_terms": [
+        "bucket_key",
+        "partition",
+        "ttl"
+      ]
+    },
+    "scalability_reasoning": {
+      "require_shard_or_failover": true,
+      "require_fail_mode_choice": true
+    },
+    "trade_off_articulation": {
+      "min_tradeoff_quotes": 2,
+      "decision_tokens": [
+        "token_bucket",
+        "sliding_window",
+        "fail_open"
+      ]
+    }
+  },
+  "coach_report_anchors": {
+    "requirements_gathering": {
+      "1": "Accepts the rate-limiter brief without clarifying identity scope, window size or retention of counters.",
+      "3": "Asks about identity, limit windows and volume, then derives checks per second before naming Redis.",
+      "5": "Pins identity, route and tier limits, derives QPS, and specifies 429 response headers before drawing components."
+    },
+    "data_modeling": {
+      "1": "Names a counter store without explaining the key, TTL or atomic update path.",
+      "3": "Defines a user or IP bucket key with TTL and a shared counter store.",
+      "5": "Defends route and tier in the key, uses one atomic Lua script, and explains why a separate read and write races."
+    },
+    "scalability_reasoning": {
+      "1": "Omits sharding, hot keys and the Redis failure mode.",
+      "3": "Shards counters, sets TTLs and picks fail-open or fail-closed.",
+      "5": "Quantifies Redis throughput, isolates a hot tenant, and prices the fail-open cascade risk."
+    },
+    "trade_off_articulation": {
+      "1": "Asserts token bucket and Redis without naming memory or accuracy trade-offs.",
+      "3": "Names one algorithm trade-off or one placement trade-off when asked.",
+      "5": "Prices algorithm accuracy, gateway placement latency and the cost of the chosen failure mode unprompted."
+    }
+  },
+  "reference_sources": [
+    {
+      "name": "Hello Interview - Design a Distributed Rate Limiter",
+      "url": "https://www.hellointerview.com/learn/system-design/problem-breakdowns/distributed-rate-limiter",
+      "usage": "curation_time_only",
+      "provenance_type": "entry_authored_with_reference"
+    },
+    {
+      "name": "ByteByteGo - Design A Rate Limiter",
+      "url": "https://bytebytego.com/courses/system-design-interview/design-a-rate-limiter",
+      "usage": "curation_time_only",
+      "provenance_type": "external_reference"
+    },
+    {
+      "name": "Designing Scalable Rate Limiting Systems (arXiv)",
+      "url": "https://arxiv.org/html/2602.11741",
+      "usage": "curation_time_only",
+      "provenance_type": "external_reference"
+    }
+  ]
+}
