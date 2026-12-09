@@ -62,7 +62,7 @@ Support **two backends behind one interface**, chosen by configuration.
 
 **Positive**
 
-- `pip install designdojo && designdojo` persists everything with no setup; deleting the data
+- `pip install dojo-interview-arena && designdojo` persists everything with no setup; deleting the data
   directory is the reset button.
 - Cloud gets a managed, SSL-capable database with explicit, checksummed schema history.
 - Application code stays backend-agnostic: the same store logic runs against either engine, with

@@ -3,12 +3,14 @@
 > **The AI System Design Interview Panel that Fights Back.**  
 > A 5-agent panel simulating a rigorous system design interview with opinionated specialists, live whiteboard stress-testing, and an evidence-backed belt ranking.
 
+> 🎬 **[Watch the 30-second teaser on YouTube](https://www.youtube.com/watch?v=LUFVIiAt3_8)**
+
 ---
 
 ## 🌟 Overview
 
 Most AI interview tools act as compliant chatbots that shower users with generic praise. **DesignDojo** breaks that mold:
-* **Packaged CLI & SDK (`pip` / `uv`):** Shipped as an installable Python package. Zero clone friction: launch terminal sparring katas or local web servers instantly via `uv tool run designdojo` or `pip install designdojo`.
+* **Packaged Python app (`pip` / `uv`):** Runs as one FastAPI process that serves both the API and the static UI. Install a release wheel or build from source (see Quickstart); a source checkout needs one frontend build before the UI is available.
 * **Multi-Provider & Self-Hosted Engine:** Candidates choose their LLM provider independently — **Anthropic**, **OpenAI** (including **llama.cpp / vLLM / LAN / VPN** OpenAI-compatible servers with live `/models` discovery and one-click model ID switching), **Google Gemini**, **Groq**, **OpenRouter**, or **Ollama** (100% private local execution).
 * **Opinionated Multi-Agent Panel:** Five personas (Moderator, Requirements Analyst, Data Architect, Scalability Skeptic, and Hiring Manager) collaborate and disagree in a shared interview state.
 * **Stage-Gated State Machine:** Enforces interview milestones (`CLARIFYING` → `HIGH_LEVEL` → `DEEP_DIVE` → `WRAP_UP`). Candidates cannot bypass requirements into databases without meeting explicit exit criteria.
@@ -47,7 +49,7 @@ The panel awards five belt rankings based on composite scores across four weight
 | Belt | Score Range | Seniority Benchmark | Brief Structural Ranges |
 |---|---|---|---|
 | **White Belt** ⚪ (白帯) | $< 60\%$ | Intern / Foundation | Baseline Diagnostic / [URL Shortener](data/problems/url-shortener.json) floor (`white → green`) |
-| **Yellow Belt** 🟡 (黄帯) | $60\% - 74\%$ | Junior Engineer (L3) | Overlap tier across all 3 briefs |
+| **Yellow Belt** 🟡 (黄帯) | $60\% - 74\%$ | Junior Engineer (L3) | Available across most katas (yellow floor) |
 | **Green Belt** 🟢 (緑帯) | $75\% - 84\%$ | Mid-Level Engineer (L4) | [URL Shortener](data/problems/url-shortener.json) ceiling (`white → green`) & [Notification Service](data/problems/notification-service.json) (`yellow → blue`) |
 | **Blue Belt** 🔵 (青帯) | $85\% - 94\%$ | Senior / Staff (L5) | [Notification Service](data/problems/notification-service.json) ceiling & [News Feed](data/problems/news-feed.json) (`yellow → black`) |
 | **Black Belt** ⚫ (黒帯) | $\ge 95\%$ | Principal / Master (L6+) | [News Feed](data/problems/news-feed.json) ceiling (`yellow → black` — canonical fan-out subverted) |
@@ -70,68 +72,129 @@ The full documentation set lives in [`docs/README.md`](docs/README.md):
 
 ## 🚀 Quickstart
 
-### 1. Install & Launch (Web Browser Experience)
-DesignDojo is packaged as a standalone Python distribution. When installed via `pip` or `uv`, running `designdojo` launches the local server and **automatically opens your web browser** into the interactive Tatami sparring arena:
+### Prerequisites
+
+| Tool | Version | Needed for |
+|---|---|---|
+| Python | 3.11+ | API, CLI, interview engine |
+| `uv` (recommended) or `pip` | current | Python install |
+| Node.js + npm | 20+ | frontend build (source checkout only) |
+
+The package serves both the API and the prebuilt UI from one port. A release wheel already contains the UI; a source checkout builds it once.
+
+---
+
+### Option A — Run from source (recommended for local dev and self-hosting)
+
+**PowerShell**
+
+```powershell
+git clone https://github.com/Andexenn/DesignDojo.git
+cd DesignDojo
+uv sync --extra dev
+
+cd frontend
+npm ci
+npm run build
+cd ..
+
+# Copy the static export into the package (build output, gitignored)
+New-Item -ItemType Directory -Force backend\src\designdojo\static | Out-Null
+Copy-Item -Recurse -Force frontend\out\* backend\src\designdojo\static\
+
+$env:AUTH_ENABLED = "false"   # local single-user mode: no sign-in
+designdojo web
+```
+
+**Linux / macOS**
 
 ```bash
-# Run directly without cloning or Node.js:
-uv tool run designdojo
+git clone https://github.com/Andexenn/DesignDojo.git
+cd DesignDojo
+uv sync --extra dev
+(cd frontend && npm ci && npm run build)
+rm -rf backend/src/designdojo/static && mkdir -p backend/src/designdojo/static
+cp -r frontend/out/* backend/src/designdojo/static/
+AUTH_ENABLED=false designdojo web
+```
 
-# Or install globally:
-pip install designdojo
-# Then simply run:
+Open **http://localhost:8000**. `designdojo` with no subcommand defaults to `web`.
+
+Local defaults:
+* **No sign-in** (`AUTH_ENABLED=false`) unless a `.env` overrides it.
+* **Traces and sessions are visible without an account**; the Traces surface is still opt-in via **Settings → Diagnostics** because traces expose prompts.
+* **Local SQLite** under `data/` in the working directory (both source and installed package), with app config in `~/.designdojo/config.json`. Override with `CHECKPOINT_DB_PATH` / `TRACES_DB_PATH`.
+* **No model is supplied.** Attach your own provider, API key and base URL in Settings, or use `LLM_PROVIDER=mock` for an offline demo.
+
+---
+
+### Option B — Install from PyPI
+
+```powershell
+pip install dojo-interview-arena
 designdojo
 ```
 
-🌐 **Your browser opens automatically at `http://localhost:8000`** — featuring:
-* **Interactive Multi-Agent Arena:** Real-time chat with the Requirements Analyst, Moderator, Data Architect, Scalability Skeptic, and Hiring Manager.
-* **Kata Switcher:** Jump between White/Yellow, Green, and Blue Belt katas with one click.
-* **Live Whiteboard Scratchpad:** Draft ASCII architecture diagrams, API contracts, and schema designs that agents inspect during answers.
-* **BYOK Settings & Live Model Switcher:** Open the Settings drawer to configure credentials, sync available models directly from `llama.cpp`, Ollama, OpenRouter, OpenAI, Gemini, or Anthropic (`/models`), or save custom model IDs for one-click switching.
-* **Local Observability & Debug Waterfall:** Inspect per-turn execution latency, exact prompts, token counts, and routing decisions in the built-in Trace Inspector.
+The distribution is named `dojo-interview-arena`; the CLI command stays `designdojo`. The wheel includes the prebuilt UI and all 10 katas, so no Node.js build is needed. `uvx --from dojo-interview-arena designdojo` also works.
 
 ---
 
-### 2. Choose Provider & Configure Key (BYOK)
-Users can configure their AI provider directly via the web UI Settings modal, or through the CLI:
+### Use a real model (BYOK / self-hosted)
+
+Configure it in **Settings**, or export the provider variables before launch:
+
+```powershell
+$env:LLM_PROVIDER = "openai"          # openai | anthropic | gemini | groq | openrouter | ollama
+$env:OPENAI_API_KEY = "sk-..."
+$env:OPENAI_BASE_URL = "http://127.0.0.1:8080/v1"
+$env:OPENAI_MODEL = "qwen3.5:4B"
+designdojo web
+```
+
+Local mode persists the configuration to `~/.designdojo/config.json`. Cloud mode keeps BYOK in tab memory only. See [CONFIGURATION.md](docs/guides/CONFIGURATION.md).
+
+---
+
+### Local vs production
+
+| | Local (source or wheel) | Cloud (production) |
+|---|---|---|
+| Sign-in | Off by default | On (`AUTH_ENABLED=true`) |
+| Models | You supply provider / key / base URL | Platform supplies and meters; BYOK inside the tab |
+| Config | Persisted to `~/.designdojo/config.json` | Tab memory only |
+| Traces | Visible without an account; enable Diagnostics | Account-only |
+| Data | SQLite under `data/` + local files | Shared MySQL + object storage |
+| Deploy | `designdojo web` on one port | Docker/Podman + Caddy, see [DEPLOYMENT.md](docs/guides/DEPLOYMENT.md) |
+
+> **Source `.env` gotcha.** A checkout may contain `.env` with `AUTH_ENABLED=true`. Export `AUTH_ENABLED=false` (or point `DESIGNDOJO_ENV_FILE` at a different file) for local single-user mode; otherwise session routes require an account and auth tests fail.
+
+> **Windows console.** If `designdojo --help` hits a `UnicodeEncodeError` on a legacy code page, run `chcp 65001` first.
+
+---
+
+### Traces and debugging
+
+Traces are stored locally in SQLite at `data/observability/traces.db` by default (override with `TRACES_DB_PATH`) with zero external cloud dependencies.
+
+* **In-browser inspector:** enable **Settings → Diagnostics → Execution Traces**, then click the **Trace** badge to open the execution waterfall, inspect prompts and see token usage.
+* **CLI inspection:**
+
 ```bash
-designdojo config
-# Select provider:
-# [1] OpenRouter (Default — Unified multi-model wallet)
-# [2] Anthropic (Claude 3.5 Sonnet / Haiku)
-# [3] OpenAI (GPT-4o / GPT-4o-mini)
-# [4] Google Gemini (1.5 Pro / Flash)
-# [5] Groq (LPU Ultra-fast Llama 3.3)
-# [6] Ollama (100% Free & Local — e.g. Qwen 2.5 7B, Llama 3.1 8B)
+designdojo traces                 # recent traces with ASCII waterfall
+designdojo traces --stats         # aggregated latency, tokens, errors
+designdojo traces <session_id> --limit 5
 ```
 
 ---
 
-### 3. Local Observability & Debugging
-Traces are automatically stored locally in SQLite (`data/observability/traces.db` or `~/.designdojo/traces.db`) with zero external cloud dependencies.
+### Available CLI commands
 
-* **In-Browser Inspector:** Click the **Trace** badge in the top bar to open the execution waterfall, inspect hierarchical spans, review the exact system & user prompts sent to the LLM, and see token usage breakdowns.
-* **CLI Debug Inspection:**
-  ```bash
-  # View recent traces with ASCII waterfall:
-  designdojo traces
-
-  # View aggregated metrics (latency, token consumption, error rate):
-  designdojo traces --stats
-
-  # Filter by interview session:
-  designdojo traces <session_id> --limit 5
-  ```
-
----
-
-### 4. Available CLI Commands
-* `designdojo` (or `designdojo web [--port 8000] [--no-browser]`) — Starts the single-port server and automatically opens the interactive web app in your browser (default).
-* `designdojo interview [problem_id]` — Starts an interactive terminal interview kata with the AI panel.
-* `designdojo traces [--stats] [--limit N] [--clear]` — Inspects local execution traces and span waterfalls for debugging.
-* `designdojo config` — Interactively configures LLM provider credentials and model choices.
-* `designdojo problems` — Lists canonical benchmark problem katas and their belt levels.
-* `designdojo serve [--host 0.0.0.0] [--port 8000]` — Runs the FastAPI backend in headless service mode (e.g., Docker / Kubernetes).
+* `designdojo` (or `designdojo web [--port 8000] [--no-browser]`) — starts the single-port server and opens the web app.
+* `designdojo interview [problem_id]` — interactive terminal interview kata.
+* `designdojo traces [--stats] [--limit N] [--clear]` — local execution traces and span waterfalls.
+* `designdojo config` — interactive provider credentials and model setup.
+* `designdojo problems` — list benchmark katas and their belt ranges.
+* `designdojo serve [--host 0.0.0.0] [--port 8000]` — headless FastAPI service mode (Docker / Kubernetes).
 
 ---
 

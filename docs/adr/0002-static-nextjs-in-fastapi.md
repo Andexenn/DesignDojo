@@ -44,7 +44,7 @@ Build the frontend as a **fully static export** and serve it from the same FastA
 
 - One container, one health check (`/health`), one release artifact; Caddy proxies a single upstream
   (`designdojo-app:8000`) for pages and API alike.
-- `pip install designdojo && designdojo` is a complete product with no Node runtime on the user's
+- `pip install dojo-interview-arena && designdojo` is a complete product with no Node runtime on the user's
   machine.
 - Same-origin requests in production, so browser calls to `/interview/*` need no API base URL
   (`NEXT_PUBLIC_API_BASE` defaults to empty).

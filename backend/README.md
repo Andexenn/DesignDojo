@@ -8,7 +8,7 @@
 ## 🌟 Overview
 
 Most AI interview tools act as compliant chatbots that shower users with generic praise. **DesignDojo** breaks that mold:
-* **Packaged CLI & SDK (`pip` / `uv`):** Shipped as an installable Python package. Zero clone friction: launch terminal sparring katas or local web servers instantly via `uv tool run designdojo` or `pip install designdojo`.
+* **Packaged CLI & SDK (`pip` / `uv`):** Shipped as an installable Python package. Zero clone friction: launch terminal sparring katas or local web servers instantly via `uvx --from dojo-interview-arena designdojo` or `pip install dojo-interview-arena`.
 * **Multi-Provider BYOK Engine:** Candidates choose their LLM provider independently — **Anthropic** (Claude 3.5 Sonnet/Haiku), **OpenAI** (GPT-4o/mini), **Google Gemini** (1.5 Pro/Flash), **Groq** (LPU Llama 3.3), **OpenRouter**, or **Ollama** (100% private, free local execution on 10GB machines with Qwen 2.5 7B).
 * **Opinionated Multi-Agent Panel:** Five personas (Moderator, Requirements Analyst, Data Architect, Scalability Skeptic, and Hiring Manager) collaborate and disagree in a shared interview state.
 * **Stage-Gated State Machine:** Enforces interview milestones (`CLARIFYING` → `HIGH_LEVEL` → `DEEP_DIVE` → `WRAP_UP`). Candidates cannot bypass requirements into databases without meeting explicit exit criteria.
@@ -99,10 +99,10 @@ DesignDojo is packaged as a standalone Python distribution. When installed via `
 
 ```bash
 # Run directly without cloning or Node.js:
-uv tool run designdojo
+uvx --from dojo-interview-arena designdojo
 
 # Or install globally:
-pip install designdojo
+pip install dojo-interview-arena
 # Then simply run:
 designdojo
 ```
