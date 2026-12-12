@@ -114,7 +114,7 @@ def main() -> int:
     print("  \033[32m✔ [PASS] Extractor captured verbatim scale facts into state.\033[0m")
 
     # -------------------------------------------------------------------------
-    # BEAT 4: REQ-002 — Block Premature Architecture ("Matte" 待て)
+    # BEAT 4: REQ-002 — Block Premature Architecture ("Matte")
     # -------------------------------------------------------------------------
     u4 = "Here is my architecture: Load Balancer -> FastAPI -> Redis -> PostgreSQL."
     print_beat(4, "Premature Architecture Block (REQ-002)", u4)

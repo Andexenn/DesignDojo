@@ -1,6 +1,6 @@
 # Skill: `timeboxing`
 
-**Agent:** `moderator` (Takeshi 武)  
+**Agent:** `moderator` (Takeshi)  
 **Stage:** Any active stage approaching turn budget limit
 
 ---

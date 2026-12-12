@@ -149,7 +149,6 @@ export function ScorecardModal({
                 <h2 className="text-2xl font-extrabold tracking-tight text-white">
                   {belt.label} Belt
                 </h2>
-                <span className="font-kanji text-xs text-slate-500">{belt.kanji}</span>
               </div>
             </div>
 

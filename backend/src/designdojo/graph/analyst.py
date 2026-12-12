@@ -197,7 +197,7 @@ def _format_bank_disclosure_reply(bank_data: dict[str, Any]) -> str:
 
 
 class RequirementsAnalystNode:
-    """The Requirements Analyst (Kenshi 剣士) persona node.
+    """The Requirements Analyst (Kenshi) persona node.
 
     Under v1.1, Kenshi acts as the Product Owner in the CLARIFYING stage.
     Questions flow candidate -> product owner. Requirements facts are disclosed

@@ -1,6 +1,6 @@
 # Skill: `wrap_up`
 
-**Agent:** `hiring_manager` (Soke 宗家 — Hiring Manager)  
+**Agent:** `hiring_manager` (Soke — Hiring Manager)  
 **Stage:** `WRAP_UP`
 
 ---

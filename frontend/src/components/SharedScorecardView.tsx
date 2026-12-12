@@ -59,7 +59,6 @@ export function SharedScorecardView({ scorecard }: { scorecard: SharedScorecard 
               </p>
               <div className="mt-1 flex items-baseline gap-2">
                 <span className="text-2xl font-bold text-white">{belt.label} Belt</span>
-                <span className="font-kanji text-xs text-slate-500">{belt.kanji}</span>
               </div>
             </div>
             <div className="text-right">

@@ -1,6 +1,6 @@
 # Skill: `signal_noting`
 
-**Agent:** `hiring_manager` (Soke 宗家 — Hiring Manager)  
+**Agent:** `hiring_manager` (Soke — Hiring Manager)  
 **Stage:** Any active stage where a positive or negative behavioral signal is recorded
 
 ---

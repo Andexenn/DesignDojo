@@ -1,6 +1,6 @@
 # Skill: `magnitude_probe`
 
-**Agent:** `skeptic` (Kuro 慎 — Scalability Skeptic)  
+**Agent:** `skeptic` (Kuro — Scalability Skeptic)  
 **Stage:** `DEEP_DIVE`
 
 ---

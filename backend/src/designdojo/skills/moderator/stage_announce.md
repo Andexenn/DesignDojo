@@ -1,6 +1,6 @@
 # Skill: `stage_announce`
 
-**Agent:** `moderator` (Takeshi 武)  
+**Agent:** `moderator` (Takeshi)  
 **Stage:** Transition between any stages (`CLARIFYING` $\rightarrow$ `HIGH_LEVEL` $\rightarrow$ `DEEP_DIVE` $\rightarrow$ `WRAP_UP`)
 
 ---

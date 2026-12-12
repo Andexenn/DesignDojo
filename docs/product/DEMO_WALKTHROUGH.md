@@ -120,7 +120,7 @@ string rendered by the component named in brackets, so the demo can be driven fr
    (`score/100`) and the composer becomes the read-only footer *"Session completed (… Belt ·
    n/100) — read-only review."* with **View Scorecard**.
 3. In the modal: the status pill reads **Validated**; the hero shows **Final Evaluation**, e.g.
-   **Green Belt 緑帯** and **82/100**. Expand a dimension to show `n/5` and its feedback, then
+   **Green Belt** and **82/100**. Expand a dimension to show `n/5` and its feedback, then
    open **Strengths** / **Next Steps** and **Verbatim Transcript Receipts (n)** — each row is a
    quoted turn with its rubric.
 4. Click **Share scorecard**. The block under *Public read-only link* fills with a

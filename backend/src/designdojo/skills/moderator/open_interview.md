@@ -1,6 +1,6 @@
 # Skill: `open_interview`
 
-**Agent:** `moderator` (Takeshi 武)  
+**Agent:** `moderator` (Takeshi)  
 **Stage:** `CLARIFYING` entry (Turn 1)
 
 ---

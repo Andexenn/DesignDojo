@@ -20,7 +20,6 @@ export interface AgentMeta {
   id: MessageSender;
   name: string;
   shortName: string;
-  kanji: string;
   archetype: string;
   mention: string;
   focus: string;
@@ -37,7 +36,6 @@ export const AGENTS: Record<MessageSender, AgentMeta> = {
     id: "moderator",
     name: "Moderator",
     shortName: "Moderator",
-    kanji: "道場主",
     archetype: "Sensei",
     mention: "@moderator",
     focus: "Guards stage exit criteria, pacing, and panel balance.",
@@ -52,7 +50,6 @@ export const AGENTS: Record<MessageSender, AgentMeta> = {
     id: "analyst",
     name: "Requirements Analyst",
     shortName: "Analyst",
-    kanji: "剣士",
     archetype: "Product Owner",
     mention: "@analyst",
     focus: "Answers scale, traffic, latency, and scope questions you ask.",
@@ -67,7 +64,6 @@ export const AGENTS: Record<MessageSender, AgentMeta> = {
     id: "architect",
     name: "Data Architect",
     shortName: "Architect",
-    kanji: "鍛冶師",
     archetype: "Armorer",
     mention: "@architect",
     focus: "Probes data models, partition keys, consistency, and replication.",
@@ -82,7 +78,6 @@ export const AGENTS: Record<MessageSender, AgentMeta> = {
     id: "skeptic",
     name: "Scalability Skeptic",
     shortName: "Skeptic",
-    kanji: "組手",
     archetype: "Stress Tester",
     mention: "@skeptic",
     focus: "Attacks bottlenecks, cache stampedes, SPOFs, and 100x spikes.",
@@ -97,7 +92,6 @@ export const AGENTS: Record<MessageSender, AgentMeta> = {
     id: "hiring_manager",
     name: "Hiring Manager",
     shortName: "Hiring",
-    kanji: "師範",
     archetype: "Shihan",
     mention: "@hiring_manager",
     focus: "Weighs articulated trade-offs and issues your evidence-backed belt.",
@@ -113,7 +107,6 @@ export const AGENTS: Record<MessageSender, AgentMeta> = {
     id: "candidate",
     name: "You",
     shortName: "You",
-    kanji: "挑戦者",
     archetype: "Candidate",
     mention: "",
     focus: "System design candidate.",
@@ -128,7 +121,6 @@ export const AGENTS: Record<MessageSender, AgentMeta> = {
     id: "system",
     name: "Dojo",
     shortName: "Dojo",
-    kanji: "礼",
     archetype: "Stage Event",
     mention: "",
     focus: "Session transition signal.",
@@ -151,17 +143,16 @@ export const PANEL_AGENT_IDS: AgentId[] = [
 
 export const MENTIONABLE_AGENTS: AgentId[] = ["analyst", "architect", "skeptic", "hiring_manager"];
 
-export const STAGES: { key: StageKey; label: string; kanji: string; hint: string }[] = [
-  { key: "CLARIFYING", label: "Clarify", kanji: "始め", hint: "Uncover scope & scale" },
-  { key: "HIGH_LEVEL", label: "High-Level", kanji: "構想", hint: "Core services & flow" },
-  { key: "DEEP_DIVE", label: "Deep Dive", kanji: "鍛錬", hint: "Storage, scale & failures" },
-  { key: "WRAP_UP", label: "Wrap-Up", kanji: "結び", hint: "Belt evaluation" },
+export const STAGES: { key: StageKey; label: string; hint: string }[] = [
+  { key: "CLARIFYING", label: "Clarify", hint: "Uncover scope & scale" },
+  { key: "HIGH_LEVEL", label: "High-Level", hint: "Core services & flow" },
+  { key: "DEEP_DIVE", label: "Deep Dive", hint: "Storage, scale & failures" },
+  { key: "WRAP_UP", label: "Wrap-Up", hint: "Belt evaluation" },
 ];
 
 export interface BeltMeta {
   key: string;
   label: string;
-  kanji: string;
   dot: string;
   pill: string;
   bar: string;
@@ -171,7 +162,6 @@ export const BELTS: Record<string, BeltMeta> = {
   white: {
     key: "white",
     label: "White",
-    kanji: "白帯",
     dot: "bg-white ring-1 ring-slate-400/40",
     pill: "text-slate-100 bg-slate-200/10 border-slate-200/25",
     bar: "from-slate-300 to-slate-100",
@@ -179,7 +169,6 @@ export const BELTS: Record<string, BeltMeta> = {
   yellow: {
     key: "yellow",
     label: "Yellow",
-    kanji: "黄帯",
     dot: "bg-amber-400",
     pill: "text-amber-300 bg-amber-400/10 border-amber-400/30",
     bar: "from-amber-500 to-yellow-300",
@@ -187,7 +176,6 @@ export const BELTS: Record<string, BeltMeta> = {
   green: {
     key: "green",
     label: "Green",
-    kanji: "緑帯",
     dot: "bg-emerald-400",
     pill: "text-emerald-300 bg-emerald-500/10 border-emerald-500/30",
     bar: "from-emerald-500 to-teal-300",
@@ -195,7 +183,6 @@ export const BELTS: Record<string, BeltMeta> = {
   blue: {
     key: "blue",
     label: "Blue",
-    kanji: "青帯",
     dot: "bg-sky-400",
     pill: "text-sky-300 bg-sky-500/10 border-sky-500/30",
     bar: "from-blue-500 to-sky-300",
@@ -203,7 +190,6 @@ export const BELTS: Record<string, BeltMeta> = {
   black: {
     key: "black",
     label: "Black",
-    kanji: "黒帯",
     dot: "bg-slate-950 ring-2 ring-slate-300/80",
     pill: "text-slate-100 bg-slate-950 border-slate-400/60",
     bar: "from-slate-950 via-slate-700 to-slate-300",

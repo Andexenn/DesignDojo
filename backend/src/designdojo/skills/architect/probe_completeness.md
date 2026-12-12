@@ -1,6 +1,6 @@
 # Skill: `probe_completeness`
 
-**Agent:** `architect` (Ren 錬 — Data Architect)  
+**Agent:** `architect` (Ren — Data Architect)  
 **Stage:** `HIGH_LEVEL` or `DEEP_DIVE`
 
 ---

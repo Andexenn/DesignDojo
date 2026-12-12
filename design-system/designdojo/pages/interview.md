@@ -11,7 +11,7 @@
 The interview view uses a responsive 2-column or 3-column layout adhering to the Tatami proportion:
 
 * **Top Bar (Stage Monitor):**
-  * Stage Gate Progression: `CLARIFYING (始め)` → `HIGH_LEVEL (構想)` → `DEEP_DIVE (鍛錬)` → `WRAP_UP (結び)`
+  * Stage Gate Progression: `CLARIFYING` → `HIGH_LEVEL` → `DEEP_DIVE` → `WRAP_UP`
   * Radial Exit-Criteria Meter: percentage of stage requirements fulfilled
   * Active Speaking Mic: Indicator showing currently speaking agent with their archetype badge
   * Session Timer + Audio Dictation Toggle (Web Speech API mic)

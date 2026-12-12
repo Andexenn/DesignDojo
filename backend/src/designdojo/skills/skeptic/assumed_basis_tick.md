@@ -1,6 +1,6 @@
 # Skill: `assumed_basis_tick`
 
-**Agent:** `skeptic` (Kuro 慎 — Scalability Skeptic)  
+**Agent:** `skeptic` (Kuro — Scalability Skeptic)  
 **Stage:** `CLARIFYING` or `HIGH_LEVEL`
 
 ---

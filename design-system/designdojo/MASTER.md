@@ -7,7 +7,7 @@
 
 **Project:** DesignDojo 🥋  
 **Category:** Multi-Agent AI System Design Training Arena  
-**Cultural Paradigm:** Japanese Budo (武道 — Martial Discipline), Wabi-Sabi (侘寂 — Uncluttered Precision), and Shokunin Kishitsu (職人気質 — Craftsmanship)  
+**Cultural Paradigm:** Japanese Budo (Martial Discipline), Wabi-Sabi (Uncluttered Precision), and Shokunin Kishitsu (Craftsmanship)  
 **Design Dials:** Variance 7/10 (Balanced / Modern) | Motion 5/10 (Standard / Purposeful) | Density 7/10 (Developer Console Standard)  
 **Target Stack:** Next.js 14 (App Router) + Tailwind CSS + shadcn/ui (Radix Primitives) + React Flow + Lucide/Phosphor Icons + JetBrains Mono  
 
@@ -15,16 +15,16 @@
 
 ## 1. Design Philosophy: The Martial Way of Systems
 
-DesignDojo is not a generic chatbot and not an anime parody. It is a modern, high-precision engineering dojo where software engineers spar with an expert panel under strict martial etiquette (**Rei 礼**), undergo sudden stress-testing (**Zanshin 残心**), and advance through belt ranks following the classic martial progression of **Shu-Ha-Ri (守破離)**:
+DesignDojo is not a generic chatbot and not an anime parody. It is a modern, high-precision engineering dojo where software engineers spar with an expert panel under strict martial etiquette (**Rei**), undergo sudden stress-testing (**Zanshin**), and advance through belt ranks following the classic martial progression of **Shu-Ha-Ri**:
 
-* **Shu (守 — Obey the Rules):** White Belt fundamentals; validating scale and non-functional requirements before touching architecture.
-* **Ha (破 — Break the Form):** Green & Blue Belts; dissecting trade-offs, handling fan-out bottlenecks, and knowing where canonical patterns fail.
-* **Ri (離 — Transcend):** Black Belt mastery; calmly defending distributed failover and surviving chaos outages with zero panic.
+* **Shu (Obey the Rules):** White Belt fundamentals; validating scale and non-functional requirements before touching architecture.
+* **Ha (Break the Form):** Green & Blue Belts; dissecting trade-offs, handling fan-out bottlenecks, and knowing where canonical patterns fail.
+* **Ri (Transcend):** Black Belt mastery; calmly defending distributed failover and surviving chaos outages with zero panic.
 
 ### Visual Pillars
-1. **Sumi-e (墨絵) Dark Palette:** Deep ink-stone backgrounds (`#080A0F`), layered slate tatami surfaces (`#111622`), crisp typography with 7:1+ contrast, and sharp accent strikes.
-2. **Tatami (畳) Modular Grid:** Strict 8px baseline rhythm with 2:1 and 1:2 aspect ratios reflecting traditional tatami proportions in dashboard panels.
-3. **Kamon (家紋) Crest Semantics:** Every agent and state is identified by a minimalist geometric crest icon rather than arbitrary emojis or cartoons.
+1. **Sumi-e Dark Palette:** Deep ink-stone backgrounds (`#080A0F`), layered slate tatami surfaces (`#111622`), crisp typography with 7:1+ contrast, and sharp accent strikes.
+2. **Tatami Modular Grid:** Strict 8px baseline rhythm with 2:1 and 1:2 aspect ratios reflecting traditional tatami proportions in dashboard panels.
+3. **Kamon Crest Semantics:** Every agent and state is identified by a minimalist geometric crest icon rather than arbitrary emojis or cartoons.
 4. **Living Architecture:** The whiteboard canvas is alive—components materialize as candidate designs evolve, and flash crimson under Scalability Skeptic attacks.
 
 ---
@@ -62,21 +62,21 @@ Each agent has a dedicated martial archetype, Kamon emblem, border accent, and s
 
 | Agent | Dojo Archetype | Primary Hue | Hex Code | Tailwind Utility Classes | Kamon / Vector Icon |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Moderator** | **Dojo Cho / Sensei** (道場主)<br>Presiding Master | Imperial Amber | `#F59E0B` | `text-amber-400 bg-amber-950/40 border-amber-500/40` | `ShieldAlert` / `Compass` |
-| **Requirements Analyst** | **Kenshi** (剣士)<br>The Disciplined Scout | Horizon Sky | `#0EA5E9` | `text-sky-400 bg-sky-950/40 border-sky-500/40` | `Cpu` / `Target` |
-| **Data Architect** | **Kaji-shi** (鍛冶師)<br>Master Armorer | Mystic Indigo | `#6366F1` | `text-indigo-400 bg-indigo-950/40 border-indigo-500/40` | `Database` / `Layers` |
-| **Scalability Skeptic** | **Ronin / Sparring Partner** (組手)<br>Chaos Tester | Crimson Flame | `#EF4444` | `text-rose-400 bg-rose-950/40 border-rose-500/40` | `Flame` / `Zap` |
-| **Hiring Manager** | **Shihan** (師範)<br>Grandmaster Evaluator | Jade Emerald | `#10B981` | `text-emerald-400 bg-emerald-950/40 border-emerald-500/40` | `Award` / `Scroll` |
+| **Moderator** | **Dojo Cho / Sensei**<br>Presiding Master | Imperial Amber | `#F59E0B` | `text-amber-400 bg-amber-950/40 border-amber-500/40` | `ShieldAlert` / `Compass` |
+| **Requirements Analyst** | **Kenshi**<br>The Disciplined Scout | Horizon Sky | `#0EA5E9` | `text-sky-400 bg-sky-950/40 border-sky-500/40` | `Cpu` / `Target` |
+| **Data Architect** | **Kaji-shi**<br>Master Armorer | Mystic Indigo | `#6366F1` | `text-indigo-400 bg-indigo-950/40 border-indigo-500/40` | `Database` / `Layers` |
+| **Scalability Skeptic** | **Ronin / Sparring Partner**<br>Chaos Tester | Crimson Flame | `#EF4444` | `text-rose-400 bg-rose-950/40 border-rose-500/40` | `Flame` / `Zap` |
+| **Hiring Manager** | **Shihan**<br>Grandmaster Evaluator | Jade Emerald | `#10B981` | `text-emerald-400 bg-emerald-950/40 border-emerald-500/40` | `Award` / `Scroll` |
 
 ### 2.3 Belt Progression System Palette (5 Ranks)
 
 | Belt Tier | Kanji | Color Name | Hex Token | Glow & Border Token | Benchmark Arena | Score & Signal |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **White Belt** | 白帯 (*Shiro-obi*) | Ivory Cloud | `#F8FAFC` | `border-slate-200/50 shadow-slate-200/10` | Diagnostic Baseline | $< 60\%$ (Insufficient signal) |
-| **Yellow Belt** | 黄帯 (*Kiiro-obi*) | Amber Gold | `#EAB308` | `border-amber-500/50 shadow-amber-500/20` | URL Shortener Kata | $60\% - 74\%$ (Developing) |
-| **Green Belt** | 緑帯 (*Midori-obi*) | Bamboo Jade | `#10B981` | `border-emerald-500/50 shadow-emerald-500/20` | Notification Service Kata | $75\% - 84\%$ (Solid) |
-| **Blue Belt** | 青帯 (*Ao-obi*) | Samurai Ocean | `#3B82F6` | `border-blue-500/50 shadow-blue-500/20` | News Feed Kata | $85\% - 94\%$ (Strong) |
-| **Black Belt** | 黒帯 (*Kuro-obi*) | Urushi Lacquer | `#0F172A` | `border-amber-400/80 shadow-amber-400/30` | Full Chaos Sparring Run | $\ge 95\%$ (Distinguished) |
+| **White Belt** | *Shiro-obi* | Ivory Cloud | `#F8FAFC` | `border-slate-200/50 shadow-slate-200/10` | Diagnostic Baseline | $< 60\%$ (Insufficient signal) |
+| **Yellow Belt** | *Kiiro-obi* | Amber Gold | `#EAB308` | `border-amber-500/50 shadow-amber-500/20` | URL Shortener Kata | $60\% - 74\%$ (Developing) |
+| **Green Belt** | *Midori-obi* | Bamboo Jade | `#10B981` | `border-emerald-500/50 shadow-emerald-500/20` | Notification Service Kata | $75\% - 84\%$ (Solid) |
+| **Blue Belt** | *Ao-obi* | Samurai Ocean | `#3B82F6` | `border-blue-500/50 shadow-blue-500/20` | News Feed Kata | $85\% - 94\%$ (Strong) |
+| **Black Belt** | *Kuro-obi* | Urushi Lacquer | `#0F172A` | `border-amber-400/80 shadow-amber-400/30` | Full Chaos Sparring Run | $\ge 95\%$ (Distinguished) |
 
 ---
 
@@ -96,7 +96,6 @@ Each agent has a dedicated martial archetype, Kamon emblem, border accent, and s
 ```
 
 * **UI & Headings (`--font-sans`):** `Plus Jakarta Sans` — ultra-clean, modern geometric humanist typography with superb legibility.
-* **Japanese Accents & Badges (`--font-kanji`):** `Noto Sans JP` — balanced strokes for belt names (`白帯`, `緑帯`, `青帯`), martial commands (`始め`, `待て`, `それまで`), and archetype subtitles.
 * **Calculations & System Metrics (`--font-mono`):** `JetBrains Mono` — used strictly for QPS throughput, storage math (`100M DAU x 200B`), latency budgets (`< 100ms p99`), and code-level schema keys.
 
 ### 3.2 Type Scale (Desktop & Mobile)
@@ -156,7 +155,7 @@ When designing side-by-side split panels (e.g., **Left: Chat Stream & Moderator 
       </div>
       <div class="flex items-baseline gap-2">
         <span class="text-sm font-bold text-slate-100 tracking-tight">Moderator</span>
-        <span class="text-xs font-semibold text-amber-400/90 font-['Noto_Sans_JP']">道場主 (Sensei)</span>
+        <span class="text-xs font-semibold text-amber-400/90">Sensei</span>
       </div>
     </div>
     <span class="text-xs font-mono text-slate-500">14:02:15</span>
@@ -178,10 +177,10 @@ When designing side-by-side split panels (e.g., **Left: Chat Stream & Moderator 
 ### 5.2 Stage Gate & Exit Criteria Checklist
 
 The Moderator displays the stage progression at the top of the interview:
-* **CLARIFYING (始め - Hajime):** Exit requires Functional + Non-Functional + Scale numbers.
-* **HIGH_LEVEL (構想 - Kousou):** Exit requires API contracts + Core components identified.
-* **DEEP_DIVE (鍛錬 - Tanren):** Exit requires Schema/Storage + Sharding + Bottleneck analysis.
-* **WRAP_UP (結び - Musubi):** Final rubric scoring + Belts.
+* **CLARIFYING (Hajime):** Exit requires Functional + Non-Functional + Scale numbers.
+* **HIGH_LEVEL (Kousou):** Exit requires API contracts + Core components identified.
+* **DEEP_DIVE (Tanren):** Exit requires Schema/Storage + Sharding + Bottleneck analysis.
+* **WRAP_UP (Musubi):** Final rubric scoring + Belts.
 
 **Visual Specs:**
 * Active Stage is highlighted with a pulse dot and Torii Vermilion ring.
@@ -211,20 +210,20 @@ Custom React Flow node styling for dynamic architecture diagrams:
 
 ### 5.4 Martial Belt Scorecard
 
-* **Header:** Dojo Seal with earned belt (e.g., `🥋 青帯 (Blue Belt - Senior Level)`).
+* **Header:** Dojo Seal with earned belt (e.g., `🥋 Blue Belt (Senior Level)`).
 * **Radar Chart / 4-Bar Metric:**
   1. Requirements Gathering (`0–5` against written rubric anchors)
   2. Data Modeling (`0–5` against written rubric anchors)
   3. Scalability Reasoning (`0–5` against written rubric anchors)
   4. Trade-Off Articulation (`0–5` against written rubric anchors)
 * **Verbatim Receipts:** Each dimension features 2 exact candidate quotes cited from transcript with turn indices.
-* **Kaizen (改善) Growth Guidance:** Concrete, objective points for advancing to the next belt rank.
+* **Kaizen Growth Guidance:** Concrete, objective points for advancing to the next belt rank.
 
 ---
 
 ## 6. Sound & Micro-Interaction Guidelines
 
-1. **Rei / Stage Advance:** Soft, deep wooden percussion (*Hyoshigi* 拍子木 or low *Taiko* thud) synthesized cleanly with HTML5 Web Audio oscillator (60Hz -> 180Hz sine drop, 150ms). Zero network audio lag.
+1. **Rei / Stage Advance:** Soft, deep wooden percussion (*Hyoshigi* or low *Taiko* thud) synthesized cleanly with HTML5 Web Audio oscillator (60Hz -> 180Hz sine drop, 150ms). Zero network audio lag.
 2. **Kumite Sparring Strike:** Crisp wooden clack when the Skeptic attacks a component on the React Flow canvas.
 3. **Turn Microphone Yield:** Subtle metallic slide when user uses `@mention` (e.g., `@skeptic`, `@analyst`) to override the panel routing.
 

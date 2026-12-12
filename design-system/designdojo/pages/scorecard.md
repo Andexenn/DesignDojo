@@ -8,11 +8,11 @@
 
 ## 1. Visual Hierarchy: The Shihan's Judgment
 
-The scorecard is not an informal summary; it is an evidence-backed judicial record signed by the Hiring Manager (**Shihan 師範**):
+The scorecard is not an informal summary; it is an evidence-backed judicial record signed by the Hiring Manager (**Shihan**):
 
 * **Hero Belt Banner:**
   * Displays the earned belt insignia across the 5 martial ranks:
-    * `白帯 (White Belt)` • `黄帯 (Yellow Belt)` • `緑帯 (Green Belt)` • `青帯 (Blue Belt)` • `黒帯 (Black Belt)`
+    * `White Belt` • `Yellow Belt` • `Green Belt` • `Blue Belt` • `Black Belt`
   * Total composite score out of 100 (`code-computed` from the 4 weighted rubric dimensions).
   * Formal verdict text tied to the earned belt (e.g., *"Blue Belt — strong trade-offs; tighten hot-partition mitigations"* or *"Retain White Belt — deepen hot-partition mitigations"*).
 
@@ -26,7 +26,7 @@ The scorecard is not an informal summary; it is an evidence-backed judicial reco
   * For every dimension, exactly 2 exact candidate quotes cited directly from the transcript with turn number links.
   * Avoids uncalibrated feedback: judges can click any quote to jump directly into the interview replay turn.
 
-* **Kaizen (改善) Refinement Protocol:**
+* **Kaizen Refinement Protocol:**
   * Bulleted actionable growth recommendations written in a firm, constructive martial tone.
 
 ---
