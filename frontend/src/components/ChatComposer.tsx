@@ -112,6 +112,26 @@ export function ChatComposer({
   const [attachError, setAttachError] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const stageMenuRef = useRef<HTMLDivElement>(null);
+
+  // Dismiss the stage menu on outside click or Escape, like any real popover.
+  useEffect(() => {
+    if (!showActions) return;
+    const onPointerDown = (event: MouseEvent | TouchEvent) => {
+      if (!stageMenuRef.current?.contains(event.target as Node)) setShowActions(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setShowActions(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("touchstart", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("touchstart", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [showActions]);
 
   // Auto-grow textarea smoothly
   useEffect(() => {
@@ -406,40 +426,6 @@ export function ChatComposer({
           </div>
         )}
 
-        {/* Explicit Stage Actions Popover (Zero Clutter Until Clicked) */}
-        {showActions && (
-          <div className="absolute bottom-full right-0 mb-2 w-52 rounded-xl bg-elevated border border-white/[0.1] shadow-2xl p-1.5 z-30 animate-dojo-scale-in">
-            {stage !== "WRAP_UP" && (
-              <button
-                type="button"
-                disabled={disabled || busy}
-                onClick={() => {
-                  setShowActions(false);
-                  onSend("", "advance_stage");
-                }}
-                className="w-full px-3 py-2 rounded-lg hover:bg-white/[0.06] text-xs text-slate-200 flex items-center gap-2 transition-colors disabled:opacity-50"
-              >
-                <ArrowRightCircle className="w-3.5 h-3.5 text-katana" />
-                <span>Advance stage</span>
-              </button>
-            )}
-            {stage !== "WRAP_UP" && (
-              <button
-                type="button"
-                disabled={disabled || busy}
-                onClick={() => {
-                  setShowActions(false);
-                  onSend("", "request_wrap_up");
-                }}
-                className="w-full px-3 py-2 rounded-lg hover:bg-white/[0.06] text-xs text-slate-200 flex items-center gap-2 transition-colors disabled:opacity-50"
-              >
-                <Flag className="w-3.5 h-3.5 text-amber-400" />
-                <span>Request wrap-up</span>
-              </button>
-            )}
-          </div>
-        )}
-
         {/* Engine-derived quick replies: click instead of typing the next move */}
         {suggestions.length > 0 &&
           !disabled &&
@@ -601,23 +587,63 @@ export function ChatComposer({
           />
 
           {stage !== "WRAP_UP" && (
-            <button
-              type="button"
-              disabled={disabled || busy}
-              onClick={() => {
-                setShowMentions(false);
-                setShowCommands(false);
-                setShowActions((prev) => !prev);
-              }}
-              className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-colors disabled:opacity-40 ${
-                showActions
-                  ? "bg-white/[0.08] text-slate-200"
-                  : "hover:bg-white/[0.06] text-slate-500 hover:text-slate-300"
-              }`}
-              title="Stage controls"
-            >
-              <MoreHorizontal className="w-4 h-4" />
-            </button>
+            <div className="relative shrink-0" ref={stageMenuRef}>
+              <button
+                type="button"
+                disabled={disabled || busy}
+                aria-haspopup="menu"
+                aria-expanded={showActions}
+                onClick={() => {
+                  setShowMentions(false);
+                  setShowCommands(false);
+                  setShowActions((prev) => !prev);
+                }}
+                className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors disabled:opacity-40 ${
+                  showActions
+                    ? "bg-white/[0.08] text-slate-200"
+                    : "hover:bg-white/[0.06] text-slate-500 hover:text-slate-300"
+                }`}
+                title="Stage controls"
+              >
+                <MoreHorizontal className="w-4 h-4" />
+              </button>
+
+              {/* Explicit Stage Actions Menu — anchored to this button, not the composer */}
+              {showActions && (
+                <div
+                  role="menu"
+                  aria-label="Stage controls"
+                  className="absolute bottom-full right-0 mb-1.5 w-52 rounded-xl bg-elevated border border-white/[0.1] shadow-2xl p-1.5 z-40 animate-dojo-scale-in"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={disabled || busy}
+                    onClick={() => {
+                      setShowActions(false);
+                      onSend("", "advance_stage");
+                    }}
+                    className="w-full px-3 py-2 rounded-lg hover:bg-white/[0.06] text-xs text-slate-200 flex items-center gap-2 transition-colors disabled:opacity-50"
+                  >
+                    <ArrowRightCircle className="w-3.5 h-3.5 text-katana" />
+                    <span>Advance stage</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={disabled || busy}
+                    onClick={() => {
+                      setShowActions(false);
+                      onSend("", "request_wrap_up");
+                    }}
+                    className="w-full px-3 py-2 rounded-lg hover:bg-white/[0.06] text-xs text-slate-200 flex items-center gap-2 transition-colors disabled:opacity-50"
+                  >
+                    <Flag className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Request wrap-up</span>
+                  </button>
+                </div>
+              )}
+            </div>
           )}
 
           <button
