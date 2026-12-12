@@ -2425,61 +2425,6 @@ export default function DesignDojoApp() {
                 </div>
               </div>
 
-              {/* Minimal Context Status Strip */}
-              <div className="px-4 sm:px-6 pt-1 shrink-0">
-                <div className="max-w-3xl mx-auto px-3 py-1.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11px] font-mono text-slate-500 tabular-nums">
-                  {(() => {
-                    const ctxTokens = latestMetrics?.context_tokens ?? 0;
-                    const ctxPrefix = latestMetrics?.context_estimated ? "~" : "";
-                    const used = latestMetrics?.session_tokens_used ?? 0;
-                    const maxBudget = latestMetrics?.max_session_tokens ?? 100_000;
-                    const pct = Math.min(100, Math.round((used / Math.max(1, maxBudget)) * 100));
-                    const barColor =
-                      pct >= 90 ? "bg-kumite" : pct >= 75 ? "bg-amber-400" : "bg-slate-400";
-                    const ctxMsgs = latestMetrics?.context_messages ?? messages.length;
-                    const compactions = latestMetrics?.compaction_count ?? 0;
-
-                    return (
-                      <>
-                        <span
-                          className="inline-flex items-center gap-1.5 min-w-0"
-                          title={
-                            latestMetrics?.context_estimated
-                              ? "Estimated active conversation context tokens"
-                              : "Exact prompt tokens sent in the latest model context window"
-                          }
-                        >
-                          <span>Context</span>
-                          <span className="text-slate-200 font-medium">
-                            {ctxPrefix}
-                            {formatCompactTokens(ctxTokens)} tok
-                          </span>
-                          <span className="text-slate-600">
-                            ({ctxMsgs} {ctxMsgs === 1 ? "msg" : "msgs"}
-                            {compactions > 0 ? ` · compacted ×${compactions}` : ""})
-                          </span>
-                        </span>
-
-                        <span
-                          className="inline-flex items-center gap-2 shrink-0"
-                          title={`Session token budget: ${used.toLocaleString()} / ${maxBudget.toLocaleString()} tokens (${pct}%)`}
-                        >
-                          <span>
-                            Session {formatCompactTokens(used)}/{formatCompactTokens(maxBudget)}
-                          </span>
-                          <span className="w-12 h-1 rounded-full bg-white/[0.08] overflow-hidden inline-block">
-                            <span
-                              className={`block h-full rounded-full transition-all duration-500 ${barColor}`}
-                              style={{ width: `${Math.max(used > 0 ? 4 : 0, pct)}%` }}
-                            />
-                          </span>
-                        </span>
-                      </>
-                    );
-                  })()}
-                </div>
-              </div>
-
               {/* Read-Only Completion Footer vs Active Composer */}
               {finalScorecard ? (
                 <div className="px-4 sm:px-6 pb-5 pt-2 shrink-0">
@@ -2557,6 +2502,8 @@ export default function DesignDojoApp() {
                     contextTokens={latestMetrics?.context_tokens}
                     sessionTokensUsed={latestMetrics?.session_tokens_used}
                     maxSessionTokens={latestMetrics?.max_session_tokens}
+                    contextMessages={latestMetrics?.context_messages}
+                    compactionCount={latestMetrics?.compaction_count}
                   />
                 </>
               )}

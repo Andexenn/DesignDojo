@@ -167,7 +167,8 @@ describe("ChatComposer queueing", () => {
       maxSessionTokens: 100000,
     });
 
-    expect(screen.getByText(/75% budget/)).toBeInTheDocument();
+    expect(screen.getByText("Session 25k/100k")).toBeInTheDocument();
+    expect(screen.getByText(/12\.3k ctx/)).toBeInTheDocument();
     expect(screen.getByText(/Enter sends/)).toBeInTheDocument();
     expect(screen.getByText(/Shift\+Enter/)).toBeInTheDocument();
   });

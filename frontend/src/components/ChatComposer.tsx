@@ -7,13 +7,17 @@ import {
   Clock,
   Flag,
   ImagePlus,
+  Mic,
+  MicOff,
   MoreHorizontal,
   Send,
   Sparkles,
   X,
 } from "lucide-react";
 import { formatFileSize } from "@/components/AttachmentLightbox";
+import { useDictation } from "@/hooks/useDictation";
 import { AGENTS, MENTIONABLE_AGENTS } from "@/lib/dojo-constants";
+import { formatCompactTokens } from "@/lib/format";
 import type { ImageAttachment, PreviewableImage, StageKey, TurnAction } from "@/lib/types";
 
 interface ChatComposerProps {
@@ -34,6 +38,12 @@ interface ChatComposerProps {
   contextTokens?: number;
   sessionTokensUsed?: number;
   maxSessionTokens?: number;
+  /** Messages currently inside the active context window (tooltip detail). */
+  contextMessages?: number;
+  /** Rolling compaction count for this session (tooltip detail). */
+  compactionCount?: number;
+  /** BCP-47 language for browser dictation. Defaults to the browser locale. */
+  dictationLang?: string;
 }
 
 interface SlashCommand {
@@ -74,12 +84,6 @@ const SLASH_COMMANDS: SlashCommand[] = [
 const ACCEPTED_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 
-function formatCompactTokens(tokens: number): string {
-  if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1)}M`;
-  if (tokens >= 1_000) return `${(tokens / 1_000).toFixed(1)}k`;
-  return String(tokens);
-}
-
 function extensionFor(mediaType: string): string {
   if (mediaType === "image/jpeg") return "jpg";
   if (mediaType === "image/webp") return "webp";
@@ -103,6 +107,9 @@ export function ChatComposer({
   contextTokens,
   sessionTokensUsed,
   maxSessionTokens,
+  contextMessages,
+  compactionCount,
+  dictationLang,
 }: ChatComposerProps) {
   const [showMentions, setShowMentions] = useState(false);
   const [showActions, setShowActions] = useState(false);
@@ -113,6 +120,18 @@ export function ChatComposer({
   const [isDragging, setIsDragging] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const stageMenuRef = useRef<HTMLDivElement>(null);
+
+  // Browser dictation: final phrases are appended to the controlled value so the
+  // candidate can dictate, edit by hand, and dictate again.
+  const dictation = useDictation({
+    lang: dictationLang,
+    disabled: disabled || busy,
+    onTranscript: (phrase) => {
+      const current = value.trimEnd();
+      const separator = current.length > 0 ? " " : "";
+      onChange(`${current}${separator}${phrase}`);
+    },
+  });
 
   // Dismiss the stage menu on outside click or Escape, like any real popover.
   useEffect(() => {
@@ -249,6 +268,7 @@ export function ChatComposer({
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       if (!disabled && value.trim()) {
+        dictation.stop();
         onSend();
       }
     }
@@ -309,13 +329,23 @@ export function ChatComposer({
     ? "Queue a follow-up; it sends when this answer finishes..."
     : placeholderByStage[stage];
 
-  const budgetLabel =
-    maxSessionTokens && maxSessionTokens > 0
-      ? `${Math.max(
-          0,
-          Math.round(100 - ((sessionTokensUsed ?? 0) / maxSessionTokens) * 100)
-        )}% budget · ${formatCompactTokens(contextTokens ?? 0)} ctx`
-      : null;
+  const sessionUsed = sessionTokensUsed ?? 0;
+  const sessionMax = maxSessionTokens ?? 0;
+  const sessionPct =
+    sessionMax > 0 ? Math.min(100, Math.round((sessionUsed / sessionMax) * 100)) : 0;
+  const barColor =
+    sessionPct >= 90 ? "bg-kumite" : sessionPct >= 75 ? "bg-amber-400" : "bg-slate-500";
+  const sessionTitle =
+    sessionMax > 0
+      ? [
+          `Session budget: ${sessionUsed.toLocaleString()} / ${sessionMax.toLocaleString()} tokens used (${sessionPct}%, ${100 - sessionPct}% left)`,
+          `Latest prompt: ${(contextTokens ?? 0).toLocaleString()} tokens`,
+          contextMessages ? `${contextMessages} messages in context` : null,
+          compactionCount ? `compacted ×${compactionCount}` : null,
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : "";
 
   return (
     <div className="px-4 sm:px-6 pb-5 pt-2 shrink-0">
@@ -537,6 +567,34 @@ export function ChatComposer({
           </p>
         )}
 
+        {(dictation.listening || dictation.error) && (
+          <div className="mb-2 flex items-center gap-2 text-[11px]">
+            {dictation.listening && (
+              <span
+                aria-live="polite"
+                className="inline-flex items-center gap-1.5 rounded-full bg-kumite/10 border border-kumite/35 px-2.5 py-1 text-rose-200"
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-rose-400 animate-pulse" />
+                <span className="text-rose-300">Listening</span>
+                <span className="italic text-slate-300 truncate max-w-[22rem]">
+                  {dictation.interim || "speak your answer…"}
+                </span>
+              </span>
+            )}
+            {dictation.error && (
+              <button
+                type="button"
+                role="alert"
+                onClick={dictation.clearError}
+                className="truncate text-left text-rose-300 bg-kumite/10 border border-kumite/35 rounded-lg px-2.5 py-1 hover:bg-kumite/15 transition-colors"
+                title="Dismiss"
+              >
+                {dictation.error}
+              </button>
+            )}
+          </div>
+        )}
+
         {/* Main Input Box */}
         <div className="flex items-end gap-2 bg-tatami/90 border border-white/[0.09] focus-within:border-white/[0.22] focus-within:bg-tatami rounded-2xl px-3 py-2.5 transition-all duration-150 shadow-[0_8px_32px_rgba(0,0,0,0.35)]">
           <button
@@ -553,6 +611,41 @@ export function ChatComposer({
           >
             <AtSign className="w-4 h-4" />
           </button>
+
+          {dictation.supported && (
+            <button
+              type="button"
+              disabled={disabled || busy}
+              aria-pressed={dictation.listening}
+              aria-label={dictation.listening ? "Stop dictation" : "Start dictation"}
+              title={
+                dictation.listening
+                  ? "Listening — tap to stop"
+                  : "Dictate your answer (browser speech-to-text)"
+              }
+              onClick={() => {
+                setShowActions(false);
+                setShowCommands(false);
+                setShowMentions(false);
+                dictation.toggle();
+                textareaRef.current?.focus();
+              }}
+              className={`relative w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-colors disabled:opacity-40 ${
+                dictation.listening
+                  ? "bg-kumite/15 text-rose-300"
+                  : "hover:bg-white/[0.06] text-slate-500 hover:text-katana"
+              }`}
+            >
+              {dictation.listening && (
+                <span className="absolute inset-0 rounded-lg border border-rose-400/60 animate-ping" />
+              )}
+              {dictation.listening ? (
+                <MicOff className="w-4 h-4" />
+              ) : (
+                <Mic className="w-4 h-4" />
+              )}
+            </button>
+          )}
 
           {onAttachmentChange && (
             <label
@@ -649,7 +742,10 @@ export function ChatComposer({
           <button
             type="button"
             disabled={disabled || !value.trim()}
-            onClick={() => onSend()}
+            onClick={() => {
+              dictation.stop();
+              onSend();
+            }}
             className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-all duration-150 active:scale-95 ${
               busy
                 ? "bg-katana/20 hover:bg-katana/30 text-katana disabled:bg-white/[0.05] disabled:text-slate-600"
@@ -662,21 +758,32 @@ export function ChatComposer({
           </button>
         </div>
 
-        {/* Keyboard hints + session context budget */}
+        {/* Keyboard hints + single consolidated telemetry strip */}
         <div className="mt-1.5 flex items-center justify-between gap-2 px-1 text-[10px] text-slate-500">
           <span className="truncate">
             Enter sends · Shift+Enter new line ·{" "}
             <span className="font-mono text-slate-400">/</span> commands · paste or
             drop a diagram
           </span>
-          {budgetLabel && (
+          {sessionMax > 0 && (
             <span
-              className="font-mono tabular-nums shrink-0"
-              title={`Context ~${(contextTokens ?? 0).toLocaleString()} tokens · ${(
-                sessionTokensUsed ?? 0
-              ).toLocaleString()} / ${(maxSessionTokens ?? 0).toLocaleString()} session tokens used`}
+              className="inline-flex items-center gap-2 shrink-0 font-mono tabular-nums"
+              title={sessionTitle}
             >
-              {budgetLabel}
+              <span>
+                Session {formatCompactTokens(sessionUsed)}/{formatCompactTokens(sessionMax)}
+              </span>
+              <span className="w-10 h-1 rounded-full bg-white/[0.08] overflow-hidden inline-block">
+                <span
+                  className={`block h-full rounded-full transition-all duration-500 ${barColor}`}
+                  style={{ width: `${Math.max(sessionUsed > 0 ? 4 : 0, sessionPct)}%` }}
+                />
+              </span>
+              {contextTokens !== undefined && (
+                <span className="text-slate-600">
+                  · {formatCompactTokens(contextTokens)} ctx
+                </span>
+              )}
             </span>
           )}
         </div>
