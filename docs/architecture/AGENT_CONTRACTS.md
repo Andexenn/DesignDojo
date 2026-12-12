@@ -85,7 +85,7 @@ The Moderator is the supervisor of the interview state machine. It executes ever
 
 ---
 
-### 2.2 The Requirements Analyst (Kenshi 剣士)
+### 2.2 The Requirements Analyst (Kenshi)
 
 #### 1. Purpose
 The Socratic gatekeeper of scope, throughput, and operational constraints. Ensures the interview is anchored in quantitative reality before any architectural sketches begin.

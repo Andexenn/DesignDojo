@@ -1,6 +1,6 @@
 # Skill: `redirect`
 
-**Agent:** `moderator` (Takeshi 武)  
+**Agent:** `moderator` (Takeshi)  
 **Stage:** Any active stage
 
 ---

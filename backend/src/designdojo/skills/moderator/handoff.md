@@ -1,6 +1,6 @@
 # Skill: `handoff`
 
-**Agent:** `moderator` (Takeshi 武)  
+**Agent:** `moderator` (Takeshi)  
 **Stage:** Any active discussion stage
 
 ---

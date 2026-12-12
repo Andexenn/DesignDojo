@@ -52,6 +52,65 @@ describe("ChatComposer queueing", () => {
     expect(screen.getByTitle("Stage controls")).toBeDisabled();
   });
 
+  it("anchors the stage menu to the 3-dot trigger instead of the composer", () => {
+    renderComposer({ busy: false, value: "" });
+
+    fireEvent.click(screen.getByTitle("Stage controls"));
+
+    const trigger = screen.getByTitle("Stage controls");
+    const menu = screen.getByRole("menu", { name: /stage controls/i });
+    const anchor = trigger.parentElement;
+
+    // The menu must live inside the trigger's own positioned wrapper so it opens
+    // right above the icon. Anchoring it to the composer pushed it ~60px away.
+    expect(anchor).not.toBeNull();
+    expect(anchor).toHaveClass("relative");
+    expect(anchor).toContainElement(menu);
+    expect(menu).toHaveClass("absolute", "bottom-full", "right-0");
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(trigger).toHaveAttribute("aria-haspopup", "menu");
+  });
+
+  it("runs the advance-stage action from the 3-dot menu and closes it", () => {
+    const onSend = vi.fn();
+    renderComposer({ busy: false, value: "", onSend });
+
+    fireEvent.click(screen.getByTitle("Stage controls"));
+    fireEvent.click(screen.getByRole("menuitem", { name: /advance stage/i }));
+
+    expect(onSend).toHaveBeenCalledWith("", "advance_stage");
+    expect(screen.queryByRole("menu", { name: /stage controls/i })).not.toBeInTheDocument();
+  });
+
+  it("requests a wrap-up from the 3-dot menu", () => {
+    const onSend = vi.fn();
+    renderComposer({ busy: false, value: "", onSend, stage: "DEEP_DIVE" });
+
+    fireEvent.click(screen.getByTitle("Stage controls"));
+    fireEvent.click(screen.getByRole("menuitem", { name: /request wrap-up/i }));
+
+    expect(onSend).toHaveBeenCalledWith("", "request_wrap_up");
+  });
+
+  it("hides the 3-dot menu entirely in the wrap-up stage", () => {
+    renderComposer({ busy: false, value: "", stage: "WRAP_UP" });
+
+    expect(screen.queryByTitle("Stage controls")).not.toBeInTheDocument();
+  });
+
+  it("dismisses the stage menu on Escape and on an outside click", () => {
+    renderComposer({ busy: false, value: "" });
+
+    fireEvent.click(screen.getByTitle("Stage controls"));
+    expect(screen.getByRole("menu", { name: /stage controls/i })).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("menu", { name: /stage controls/i })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTitle("Stage controls"));
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByRole("menu", { name: /stage controls/i })).not.toBeInTheDocument();
+  });
+
   it("switches back to a normal send button when idle", () => {
     renderComposer({ busy: false });
 

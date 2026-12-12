@@ -15,7 +15,6 @@ describe("DesignDojoLogo", () => {
 
     expect(screen.getByText("Design").tagName).toBe("SPAN");
     expect(screen.getByText("Dojo")).toBeInTheDocument();
-    expect(screen.getByText("道場")).toBeInTheDocument();
     expect(screen.getByText("System Design Sparring")).toBeInTheDocument();
 
     const paths = markPaths(container);
@@ -30,7 +29,6 @@ describe("DesignDojoLogo", () => {
 
     expect(screen.getByText("Design")).toBeInTheDocument();
     expect(screen.getByText("Dojo")).toBeInTheDocument();
-    expect(screen.getByText("道場")).toBeInTheDocument();
     expect(screen.getByText("System Design Sparring")).toBeInTheDocument();
 
     expect(markPaths(container)).toHaveLength(3);

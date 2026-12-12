@@ -61,11 +61,11 @@ SPEAKER_COLORS = {
 }
 
 SPEAKER_TITLES = {
-    "moderator": "道場主 (Sensei / Moderator)",
-    "analyst": "剣士 (Kenshi / Requirements Analyst)",
-    "architect": "鍛冶師 (Kaji-shi / Data Architect)",
-    "skeptic": "組手 (Kumite / Scalability Skeptic)",
-    "hiring_manager": "師範 (Shihan / Hiring Manager)",
+    "moderator": "Sensei (Moderator)",
+    "analyst": "Kenshi (Requirements Analyst)",
+    "architect": "Kaji-shi (Data Architect)",
+    "skeptic": "Kumite (Scalability Skeptic)",
+    "hiring_manager": "Shihan (Hiring Manager)",
 }
 
 
@@ -150,7 +150,7 @@ def main() -> None:
             if not user_input:
                 continue
             if user_input.lower() in ("exit", "quit", "q"):
-                end_msg = "Dojo sparring session ended. Bow to the panel (礼). Sayonara!"
+                end_msg = "Dojo sparring session ended. Bow to the panel."
                 print(f"\n{COLOR_AMBER}{end_msg}{COLOR_RESET}\n")
                 break
 

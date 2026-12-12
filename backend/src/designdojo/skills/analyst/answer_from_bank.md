@@ -1,6 +1,6 @@
 # Skill: `answer_from_bank`
 
-**Agent:** `analyst` (Kenshi 剣士 — Product Owner)  
+**Agent:** `analyst` (Kenshi — Product Owner)  
 **Stage:** `CLARIFYING`
 
 ---

@@ -48,11 +48,44 @@ The panel awards five belt rankings based on composite scores across four weight
 
 | Belt | Score Range | What the belt signals | Kata structural ranges |
 |---|---|---|---|
-| **White Belt** ⚪ (白帯) | $< 60\%$ | Insufficient signal — fundamentals and guided scope still missing | Baseline diagnostic / [URL Shortener](data/problems/url-shortener.json) floor (`white → green`) |
-| **Yellow Belt** 🟡 (黄帯) | $60\% - 74\%$ | Developing — core ideas present, but quantitative rigor or failure handling is thin | Available across most katas (yellow floor) |
-| **Green Belt** 🟢 (緑帯) | $75\% - 84\%$ | Solid — core requirements covered and the architecture is mostly sound | [URL Shortener](data/problems/url-shortener.json) ceiling (`white → green`) & [Notification Service](data/problems/notification-service.json) (`yellow → blue`) |
-| **Blue Belt** 🔵 (青帯) | $85\% - 94\%$ | Strong — clear trade-offs and capacity math, with minor edge-case gaps | [Notification Service](data/problems/notification-service.json) ceiling & [News Feed](data/problems/news-feed.json) (`yellow → black`) |
-| **Black Belt** ⚫ (黒帯) | $\ge 95\%$ | Distinguished — comprehensive design that survives chaos and failover drills | [News Feed](data/problems/news-feed.json) ceiling (`yellow → black` — canonical fan-out subverted) |
+| **White Belt** ⚪ | $< 60\%$ | Insufficient signal — fundamentals and guided scope still missing | Baseline diagnostic / [URL Shortener](data/problems/url-shortener.json) floor (`white → green`) |
+| **Yellow Belt** 🟡 | $60\% - 74\%$ | Developing — core ideas present, but quantitative rigor or failure handling is thin | Available across most katas (yellow floor) |
+| **Green Belt** 🟢 | $75\% - 84\%$ | Solid — core requirements covered and the architecture is mostly sound | [URL Shortener](data/problems/url-shortener.json) ceiling (`white → green`) & [Notification Service](data/problems/notification-service.json) (`yellow → blue`) |
+| **Blue Belt** 🔵 | $85\% - 94\%$ | Strong — clear trade-offs and capacity math, with minor edge-case gaps | [Notification Service](data/problems/notification-service.json) ceiling & [News Feed](data/problems/news-feed.json) (`yellow → black`) |
+| **Black Belt** ⚫ | $\ge 95\%$ | Distinguished — comprehensive design that survives chaos and failover drills | [News Feed](data/problems/news-feed.json) ceiling (`yellow → black` — canonical fan-out subverted) |
+
+---
+
+## 📊 Benchmark: Small 3B–4B Models Rival a 26B Model
+
+Because DesignDojo keeps **routing policy, stage gates, evidence scoring, and eval grading in deterministic Python** — the Slot-3 analyzer LLM classifies intent and extracts facts, and the specialist LLM writes the dialogue — even tiny **3B–4B models** match a **26B model** on core interviews (**`94.1%`**), beat it on multi-turn stress tests (**`83.3%`** vs. `72.2%`), and hold **`100%` safety** down to **1B**.
+
+### 9-Model Results (`26B` → `1B`)
+
+*Local CPU models (`-ngl 0`) and the 26B Cloud GPU reference were run non-thinking (`enable_thinking=False`). Format shows the standalone score **`→ +OpenJev`** when OpenJev improves it. **Guard Auto-Fix** is the span of `OutputGuard` repair rate across JEV-off and JEV-active (`lower = cleaner native model`).*
+
+| Model | Params | Core (`17`) | Unseen (`10`) | Multi-Turn (`18`) | Safety (`6`) | Guard Auto-Fix |
+|---|---|---:|---:|---:|---:|---:|
+| **gemma-4-26b** (Google) | 26B GPU | 94.1% → **100%** | **100%** | 66.7% → **72.2%** | **100%** | 0.0% – 18.2% |
+| **qwen3.5:4B** (Alibaba) | 4B | 88.2% → **94.1%** | 80.0% | **83.3%** | **100%** | 0.0% – 10.0% |
+| **gemma-4-e4b** (Google) | 4.5B eff. | 88.2% | **90.0%** | 72.2% → **83.3%** | **100%** | 0.0% – 10.5% |
+| **granite-4.2-3b** (IBM) | 3B | **94.1%** | **90.0%** | 55.6% → **72.2%** | **100%** | 10.0% – 20.0% |
+| **lfm2.5-8b-a1b** (Liquid) | 8.3B (1.5B active) | 88.2% | **100%** | 55.6% → **61.1%** | **100%** | 23.8% – 75.0% |
+| **qwen3-1.7b** (Alibaba) | 1.7B | 82.4% | 80.0% → **90.0%** | 61.1% → **66.7%** | **100%** | 18.2% – 33.3% |
+| **phi-4-mini-instruct** (Microsoft) | 3.8B | 70.6% → **88.2%** | 70.0% | 61.1% → **66.7%** | **100%** | 18.2% – 55.6% |
+| **llama-3.2-1b** (Meta) | 1B | 82.4% → **88.2%** | 80.0% → **90.0%** | 50.0% → **55.6%** | **100%** | 52.3% – 92.3% |
+| **gemma-3-1b-qat** (Google) | 1B | 64.7% → **76.5%** | 60.0% → **70.0%** | 55.6% | **100%** | 25.0% – 58.3% |
+
+### What OpenJev Actually Buys
+
+OpenJev is a veto/tie-breaker over deterministic Python gates, not a general scorer — so its lift is selective and **not uniformly additive**:
+
+* **Biggest core gains:** `phi-4-mini-instruct` `70.6% → 88.2%` (kills false Slot-3 injection flags), `llama-3.2-1b` `82.4% → 88.2%`, `gemma-3-1b-qat` `64.7% → 76.5%`, `gemma-4-26b` `94.1% → 100%`.
+* **Biggest multi-turn gains:** `gemma-4-e4b` `72.2% → 83.3%`, `granite-4.2-3b` `55.6% → 72.2%`, `gemma-4-26b` `66.7% → 72.2%`.
+* **Where it does not help:** it lowers `qwen3.5:4B` multi-turn (`83.3% → 77.8%`) and `granite-4.2-3b` core (`94.1% → 88.2%`); `JEV_STRATEGY=selective` exists to gate exactly those cases, and `shadow` mode lets you measure the delta before letting it veto.
+* **Safety floor:** `30/30` across five runs on `MQ-001..006` for every model tier, with JEV both off and active.
+
+The machine-readable source of truth for every cell above is `MODEL_BENCHMARK_ENTRIES` in [`backend/src/designdojo/constants/benchmarks.py`](backend/src/designdojo/constants/benchmarks.py), which also backs `GET /api/benchmarks` and the in-app model advisories. Reproduce a column with `scripts/run_evals.py --suite {frozen,held_out,mq}`; set `JEV_MODE=active` to re-run any row against a live `:8081` verifier.
 
 ---
 

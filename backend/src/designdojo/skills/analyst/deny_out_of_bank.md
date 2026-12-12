@@ -1,6 +1,6 @@
 # Skill: `deny_out_of_bank`
 
-**Agent:** `analyst` (Kenshi 剣士 — Product Owner)  
+**Agent:** `analyst` (Kenshi — Product Owner)  
 **Stage:** `CLARIFYING`
 
 ---

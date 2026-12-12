@@ -46,13 +46,6 @@ export function DesignDojoLogo({ size = "md" }: DesignDojoLogoProps) {
           >
             Design<span className="text-torii">Dojo</span>
           </span>
-          <span aria-hidden="true" className="hidden sm:inline-block h-3 w-px bg-white/15" />
-          <span
-            aria-hidden="true"
-            className="hidden sm:inline font-kanji text-[11px] font-bold tracking-[0.08em] text-slate-500"
-          >
-            道場
-          </span>
         </div>
         <span className="hidden sm:block text-[10px] font-mono tracking-[0.04em] text-slate-500 leading-none">
           System Design Sparring

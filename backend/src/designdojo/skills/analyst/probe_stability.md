@@ -1,6 +1,6 @@
 # Skill: `probe_stability`
 
-**Agent:** `analyst` (Kenshi 剣士 — Product Owner)  
+**Agent:** `analyst` (Kenshi — Product Owner)  
 **Stage:** `CLARIFYING`
 
 ---

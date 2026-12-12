@@ -1,6 +1,6 @@
 # Skill: `basis_reconciliation`
 
-**Agent:** `architect` (Ren 錬 — Data Architect)  
+**Agent:** `architect` (Ren — Data Architect)  
 **Stage:** `DEEP_DIVE`
 
 ---
