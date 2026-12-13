@@ -66,6 +66,7 @@ import {
   loadGuestToken,
   rememberGuestToken,
 } from "@/lib/session-auth";
+import { canRequestAccountHistory } from "@/lib/history-access";
 import {
   forgetSessionId,
   loadKnownSessionIds,
@@ -238,6 +239,10 @@ export default function DesignDojoApp() {
 
   // BYOK config & deployment capabilities state
   const [capabilities, setCapabilities] = useState<DeploymentCapabilities>(DEFAULT_CAPABILITIES);
+  // False until `/api/config/capabilities` answers: history must not be requested before then
+  // because the default capabilities still claim `local`, which would make a cloud guest call
+  // the account-only session list and eat a 403 (see #131).
+  const capabilitiesResolvedRef = useRef(false);
   const [providerDefaults, setProviderDefaults] = useState<
     Record<string, { model: string; base_url: string }>
   >({});
@@ -427,11 +432,21 @@ export default function DesignDojoApp() {
   const fetchConversations = useCallback(
     async (modeOverride?: "local" | "cloud", authEnabledOverride?: boolean) => {
       const authEnabled = authEnabledOverride ?? capabilities.auth_enabled;
-      void modeOverride;      setIsConversationsRefreshing(true);
+      // The caller may pass freshly resolved capabilities before React has committed them,
+      // so prefer the override over the stale state value.
+      const mode = modeOverride ?? capabilities.mode;
+      setIsConversationsRefreshing(true);
       try {
-        // History is account-only: guests may run an interview but cannot browse
-        // past sessions or traces (a lost guest token must not expose old runs).
-        if (authEnabled && !loadAuthSession()) {
+        // History is account-only in cloud mode: guests may run an interview but cannot
+        // browse past sessions (a lost guest token must not expose old runs). Local mode
+        // stays unscoped, and nothing is requested before capabilities are known (#131).
+        const resolved = capabilitiesResolvedRef.current;
+        if (!canRequestAccountHistory({
+          mode: resolved ? mode : "cloud",
+          authEnabled,
+          hasAuthSession: Boolean(loadAuthSession()),
+          capabilitiesResolved: resolved,
+        })) {
           setConversations([]);
           return;
         }
@@ -453,7 +468,7 @@ export default function DesignDojoApp() {
         setIsConversationsRefreshing(false);
       }
     },
-    [capabilities.auth_enabled]
+    [capabilities.auth_enabled, capabilities.mode]
   );
 
   const fetchUsage = useCallback(async () => {
@@ -561,6 +576,7 @@ export default function DesignDojoApp() {
         nextCaps = (await capRes.json()) as DeploymentCapabilities;
         setCapabilities(nextCaps);
       }
+      capabilitiesResolvedRef.current = true;
       void fetchConversations(nextCaps.mode, nextCaps.auth_enabled);
       // History and traces are account-only; guests only see the live session.
       if (!nextCaps.auth_enabled || loadAuthSession()) {
