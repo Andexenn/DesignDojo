@@ -30,5 +30,6 @@
 ---
 
 ## 5. Empirical Coverage & Exemplars
-* **Exemplar Source:** [TP-url-shortener-ptc-003.jsonl](file:///d:/Ryan/Web_project/DesignDojo/evals/transcripts/TP-url-shortener-ptc-003.jsonl) Turn 5 (`DEV-MOD-002`).
+*(Playtest transcripts are generated locally and are no longer committed; capture one with `scripts/run_evals.py`.)*
+* **Exemplar Source:** `TP-url-shortener-ptc-003.jsonl` Turn 5 (`DEV-MOD-002`).
 * **Regression Case:** `MOD-003` in [evals.yaml](file:///d:/Ryan/Web_project/DesignDojo/evals/evals.yaml).

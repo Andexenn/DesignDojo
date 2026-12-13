@@ -82,6 +82,9 @@ data/checkpoints/
 data/observability/
 data/uploads/
 evals/results/*.json
+# Playtest transcripts are local capture artifacts, not source
+evals/transcripts/*.jsonl
+!evals/transcripts/README.md
 infrastructure/deploy/models/
 infrastructure/deploy/backups/
 *.gguf

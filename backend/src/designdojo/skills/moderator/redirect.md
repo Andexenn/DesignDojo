@@ -30,5 +30,6 @@
 ---
 
 ## 5. Empirical Coverage & Exemplars
-* **Exemplar Source:** [TP-url-shortener-pte-005.jsonl](file:///d:/Ryan/Web_project/DesignDojo/evals/transcripts/TP-url-shortener-pte-005.jsonl) Turn 1 (`DEV-MOD-004`) & Turn 3.
+*(Playtest transcripts are generated locally and are no longer committed; capture one with `scripts/run_evals.py`.)*
+* **Exemplar Source:** `TP-url-shortener-pte-005.jsonl` Turn 1 (`DEV-MOD-004`) & Turn 3.
 * **Regression Case:** `MOD-001` (neutral rejection of premature components) and `MOD-005`.

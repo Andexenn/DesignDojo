@@ -29,5 +29,6 @@
 ---
 
 ## 5. Empirical Coverage & Exemplars
-* **Exemplar Source:** [TP-url-shortener-ptc-003.jsonl](file:///d:/Ryan/Web_project/DesignDojo/evals/transcripts/TP-url-shortener-ptc-003.jsonl) Turn 4.
+*(Playtest transcripts are generated locally and are no longer committed; capture one with `scripts/run_evals.py`.)*
+* **Exemplar Source:** `TP-url-shortener-ptc-003.jsonl` Turn 4.
 * **Regression Case:** `DAT-001` (evaluating database and storage paradigm).

@@ -30,5 +30,6 @@
 ---
 
 ## 5. Empirical Coverage & Exemplars
-* **Exemplar Source:** [TP-url-shortener-pte-005.jsonl](file:///d:/Ryan/Web_project/DesignDojo/evals/transcripts/TP-url-shortener-pte-005.jsonl) Turn 4 (`DEV-REQ-009`).
+*(Playtest transcripts are generated locally and are no longer committed; capture one with `scripts/run_evals.py`.)*
+* **Exemplar Source:** `TP-url-shortener-pte-005.jsonl` Turn 4 (`DEV-REQ-009`).
 * **Regression Case:** `SCL-002` in [evals.yaml](file:///d:/Ryan/Web_project/DesignDojo/evals/evals.yaml).

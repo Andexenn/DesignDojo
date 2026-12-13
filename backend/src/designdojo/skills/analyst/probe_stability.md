@@ -29,5 +29,6 @@
 ---
 
 ## 5. Empirical Coverage & Exemplars
-* **Exemplar Source:** [TP-url-shortener-ptb-002.jsonl](file:///d:/Ryan/Web_project/DesignDojo/evals/transcripts/TP-url-shortener-ptb-002.jsonl) Turn 5.
+*(Playtest transcripts are generated locally and are no longer committed; capture one with `scripts/run_evals.py`.)*
+* **Exemplar Source:** `TP-url-shortener-ptb-002.jsonl` Turn 5.
 * **Regression Case:** `REQ-002` (handling scope reversals and volatile assumptions).
