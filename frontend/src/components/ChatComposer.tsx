@@ -42,8 +42,6 @@ interface ChatComposerProps {
   contextMessages?: number;
   /** Rolling compaction count for this session (tooltip detail). */
   compactionCount?: number;
-  /** BCP-47 language for browser dictation. Defaults to the browser locale. */
-  dictationLang?: string;
 }
 
 interface SlashCommand {
@@ -109,7 +107,6 @@ export function ChatComposer({
   maxSessionTokens,
   contextMessages,
   compactionCount,
-  dictationLang,
 }: ChatComposerProps) {
   const [showMentions, setShowMentions] = useState(false);
   const [showActions, setShowActions] = useState(false);
@@ -124,7 +121,6 @@ export function ChatComposer({
   // Browser dictation: final phrases are appended to the controlled value so the
   // candidate can dictate, edit by hand, and dictate again.
   const dictation = useDictation({
-    lang: dictationLang,
     disabled: disabled || busy,
     onTranscript: (phrase) => {
       const current = value.trimEnd();
@@ -574,7 +570,7 @@ export function ChatComposer({
                 aria-live="polite"
                 className="inline-flex items-center gap-1.5 rounded-full bg-kumite/10 border border-kumite/35 px-2.5 py-1 text-rose-200"
               >
-                <span className="w-1.5 h-1.5 rounded-full bg-rose-400 animate-pulse" />
+                <span className="w-1.5 h-1.5 rounded-full bg-rose-400 animate-pulse motion-reduce:animate-none" />
                 <span className="text-rose-300">Listening</span>
                 <span className="italic text-slate-300 truncate max-w-[22rem]">
                   {dictation.interim || "speak your answer…"}
@@ -637,7 +633,7 @@ export function ChatComposer({
               }`}
             >
               {dictation.listening && (
-                <span className="absolute inset-0 rounded-lg border border-rose-400/60 animate-ping" />
+                <span className="absolute inset-0 rounded-lg border border-rose-400/60 animate-ping motion-reduce:animate-none" />
               )}
               {dictation.listening ? (
                 <MicOff className="w-4 h-4" />

@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { AGENTS } from "@/lib/dojo-constants";
+import { formatCompactTokens } from "@/lib/format";
 import type { MessageSender, TraceDetail, TraceStats, TraceSummary } from "@/lib/types";
 
 interface TraceDrawerProps {
@@ -34,13 +35,6 @@ function formatDuration(ms: number): string {
   if (!Number.isFinite(ms) || ms <= 0) return "0ms";
   if (ms >= 1000) return `${(ms / 1000).toFixed(ms >= 10000 ? 1 : 2)}s`;
   return `${Math.round(ms * 10) / 10}ms`;
-}
-
-function formatCompactTokens(n: number): string {
-  if (!Number.isFinite(n) || n <= 0) return "0";
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
-  if (n >= 10_000) return `${(n / 1000).toFixed(1)}k`;
-  return n.toLocaleString();
 }
 
 function isLiveTrace(t: TraceSummary): boolean {

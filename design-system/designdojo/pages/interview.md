@@ -36,9 +36,9 @@ The interview view uses a responsive 2-column or 3-column layout adhering to the
 * Non-speaking agents remain dim (`opacity-70`) in the panel bar.
 
 ### 2.2 Voice Input (Web Speech API)
-* Button: Torii Vermilion pill (`bg-orange-600 hover:bg-orange-500 text-white`).
-* Listening state: Pulse ring animation `animate-ping` with `border-orange-400`.
-* Real-time transcript preview: Italicized muted text directly inside chat input until confirmed by user.
+* Button: Compact composer icon (`w-8 h-8`), switching to active crimson (`bg-kumite/15 text-rose-300`) while listening; hidden where the browser exposes no `SpeechRecognition` API.
+* Listening state: Pulse ring animation `animate-ping motion-reduce:animate-none` with `border-rose-400/60`, paired with a `Listening` pill above the input box (`animate-pulse motion-reduce:animate-none`).
+* Real-time transcript preview: Italicized muted interim text inside the listening pill until finalized and appended to the draft.
 
 ### 2.3 React Flow Attack Flash
 ```css

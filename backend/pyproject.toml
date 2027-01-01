@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dojo-interview-arena"
-version = "0.2.0"
+version = "0.3.0"
 description = "DesignDojo 🥋 — Multi-Agent System Design Interview Panel with Budo Discipline"
 readme = "README.md"
 license = { text = "MIT" }
