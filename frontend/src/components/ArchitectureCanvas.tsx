@@ -110,6 +110,11 @@ export function ArchitectureCanvasBase({
   // Pan & zoom viewport state
   const [zoom, setZoom] = useState<number>(1);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [isPanning, setIsPanning] = useState<boolean>(false);
+
+  // Local high-frequency drag preview so dragging stays on the GPU at 60-120fps
+  // without serializing whiteboard text or re-rendering the parent Arena per frame.
+  const [dragPos, setDragPos] = useState<{ id: string; x: number; y: number } | null>(null);
 
   // Export menu state
   const [showExport, setShowExport] = useState(false);
@@ -124,6 +129,8 @@ export function ArchitectureCanvasBase({
     startY: number;
     origX: number;
     origY: number;
+    currentX: number;
+    currentY: number;
     moved: boolean;
   } | null>(null);
 
@@ -132,7 +139,17 @@ export function ArchitectureCanvasBase({
     startY: number;
     origPanX: number;
     origPanY: number;
+    nextPanX: number;
+    nextPanY: number;
   } | null>(null);
+
+  const draftPointerRef = useRef<{
+    sourceId: string;
+    clientX: number;
+    clientY: number;
+  } | null>(null);
+
+  const rafIdRef = useRef<number | null>(null);
 
   const [draftArrow, setDraftArrow] = useState<{
     sourceId: string;
@@ -140,10 +157,26 @@ export function ArchitectureCanvasBase({
     cursorY: number;
   } | null>(null);
 
-  const nodeById = useMemo(
-    () => new Map(diagram.nodes.map((n) => [n.id, n])),
-    [diagram.nodes]
-  );
+  useEffect(() => {
+    return () => {
+      if (rafIdRef.current !== null) {
+        window.cancelAnimationFrame(rafIdRef.current);
+        rafIdRef.current = null;
+      }
+    };
+  }, []);
+
+  const nodeById = useMemo(() => {
+    const map = new Map<string, DiagramNode>();
+    for (const n of diagram.nodes) {
+      if (dragPos && n.id === dragPos.id) {
+        map.set(n.id, { ...n, x: dragPos.x, y: dragPos.y });
+      } else {
+        map.set(n.id, n);
+      }
+    }
+    return map;
+  }, [diagram.nodes, dragPos]);
 
   const selectedNode = selectedNodeId ? nodeById.get(selectedNodeId) || null : null;
   const selectedEdge = selectedEdgeId
@@ -399,18 +432,25 @@ export function ArchitectureCanvasBase({
       startY: e.clientY,
       origPanX: pan.x,
       origPanY: pan.y,
+      nextPanX: pan.x,
+      nextPanY: pan.y,
     };
-    e.currentTarget.setPointerCapture(e.pointerId);
+    setIsPanning(true);
+    e.currentTarget.setPointerCapture?.(e.pointerId);
   };
 
-  const handleCanvasPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (draftArrow) {
-      const world = toWorldCoords(e.clientX, e.clientY);
-      setDraftArrow((prev) => (prev ? { ...prev, cursorX: world.x, cursorY: world.y } : null));
-      // Hit-test candidate target node
+  const flushPointerFrame = useCallback(() => {
+    rafIdRef.current = null;
+
+    if (draftPointerRef.current) {
+      const { sourceId, clientX, clientY } = draftPointerRef.current;
+      const world = toWorldCoords(clientX, clientY);
+      setDraftArrow((prev) =>
+        prev ? { ...prev, cursorX: world.x, cursorY: world.y } : null
+      );
       const hit = diagram.nodes.find(
         (n) =>
-          n.id !== draftArrow.sourceId &&
+          n.id !== sourceId &&
           world.x >= n.x - 10 &&
           world.x <= n.x + NODE_WIDTH + 10 &&
           world.y >= n.y - 10 &&
@@ -422,46 +462,107 @@ export function ArchitectureCanvasBase({
 
     if (dragNodeRef.current) {
       const drag = dragNodeRef.current;
-      const dx = (e.clientX - drag.startX) / zoom;
-      const dy = (e.clientY - drag.startY) / zoom;
-      if (Math.abs(dx) > 2 || Math.abs(dy) > 2) {
-        drag.moved = true;
-      }
-      const nextX = Math.round(drag.origX + dx);
-      const nextY = Math.round(drag.origY + dy);
-      onChangeDiagram({
-        nodes: diagram.nodes.map((n) => (n.id === drag.id ? { ...n, x: nextX, y: nextY } : n)),
-        edges: diagram.edges,
-      });
+      setDragPos({ id: drag.id, x: drag.currentX, y: drag.currentY });
       return;
     }
 
     if (panDragRef.current) {
       const p = panDragRef.current;
-      setPan({
-        x: Math.round(p.origPanX + (e.clientX - p.startX)),
-        y: Math.round(p.origPanY + (e.clientY - p.startY)),
-      });
+      setPan({ x: p.nextPanX, y: p.nextPanY });
+    }
+  }, [diagram.nodes, toWorldCoords]);
+
+  const schedulePointerFrame = useCallback(() => {
+    if (rafIdRef.current !== null) return;
+    rafIdRef.current = window.requestAnimationFrame(flushPointerFrame);
+  }, [flushPointerFrame]);
+
+  const handleCanvasPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (draftArrow) {
+      draftPointerRef.current = {
+        sourceId: draftArrow.sourceId,
+        clientX: e.clientX,
+        clientY: e.clientY,
+      };
+      schedulePointerFrame();
+      return;
+    }
+
+    if (dragNodeRef.current) {
+      const drag = dragNodeRef.current;
+      const dx = (e.clientX - drag.startX) / zoom;
+      const dy = (e.clientY - drag.startY) / zoom;
+      if (Math.abs(dx) > 2 || Math.abs(dy) > 2) {
+        drag.moved = true;
+      }
+      drag.currentX = Math.round(drag.origX + dx);
+      drag.currentY = Math.round(drag.origY + dy);
+      schedulePointerFrame();
+      return;
+    }
+
+    if (panDragRef.current) {
+      const p = panDragRef.current;
+      p.nextPanX = Math.round(p.origPanX + (e.clientX - p.startX));
+      p.nextPanY = Math.round(p.origPanY + (e.clientY - p.startY));
+      schedulePointerFrame();
     }
   };
 
   const handleCanvasPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (rafIdRef.current !== null) {
+      window.cancelAnimationFrame(rafIdRef.current);
+      rafIdRef.current = null;
+    }
     if (draftArrow) {
-      if (hoverTargetId && hoverTargetId !== draftArrow.sourceId) {
-        addEdgeBetween(draftArrow.sourceId, hoverTargetId);
+      let targetId = hoverTargetId;
+      if (!targetId && draftPointerRef.current) {
+        const world = toWorldCoords(
+          draftPointerRef.current.clientX,
+          draftPointerRef.current.clientY
+        );
+        const hit = diagram.nodes.find(
+          (n) =>
+            n.id !== draftArrow.sourceId &&
+            world.x >= n.x - 10 &&
+            world.x <= n.x + NODE_WIDTH + 10 &&
+            world.y >= n.y - 10 &&
+            world.y <= n.y + NODE_HEIGHT + 10
+        );
+        targetId = hit ? hit.id : null;
+      }
+      if (targetId && targetId !== draftArrow.sourceId) {
+        addEdgeBetween(draftArrow.sourceId, targetId);
       }
       setDraftArrow(null);
       setHoverTargetId(null);
     }
+    draftPointerRef.current = null;
+
     if (dragNodeRef.current) {
+      const drag = dragNodeRef.current;
       dragNodeRef.current = null;
+      setDragPos(null);
+      if (drag.moved) {
+        commitChange({
+          nodes: diagram.nodes.map((n) =>
+            n.id === drag.id ? { ...n, x: drag.currentX, y: drag.currentY } : n
+          ),
+          edges: diagram.edges,
+        });
+      }
     }
+
     if (panDragRef.current) {
+      const p = panDragRef.current;
       panDragRef.current = null;
+      setPan({ x: p.nextPanX, y: p.nextPanY });
+      setIsPanning(false);
     }
+
     onCommitDiagram?.();
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-      e.currentTarget.releasePointerCapture(e.pointerId);
+    if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+      e.currentTarget.releasePointerCapture?.(e.pointerId);
     }
   };
 
@@ -484,13 +585,14 @@ export function ArchitectureCanvasBase({
 
     setSelectedEdgeId(null);
     setSelectedNodeId(node.id);
-    setHistory((prev) => [...prev.slice(-29), diagram]);
     dragNodeRef.current = {
       id: node.id,
       startX: e.clientX,
       startY: e.clientY,
       origX: node.x,
       origY: node.y,
+      currentX: node.x,
+      currentY: node.y,
       moved: false,
     };
     canvasRef.current?.setPointerCapture?.(e.pointerId);
@@ -765,6 +867,7 @@ export function ArchitectureCanvasBase({
         onPointerDown={handleCanvasPointerDown}
         onPointerMove={handleCanvasPointerMove}
         onPointerUp={handleCanvasPointerUp}
+        onPointerCancel={handleCanvasPointerUp}
         onWheel={(e) => {
           if (!e.ctrlKey && !e.metaKey) return;
           e.preventDefault();
@@ -813,7 +916,8 @@ export function ArchitectureCanvasBase({
           data-canvas-bg="true"
           className="absolute inset-0 origin-top-left"
           style={{
-            transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+            transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
+            willChange: isPanning ? "transform" : undefined,
           }}
         >
           {/* SVG Edges Layer */}
@@ -930,7 +1034,12 @@ export function ArchitectureCanvasBase({
           </svg>
 
           {/* Draggable Architecture Nodes */}
-          {diagram.nodes.map((node) => {
+          {diagram.nodes.map((rawNode) => {
+            const node =
+              dragPos && dragPos.id === rawNode.id
+                ? { ...rawNode, x: dragPos.x, y: dragPos.y }
+                : rawNode;
+            const isDraggingThis = dragPos?.id === rawNode.id;
             const st = CATEGORY_STYLES[node.category] || CATEGORY_STYLES.compute;
             const isSelected = node.id === selectedNodeId;
             const isSource = node.id === connectSourceId;
@@ -942,12 +1051,16 @@ export function ArchitectureCanvasBase({
                 key={node.id}
                 onPointerDown={(e) => handleNodePointerDown(e, node)}
                 style={{
-                  left: node.x,
-                  top: node.y,
+                  left: 0,
+                  top: 0,
+                  transform: `translate3d(${node.x}px, ${node.y}px, 0)`,
                   width: NODE_WIDTH,
                   minHeight: NODE_HEIGHT,
+                  willChange: isDraggingThis ? "transform" : undefined,
                 }}
-                className={`absolute group rounded-xl bg-[#111726]/95 border px-2.5 py-2 shadow-lg transition-shadow ${
+                className={`absolute group rounded-xl bg-[#111726]/95 border px-2.5 py-2 shadow-lg ${
+                  isDraggingThis ? "" : "transition-shadow"
+                } ${
                   isDropTarget
                     ? "border-katana ring-2 ring-katana/40 shadow-katana/20"
                     : isChaosTarget

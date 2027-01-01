@@ -110,4 +110,38 @@ describe("ArchitectureCanvas", () => {
       screen.getByRole("button", { name: /export diagram/i })
     ).toBeDisabled();
   });
+
+  it("commits dragged node coordinates once on pointerup instead of spamming onChangeDiagram", () => {
+    const onChangeDiagram = vi.fn();
+    const onCommitDiagram = vi.fn();
+    const { container } = render(
+      <ArchitectureCanvas
+        diagram={populated}
+        onChangeDiagram={onChangeDiagram}
+        onCommitDiagram={onCommitDiagram}
+      />
+    );
+
+    const canvas = container.querySelector('[data-canvas-bg="true"]') as HTMLElement;
+    fireEvent.pointerDown(screen.getByText("API Service"), {
+      clientX: 100,
+      clientY: 100,
+      pointerId: 1,
+    });
+    fireEvent.pointerMove(canvas, { clientX: 140, clientY: 130, pointerId: 1 });
+    fireEvent.pointerMove(canvas, { clientX: 185, clientY: 165, pointerId: 1 });
+
+    // No parent re-renders or serialization while dragging.
+    expect(onChangeDiagram).not.toHaveBeenCalled();
+
+    fireEvent.pointerUp(canvas, { clientX: 185, clientY: 165, pointerId: 1 });
+
+    expect(onChangeDiagram).toHaveBeenCalledTimes(1);
+    expect(onCommitDiagram).toHaveBeenCalledTimes(1);
+    const next = onChangeDiagram.mock.calls[0][0] as DiagramState;
+    expect(next.nodes.find((n) => n.id === "api")).toMatchObject({
+      x: 305,
+      y: 85,
+    });
+  });
 });
