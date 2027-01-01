@@ -44,9 +44,9 @@ export function RubricProgressPanel({
 
   return (
     <div className="flex-1 overflow-y-auto p-4 space-y-5">
-      <section className="animate-dojo-fade-up">
-        <h4 className="text-[11px] font-mono uppercase tracking-wider text-slate-500 mb-2.5">
-          Interview Stages
+      <section>
+        <h4 className="text-xs font-semibold text-slate-300 mb-2.5">
+          Interview stages
         </h4>
         <ol className="space-y-1.5">
           {STAGES.map((s, idx) => {
@@ -84,12 +84,12 @@ export function RubricProgressPanel({
         </ol>
       </section>
 
-      <section className="animate-dojo-fade-up border-t border-white/[0.06] pt-4">
+      <section className="border-t border-white/[0.06] pt-4">
         <div className="mb-2.5 flex items-center justify-between gap-2">
-          <h4 className="text-[11px] font-mono uppercase tracking-wider text-slate-500">
-            Coverage Checklist
+          <h4 className="text-xs font-semibold text-slate-300">
+            Coverage checklist
           </h4>
-          <span className="font-mono text-[10px] text-slate-500">
+          <span className="font-mono text-[11px] text-slate-500">
             {coveredCount}/{total} covered
           </span>
         </div>

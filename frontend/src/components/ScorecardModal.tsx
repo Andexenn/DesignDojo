@@ -142,8 +142,8 @@ export function ScorecardModal({
           {/* Belt Hero */}
           <div className="p-5 rounded-2xl bg-tatami/90 border border-white/[0.08] flex items-center justify-between gap-4">
             <div>
-              <p className="text-[11px] font-mono uppercase tracking-wider text-slate-500 mb-1">
-                Final Evaluation
+              <p className="text-xs font-medium text-slate-400 mb-1">
+                Final evaluation
               </p>
               <div className="flex items-baseline gap-2.5">
                 <h2 className="text-2xl font-extrabold tracking-tight text-white">
@@ -169,14 +169,13 @@ export function ScorecardModal({
           {/* 4 Rubric Dimensions (Click to expand feedback) */}
           {dimEntries.length > 0 && (
             <div className="space-y-2">
-              {dimEntries.map(([key, dim], idx) => {
+              {dimEntries.map(([key, dim]) => {
                 const isOpenDim = expandedDim === key;
                 const pct = Math.max(10, Math.min(100, (dim.score / 5) * 100));
                 return (
                   <div
                     key={key}
-                    style={{ animationDelay: `${idx * 45}ms` }}
-                    className="w-full rounded-xl bg-tatami/60 hover:bg-tatami border border-white/[0.07] transition-colors animate-dojo-fade-up"
+                    className="w-full rounded-xl bg-tatami/60 hover:bg-tatami border border-white/[0.07] transition-colors"
                   >
                     <button
                       type="button"

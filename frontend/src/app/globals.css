@@ -33,11 +33,12 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Crisp subtle white architectural grid + dual-corner ambient glows (OG card palette) */.bg-tatami-grid {
+/* Quiet architectural grid + restrained warm-edge atmosphere for the Lobby */
+.bg-tatami-grid {
   background-color: var(--bg-obsidian);
   background-image:
-    linear-gradient(to right, rgba(255, 255, 255, 0.055) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.055) 1px, transparent 1px);
+    linear-gradient(to right, rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
   background-size: 48px 48px;
   background-repeat: repeat;
 }
@@ -45,8 +46,8 @@ body {
 .bg-sumi-vignette {
   background-color: var(--bg-obsidian);
   background-image:
-    radial-gradient(54% 48% at 92% 4%, rgba(234, 88, 12, 0.24) 0%, rgba(234, 88, 12, 0.08) 42%, transparent 74%),
-    radial-gradient(52% 48% at 6% 96%, rgba(99, 102, 241, 0.22) 0%, rgba(56, 189, 248, 0.07) 44%, transparent 74%);
+    radial-gradient(50% 42% at 92% 4%, rgba(234, 88, 12, 0.13) 0%, rgba(234, 88, 12, 0.04) 44%, transparent 74%),
+    radial-gradient(48% 44% at 6% 96%, rgba(56, 189, 248, 0.08) 0%, transparent 70%);
   background-size: 100% 100%, 100% 100%;
   background-repeat: no-repeat, no-repeat;
 }
@@ -54,10 +55,10 @@ body {
 .bg-sumi-vignette.bg-tatami-grid {
   background-color: var(--bg-obsidian);
   background-image:
-    linear-gradient(to right, rgba(255, 255, 255, 0.055) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.055) 1px, transparent 1px),
-    radial-gradient(54% 48% at 92% 4%, rgba(234, 88, 12, 0.24) 0%, rgba(234, 88, 12, 0.08) 42%, transparent 74%),
-    radial-gradient(52% 48% at 6% 96%, rgba(99, 102, 241, 0.22) 0%, rgba(56, 189, 248, 0.07) 44%, transparent 74%);
+    linear-gradient(to right, rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+    radial-gradient(50% 42% at 92% 4%, rgba(234, 88, 12, 0.13) 0%, rgba(234, 88, 12, 0.04) 44%, transparent 74%),
+    radial-gradient(48% 44% at 6% 96%, rgba(56, 189, 248, 0.08) 0%, transparent 70%);
   background-size: 48px 48px, 48px 48px, 100% 100%, 100% 100%;
   background-repeat: repeat, repeat, no-repeat, no-repeat;
 }

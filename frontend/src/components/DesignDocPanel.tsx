@@ -21,12 +21,12 @@ function Section({
   return (
     <section className="rounded-xl border border-white/[0.07] bg-tatami/50 p-3">
       <div className="mb-2 flex items-center justify-between gap-2">
-        <h3 className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-slate-400">
-          {icon}
+        <h3 className="flex items-center gap-1.5 text-xs font-medium text-slate-300">
+          <span className="text-slate-400">{icon}</span>
           {title}
         </h3>
         {count > 0 && (
-          <span className="rounded-full bg-white/[0.05] px-1.5 py-0.5 font-mono text-[9px] text-slate-500">
+          <span className="rounded-full bg-white/[0.05] px-1.5 py-0.5 font-mono text-[10px] text-slate-500">
             {count}
           </span>
         )}
@@ -57,10 +57,59 @@ function ItemList({ items }: { items: { text: string; turn: number }[] }) {
 }
 
 export function DesignDocPanel({ designDoc }: { designDoc: DesignDoc }) {
+  const totalEstablished =
+    designDoc.functional.length +
+    designDoc.non_functional.length +
+    designDoc.capacity.length +
+    designDoc.apis.length +
+    designDoc.data_model.length +
+    designDoc.tradeoffs.length;
+
+  if (totalEstablished === 0) {
+    const sections = [
+      { title: "Functional", icon: <ListTree className="h-3.5 w-3.5" /> },
+      { title: "Non-functional", icon: <Server className="h-3.5 w-3.5" /> },
+      { title: "Capacity", icon: <Braces className="h-3.5 w-3.5" /> },
+      { title: "Core APIs", icon: <Waypoints className="h-3.5 w-3.5" /> },
+      { title: "Data model", icon: <Database className="h-3.5 w-3.5" /> },
+      { title: "Settled trade-offs", icon: <ListTree className="h-3.5 w-3.5" /> },
+    ];
+
+    return (
+      <div className="flex-1 overflow-y-auto p-4 space-y-4">
+        <div className="rounded-xl border border-white/[0.08] bg-tatami/70 p-4">
+          <h3 className="text-xs font-semibold text-slate-100">
+            Your Design Doc fills in automatically
+          </h3>
+          <p className="mt-1.5 text-xs leading-relaxed text-slate-400">
+            Nothing is guessed up front. Ask the Analyst about scale, traffic, or constraints in
+            the chat — confirmed facts, APIs, entities, and trade-offs will appear here turn by
+            turn.
+          </p>
+        </div>
+
+        <ul className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.07] bg-tatami/35">
+          {sections.map((section) => (
+            <li
+              key={section.title}
+              className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs"
+            >
+              <span className="flex items-center gap-2 text-slate-300">
+                <span className="text-slate-500">{section.icon}</span>
+                {section.title}
+              </span>
+              <span className="text-[11px] text-slate-600">Not established yet</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  }
+
   return (
     <div className="flex-1 space-y-2.5 overflow-y-auto p-4">
-      <p className="text-[11px] leading-relaxed text-slate-500">
-        Live from the engine — each section fills in only when the interview establishes it.
+      <p className="text-xs leading-relaxed text-slate-500">
+        Updated live from the interview — sections stay blank until established.
       </p>
 
       <Section
