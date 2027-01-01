@@ -76,7 +76,7 @@ Each agent has a dedicated martial archetype, Kamon emblem, border accent, and s
 | **Yellow Belt** | *Kiiro-obi* | Amber Gold | `#EAB308` | `border-amber-500/50 shadow-amber-500/20` | URL Shortener Kata | $60\% - 74\%$ (Developing) |
 | **Green Belt** | *Midori-obi* | Bamboo Jade | `#10B981` | `border-emerald-500/50 shadow-emerald-500/20` | Notification Service Kata | $75\% - 84\%$ (Solid) |
 | **Blue Belt** | *Ao-obi* | Samurai Ocean | `#3B82F6` | `border-blue-500/50 shadow-blue-500/20` | News Feed Kata | $85\% - 94\%$ (Strong) |
-| **Black Belt** | *Kuro-obi* | Urushi Lacquer | `#0F172A` | `border-amber-400/80 shadow-amber-400/30` | Full Chaos Sparring Run | $\ge 95\%$ (Distinguished) |
+| **Black Belt** | *Kuro-obi* | Urushi Lacquer | `#0F172A` | `border-slate-400/60 ring-slate-300/80` | Full Chaos Sparring Run | $\ge 95\%$ (Distinguished) |
 
 ---
 
@@ -210,7 +210,7 @@ Custom React Flow node styling for dynamic architecture diagrams:
 
 ### 5.4 Martial Belt Scorecard
 
-* **Header:** Dojo Seal with earned belt (e.g., `🥋 Blue Belt (Senior Level)`).
+* **Header:** Dojo Seal with earned belt (e.g., `🥋 Blue Belt (Strong)`).
 * **Radar Chart / 4-Bar Metric:**
   1. Requirements Gathering (`0–5` against written rubric anchors)
   2. Data Modeling (`0–5` against written rubric anchors)

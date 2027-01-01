@@ -130,10 +130,11 @@ enabled; the transcript otherwise shows just the panel message.
 
 ### Memory compaction, guest banner and usage
 
-- The context strip under the transcript reads `route.turn_metrics`
+- The consolidated telemetry strip in the `ChatComposer` footer reads `route.turn_metrics`
   (`context_tokens`, `context_estimated`, `session_tokens_used`, `max_session_tokens`,
-  `context_messages`, `compaction_count`) and shows `compacted ×N` when the engine has
-  summarised older dialogue.
+  `context_messages`, `compaction_count`), showing `Session <used>/<max> · <ctx> ctx` with
+  the budget bar, and surfacing message count and `compacted ×N` in its tooltip when the
+  engine has summarised older dialogue.
 - A `demo_stage` banner marks fixture-seeded sessions (started via the API's `demo_stage`
   parameter; the lobby has no demo buttons) as "DEMO — not a real candidate run";
   `activeScenario` renders the Skeptic chaos-drill banner.

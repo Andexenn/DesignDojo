@@ -34,4 +34,4 @@
 
 ## 5. Empirical Coverage & Exemplars
 * **Exemplar Source:** [EXPECTED-TRANSCRIPTS.md](docs/evals/EXPECTED-TRANSCRIPTS.md) Section PT-E (Turn 4).
-* **Regression Case:** `SCL-001` in [evals.yaml](file:///d:/Ryan/Web_project/DesignDojo/evals/evals.yaml).
+* **Regression Case:** `SCL-001` in `evals/evals.yaml`.

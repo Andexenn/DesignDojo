@@ -109,12 +109,6 @@ import type {
 import { readSuggestedReplies } from "@/lib/suggestions";
 import { loadDiagnosticsEnabled, saveDiagnosticsEnabled } from "@/lib/diagnostics";
 
-function formatCompactTokens(tokens: number): string {
-  if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1)}M`;
-  if (tokens >= 1_000) return `${(tokens / 1_000).toFixed(1)}k`;
-  return String(tokens);
-}
-
 function estimateTokensFromText(text: string): number {
   const trimmed = text.trim();
   if (!trimmed) return 0;
@@ -243,6 +237,7 @@ export default function DesignDojoApp() {
   // because the default capabilities still claim `local`, which would make a cloud guest call
   // the account-only session list and eat a 403 (see #131).
   const capabilitiesResolvedRef = useRef(false);
+  const [capabilitiesResolved, setCapabilitiesResolved] = useState(false);
   const [providerDefaults, setProviderDefaults] = useState<
     Record<string, { model: string; base_url: string }>
   >({});
@@ -271,8 +266,13 @@ export default function DesignDojoApp() {
 
   // Account state (cloud / AUTH_ENABLED deployments only)
   const [authSession, setAuthSession] = useState<AuthSession | null>(null);
-  // History surfaces (session list + traces) are account-only in auth deployments.
-  const canViewHistory = !capabilities.auth_enabled || Boolean(authSession);
+  // History surfaces (session list + traces) are account-only in cloud deployments.
+  const canViewHistory = canRequestAccountHistory({
+    mode: capabilities.mode,
+    authEnabled: capabilities.auth_enabled,
+    hasAuthSession: Boolean(authSession),
+    capabilitiesResolved,
+  });
   const [diagnosticsEnabled, setDiagnosticsEnabled] = useState(false);
   const canViewTraces = canViewHistory && diagnosticsEnabled;
   const [isAuthOpen, setIsAuthOpen] = useState<boolean>(false);
@@ -386,11 +386,23 @@ export default function DesignDojoApp() {
   }, []);
 
   const fetchTraces = useCallback(
-    async (loadFirstDetail: boolean = false) => {
+    async (
+      loadFirstDetail: boolean = false,
+      modeOverride?: "local" | "cloud",
+      authEnabledOverride?: boolean
+    ) => {
       try {
+        const resolved = capabilitiesResolvedRef.current;
+        const mode = modeOverride ?? capabilities.mode;
+        const authEnabled = authEnabledOverride ?? capabilities.auth_enabled;
         if (
           !diagnosticsEnabled ||
-          (capabilities.auth_enabled && !loadAuthSession())
+          !canRequestAccountHistory({
+            mode: resolved ? mode : "cloud",
+            authEnabled,
+            hasAuthSession: Boolean(loadAuthSession()),
+            capabilitiesResolved: resolved,
+          })
         ) {
           setTraces([]);
           setTraceStats(null);
@@ -416,7 +428,7 @@ export default function DesignDojoApp() {
         // Non-fatal
       }
     },
-    [fetchTraceDetail, capabilities.auth_enabled, diagnosticsEnabled]
+    [fetchTraceDetail, capabilities.mode, capabilities.auth_enabled, diagnosticsEnabled]
   );
 
   const handleDiagnosticsChange = useCallback((next: boolean) => {
@@ -575,13 +587,11 @@ export default function DesignDojoApp() {
       if (capRes.ok) {
         nextCaps = (await capRes.json()) as DeploymentCapabilities;
         setCapabilities(nextCaps);
+        capabilitiesResolvedRef.current = true;
+        setCapabilitiesResolved(true);
       }
-      capabilitiesResolvedRef.current = true;
       void fetchConversations(nextCaps.mode, nextCaps.auth_enabled);
-      // History and traces are account-only; guests only see the live session.
-      if (!nextCaps.auth_enabled || loadAuthSession()) {
-        void fetchTraces(false);
-      }
+      void fetchTraces(false, nextCaps.mode, nextCaps.auth_enabled);
 
       if (cfgRes.ok) {
         const data = await cfgRes.json();

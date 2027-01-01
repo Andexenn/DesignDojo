@@ -30,4 +30,4 @@
 
 ## 5. Empirical Coverage & Exemplars
 * **Exemplar Source:** [EXPECTED-TRANSCRIPTS.md](docs/evals/EXPECTED-TRANSCRIPTS.md) Section PT-F.
-* **Regression Case:** `DAT-003` in [evals.yaml](file:///d:/Ryan/Web_project/DesignDojo/evals/evals.yaml).
+* **Regression Case:** `DAT-003` in `evals/evals.yaml`.

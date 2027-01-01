@@ -32,4 +32,4 @@
 ## 5. Empirical Coverage & Exemplars
 *(Playtest transcripts are generated locally and are no longer committed; capture one with `scripts/run_evals.py`.)*
 * **Exemplar Source:** `TP-url-shortener-ptf-006.jsonl` Turn 6.
-* **Regression Case:** `HIR-001` in [evals.yaml](file:///d:/Ryan/Web_project/DesignDojo/evals/evals.yaml).
+* **Regression Case:** `HIR-001` in `evals/evals.yaml`.
