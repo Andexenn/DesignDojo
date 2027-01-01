@@ -5,6 +5,7 @@ import {
   Activity,
   ArrowRight,
   ChevronRight,
+  HelpCircle,
   MessageSquare,
   Search,
   Settings,
@@ -33,6 +34,8 @@ interface DojoLobbyProps {
   onOpenConversations: () => void;
   onOpenConfig: () => void;
   onOpenTraces: () => void;
+  /** Opens the first-time / quick-start guide modal. */
+  onOpenGuide?: () => void;
   /** Account / sign-in control rendered in the header when auth is enabled. */
   accountMenu?: React.ReactNode;
 }
@@ -86,6 +89,7 @@ export function DojoLobby({
   onOpenConversations,
   onOpenConfig,
   onOpenTraces,
+  onOpenGuide,
   accountMenu,
 }: DojoLobbyProps) {
   const [inspectedAgent, setInspectedAgent] = useState<AgentId | null>(null);
@@ -163,6 +167,19 @@ export function DojoLobby({
             </>
           )}
 
+          {onOpenGuide && (
+            <button
+              type="button"
+              onClick={onOpenGuide}
+              aria-label="Guide"
+              className="h-9 px-2.5 sm:px-3 rounded-lg bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.07] text-xs text-slate-400 hover:text-slate-200 flex items-center gap-1.5 transition-colors duration-150"
+              title="How DesignDojo works"
+            >
+              <HelpCircle className="w-3.5 h-3.5 text-torii" />
+              <span className="hidden sm:inline">Guide</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onOpenConfig}
@@ -180,21 +197,21 @@ export function DojoLobby({
 
       {/* Main Centered Content */}
       <main className="flex-1 flex flex-col justify-center px-4 sm:px-6 lg:px-8 py-8 sm:py-10 max-w-6xl 2xl:max-w-7xl w-full mx-auto">
-        {/* Editorial Hero (Matches OG Card Visual Language) */}
-        <div className="mb-9 animate-dojo-fade-up">
-          <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-[-0.01em] text-white leading-[1.35]">
+        {/* Editorial Hero */}
+        <div className="mb-8">
+          <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-[-0.025em] text-white leading-[1.18]">
             The AI System Design Panel
             <br />
-            that <span className="text-orange-400">Fights Back</span>.
+            that Fights Back.
           </h1>
-          <p className="text-sm sm:text-base text-slate-400 mt-4 max-w-3xl leading-relaxed">
-            Practice system design against 5 opinionated specialists with stage-gated rigor, live
-            interactive whiteboards, and evidence-backed belt rankings.
+          <p className="text-sm sm:text-base text-slate-400 mt-3.5 max-w-2xl leading-relaxed">
+            Practice real system design interviews with five specialists. Uncover requirements,
+            sketch your architecture, defend bottlenecks, and earn an evidence-backed belt.
           </p>
         </div>
 
-        {/* Kata Catalogue: search, belt filter, compact scrollable grid */}
-        <div className="animate-dojo-fade-up">
+        {/* Kata Catalogue: search, belt filter, scrollable grid */}
+        <div>
           <div className="flex flex-col sm:flex-row sm:items-center gap-3 mb-3">
             <div className="relative flex-1 min-w-0">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500" />
@@ -259,28 +276,27 @@ export function DojoLobby({
           ) : (
             <div
               data-testid="kata-scroll"
-              className="max-h-[46vh] overflow-y-auto pt-2 pb-3 px-2 -mx-2"
+              className="max-h-[54vh] overflow-y-auto pt-2 pb-3 px-2 -mx-2"
             >
               <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
-                {visibleProblems.map((problem, idx) => {
+                {visibleProblems.map((problem) => {
                   const isSelected = problem.id === selectedProblem;
                   const belt = BELTS[problem.belt] || BELTS.white;
                   const floor = BELTS[problemFloor(problem)] || belt;
                   const ceiling = BELTS[problemCeiling(problem)] || belt;
                   const span = floor.label === ceiling.label
                     ? floor.label
-                    : `${floor.label} → ${ceiling.label}`;
+                    : `${floor.label} – ${ceiling.label}`;
 
                   return (
                     <button
                       key={problem.id}
                       type="button"
                       onClick={() => onSelectProblem(problem.id)}
-                      style={{ animationDelay: `${Math.min(idx, 11) * 45}ms` }}
-                      className={`group text-left p-4 rounded-2xl border backdrop-blur-sm transition-all duration-200 ease-dojo animate-dojo-fade-up focus:outline-none focus-visible:ring-2 focus-visible:ring-torii/60 ${
+                      className={`group text-left p-4 rounded-xl border transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-torii/60 ${
                         isSelected
-                          ? "bg-elevated/85 border-torii/50 shadow-[0_0_32px_rgba(234,88,12,0.12)] -translate-y-0.5"
-                          : "bg-[#0d111a]/75 border-white/[0.08] hover:border-white/[0.18] hover:bg-tatami/85 hover:-translate-y-0.5"
+                          ? "bg-elevated/90 border-torii/60 shadow-[0_0_0_1px_rgba(234,88,12,0.2)]"
+                          : "bg-[#0d111a]/85 border-white/[0.08] hover:border-white/[0.18] hover:bg-tatami/85"
                       }`}
                     >
                       <div className="flex items-start justify-between gap-3">
@@ -310,22 +326,20 @@ export function DojoLobby({
           )}
         </div>
 
-        {/* Clean Action Bar + Optional Belt Explorer */}
-        <div
-          className="mt-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-5 border-t border-white/[0.06] animate-dojo-fade-up"
-          style={{ animationDelay: "220ms" }}
-        >
+        {/* Clean Action Bar + Single Difficulty Picker */}
+        <div className="mt-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-5 border-t border-white/[0.06]">
           <div className="flex items-center gap-2 flex-wrap">
             <button
               type="button"
               onClick={() => setShowBeltPicker((prev) => !prev)}
+              title="Set a target belt to adjust traffic scale and how hard the panel probes"
               className="h-9 px-3 rounded-lg bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.08] text-xs text-slate-400 hover:text-slate-200 flex items-center gap-1.5 transition-colors"
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
               <span>
-                Target:{" "}
+                Difficulty:{" "}
                 <strong className="text-slate-200 font-medium capitalize">
-                  {selectedBelt || "Auto"}
+                  {selectedBelt ? `${selectedBelt} belt` : "Auto"}
                 </strong>
               </span>
             </button>
@@ -369,13 +383,11 @@ export function DojoLobby({
           </button>
         </div>
 
-        {/* Panel Specialists & Belt Ranks Strip (Matches OG Card Bottom Bar) */}
-        <div
-          className="mt-10 pt-6 border-t border-white/[0.08] animate-dojo-fade-up"
-          style={{ animationDelay: "300ms" }}
-        >
+        {/* Panel Specialists Strip */}
+        <div className="mt-8 pt-5 border-t border-white/[0.07]">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs text-slate-500 mr-1">Your panel</span>
               {PANEL_AGENT_IDS.map((id) => {
                 const agent = AGENTS[id];
                 const isOpen = inspectedAgent === id;
@@ -385,7 +397,7 @@ export function DojoLobby({
                     key={id}
                     type="button"
                     onClick={() => setInspectedAgent(isOpen ? null : id)}
-                    className={`h-8 px-3 rounded-full text-xs font-medium border flex items-center gap-2 transition-all duration-150 ${
+                    className={`h-8 px-3 rounded-full text-xs font-medium border flex items-center gap-2 transition-colors duration-150 ${
                       isOpen
                         ? `${agent.activePillClass}`
                         : "bg-[#111622]/85 border-white/[0.08] text-slate-300 hover:text-white hover:border-white/[0.18]"
@@ -398,31 +410,16 @@ export function DojoLobby({
               })}
             </div>
 
-            <div className="flex items-center gap-2.5">
-              <span className="text-[11px] font-mono tracking-[0.14em] text-slate-500 uppercase">
-                Belt Ranks
-              </span>
-              <div className="flex items-center gap-1.5">
-                {RANK_BELT_KEYS.map((b) => {
-                  const meta = BELTS[b];
-                  const isActive = selectedBelt === b;
-                  return (
-                    <button
-                      key={b}
-                      type="button"
-                      onClick={() => onSelectBelt(isActive ? "" : b)}
-                      title={`${meta.label} — click to ${isActive ? "reset to Auto" : "set target belt"}`}
-                      aria-label={`Set target belt to ${meta.label}`}
-                      className={`w-3 h-3 rounded-full transition-transform duration-150 ${meta.dot} ${
-                        isActive
-                          ? "scale-125 ring-2 ring-white/80 ring-offset-2 ring-offset-obsidian"
-                          : "opacity-85 hover:opacity-100 hover:scale-110"
-                      }`}
-                    />
-                  );
-                })}
-              </div>
-            </div>
+            {onOpenGuide && (
+              <button
+                type="button"
+                onClick={onOpenGuide}
+                className="text-xs text-slate-400 hover:text-slate-100 inline-flex items-center gap-1.5 transition-colors"
+              >
+                <HelpCircle className="w-3.5 h-3.5 text-torii" />
+                <span>New here? See how an interview works</span>
+              </button>
+            )}
           </div>
 
           {inspectedAgent && (

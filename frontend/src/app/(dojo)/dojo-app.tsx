@@ -8,6 +8,7 @@ import {
   ArrowLeft,
   Award,
   Check,
+  HelpCircle,
   PanelLeft,
   PanelRight,
   RotateCcw,
@@ -28,8 +29,10 @@ import { MessageActions } from "@/components/MessageActions";
 import { QuotaExhaustedCard } from "@/components/QuotaExhaustedCard";
 import { UsageMeter } from "@/components/UsageMeter";
 import { ScorecardModal } from "@/components/ScorecardModal";
+import { StageGuideStrip } from "@/components/StageGuideStrip";
 import { TraceDrawer } from "@/components/TraceDrawer";
 import { WaitingAnswerCard } from "@/components/WaitingAnswerCard";
+import { WelcomeGuideModal } from "@/components/WelcomeGuideModal";
 import { WorkspaceDrawer, type WorkspaceTab } from "@/components/WorkspaceDrawer";
 import {
   AUTH_CHANGED_EVENT,
@@ -67,6 +70,12 @@ import {
   rememberGuestToken,
 } from "@/lib/session-auth";
 import { canRequestAccountHistory } from "@/lib/history-access";
+import {
+  loadOnboardingSeen,
+  loadStageGuideDismissed,
+  saveOnboardingSeen,
+  saveStageGuideDismissed,
+} from "@/lib/onboarding";
 import {
   forgetSessionId,
   loadKnownSessionIds,
@@ -278,6 +287,8 @@ export default function DesignDojoApp() {
   const [isAuthOpen, setIsAuthOpen] = useState<boolean>(false);
   const [authMode, setAuthMode] = useState<AuthMode>("login");
   const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const [isGuideOpen, setIsGuideOpen] = useState<boolean>(false);
+  const [isStageGuideDismissed, setIsStageGuideDismissed] = useState<boolean>(true);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -320,13 +331,28 @@ export default function DesignDojoApp() {
     };
   }, []);
 
-  // Hydrate the stored account and stay in sync if a background token refresh fails.
+  // Hydrate the stored account, onboarding flags, and stay in sync if a background token refresh fails.
   useEffect(() => {
     setAuthSession(loadAuthSession());
     setDiagnosticsEnabled(loadDiagnosticsEnabled());
+    setIsStageGuideDismissed(loadStageGuideDismissed());
+    const hasSessionParam = new URLSearchParams(window.location.search).has("session");
+    if (!hasSessionParam && !window.location.pathname.startsWith("/arena") && !loadOnboardingSeen()) {
+      setIsGuideOpen(true);
+    }
     const syncAuth = () => setAuthSession(loadAuthSession());
     window.addEventListener(AUTH_CHANGED_EVENT, syncAuth);
     return () => window.removeEventListener(AUTH_CHANGED_EVENT, syncAuth);
+  }, []);
+
+  const handleCloseGuide = useCallback(() => {
+    saveOnboardingSeen(true);
+    setIsGuideOpen(false);
+  }, []);
+
+  const handleDismissStageGuide = useCallback(() => {
+    saveStageGuideDismissed(true);
+    setIsStageGuideDismissed(true);
   }, []);
 
   useEffect(() => {
@@ -1953,6 +1979,7 @@ export default function DesignDojoApp() {
                 setIsTraceOpen(true);
                 void fetchTraces(true);
               }}
+              onOpenGuide={() => setIsGuideOpen(true)}
               accountMenu={
                 capabilities.auth_enabled ? (
                   <AccountMenu
@@ -2017,6 +2044,17 @@ export default function DesignDojoApp() {
                 <span className={`w-1.5 h-1.5 rounded-full ${displayBelt.dot}`} />
                 <span>{displayBelt.label}</span>
               </span>
+
+              <span
+                title={STAGES[activeStageIdx]?.hint}
+                className="lg:hidden inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-white/[0.06] border border-white/[0.1] text-slate-200 shrink-0"
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-torii" />
+                <span>{STAGES[activeStageIdx]?.label}</span>
+                <span className="font-mono text-[10px] text-slate-400">
+                  {activeStageIdx + 1}/{STAGES.length}
+                </span>
+              </span>
             </div>
 
             {/* Center: Whisper-Clean 4-Stage Pipeline */}
@@ -2071,8 +2109,11 @@ export default function DesignDojoApp() {
                 </button>
               )}
 
-              <span className="hidden sm:inline-block font-mono text-[11px] text-slate-500 px-2">
-                {String(turnCount).padStart(2, "0")}
+              <span
+                title="Completed turns in this session"
+                className="hidden sm:inline-block font-mono text-[11px] text-slate-500 px-2 tabular-nums"
+              >
+                Turn {turnCount}
               </span>
 
               <button
@@ -2111,6 +2152,16 @@ export default function DesignDojoApp() {
 
               <button
                 type="button"
+                onClick={() => setIsGuideOpen(true)}
+                aria-label="Guide"
+                className="w-8 h-8 rounded-lg border border-white/[0.07] hover:bg-white/[0.05] text-slate-400 hover:text-slate-200 flex items-center justify-center transition-colors"
+                title="How DesignDojo works"
+              >
+                <HelpCircle className="w-3.5 h-3.5" />
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setIsConfigOpen(true)}
                 aria-label="Settings"
                 className="w-8 h-8 rounded-lg border border-white/[0.07] hover:bg-white/[0.05] text-slate-400 hover:text-slate-200 flex items-center justify-center transition-colors"
@@ -2142,9 +2193,12 @@ export default function DesignDojoApp() {
           {/* Main Split Container (Non-blocking Left Sidebar + Calm Stream + Right Workspace Drawer) */}
           <div className="flex-1 flex overflow-hidden min-h-0">
             {sidebarNode(false)}
-            <main className="flex-1 flex flex-col min-w-0 bg-sumi-vignette bg-tatami-grid">
-              {/* Whisper-Quiet Panel Presence Row (Click any specialist to @mention) */}
+            <main className="flex-1 flex flex-col min-w-0 bg-obsidian">
+              {/* Quiet Panel Presence Row (Click any specialist to @mention) */}
               <div className="px-4 sm:px-6 py-2.5 border-b border-white/[0.05] flex items-center justify-center gap-1.5 overflow-x-auto shrink-0">
+                <span className="hidden md:inline text-[11px] text-slate-500 mr-1 shrink-0">
+                  Direct:
+                </span>
                 {PANEL_AGENT_IDS.map((id) => {
                   const agent = AGENTS[id];
                   const Icon = agent.icon;
@@ -2498,6 +2552,17 @@ export default function DesignDojoApp() {
                 />
               ) : (
                 <>
+                  {sessionId && !isStageGuideDismissed && (
+                    <div className="px-4 sm:px-6 shrink-0">
+                      <div className="max-w-3xl mx-auto">
+                        <StageGuideStrip
+                          stage={stage}
+                          onDismiss={handleDismissStageGuide}
+                          onOpenGuide={() => setIsGuideOpen(true)}
+                        />
+                      </div>
+                    </div>
+                  )}
                   {usage && usage.free_tier && !usageExempt && (
                     <div className="px-4 sm:px-6 shrink-0">
                       <div className="max-w-3xl mx-auto">
@@ -2684,6 +2749,25 @@ export default function DesignDojoApp() {
           <span>{authNotice}</span>
         </div>
       )}
+
+      <WelcomeGuideModal
+        isOpen={isGuideOpen}
+        inSession={view === "arena" && Boolean(sessionId)}
+        deploymentMode={capabilities.mode}
+        needsLocalSetup={capabilities.mode === "local" && !configData.hasKey}
+        starterProblemId="url-shortener"
+        starterProblemTitle="URL Shortener"
+        isStarting={isLoading}
+        onClose={handleCloseGuide}
+        onStartStarter={(problemId) => {
+          saveOnboardingSeen(true);
+          setIsGuideOpen(false);
+          setSelectedProblem(problemId);
+          setSelectedBelt("");
+          void startInterview(problemId, "");
+        }}
+        onOpenSettings={() => setIsConfigOpen(true)}
+      />
 
       <AttachmentLightbox
         image={lightboxImage}

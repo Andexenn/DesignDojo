@@ -47,6 +47,9 @@ describe("DesignDocPanel", () => {
       />
     );
 
+    expect(
+      screen.getByText(/your design doc fills in automatically/i)
+    ).toBeInTheDocument();
     expect(screen.getAllByText(/not established yet/i).length).toBe(6);
   });
 });

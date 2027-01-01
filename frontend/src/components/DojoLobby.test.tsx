@@ -167,6 +167,30 @@ describe("DojoLobby", () => {
     expect(scroll.className).toMatch(/\bpt-2\b/);
     expect(scroll.className).toMatch(/\boverflow-y-auto\b/);
   });
+
+  it("exposes the quick-start guide trigger when wired", () => {
+    const onOpenGuide = vi.fn();
+    render(
+      <DojoLobby
+        problems={problems}
+        selectedProblem="url-shortener"
+        selectedBelt=""
+        onSelectProblem={noop}
+        onSelectBelt={noop}
+        onEnterDojo={noop}
+        isStarting={false}
+        conversationCount={0}
+        traceCount={0}
+        onOpenConversations={noop}
+        onOpenConfig={noop}
+        onOpenTraces={noop}
+        onOpenGuide={onOpenGuide}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^guide$/i }));
+    expect(onOpenGuide).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("DojoLobby history affordances", () => {
