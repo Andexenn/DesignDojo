@@ -503,7 +503,7 @@ export function WorkspaceDrawer({
           role="dialog"
           aria-modal="true"
           aria-label="Expanded Architecture Whiteboard"
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6 animate-dojo-fade-in"
+          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4 sm:p-6 animate-dojo-fade-in"
           onClick={() => setIsExpanded(false)}
         >
           <div
